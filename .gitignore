@@ -1,0 +1,10 @@
+# installed packages - restored with `npm install`
+node_modules/
+# build output - recreated with `npm run build`
+dist/
+# QA screenshots - recreated by the qa scripts
+qa/shots/
+# editor / OS clutter
+.DS_Store
+Thumbs.db
+*.log

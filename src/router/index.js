@@ -1,0 +1,49 @@
+import { createRouter, createWebHashHistory } from 'vue-router'
+import { useDb } from '@/stores/db'
+import { canAccessPath } from '@/services/access'
+import { openSettings, showSettings } from '@/composables/settings'
+
+const routes = [
+  { path: '/login', name: 'Login', component: () => import('@/pages/Login.vue'), meta: { public: true, bare: true } },
+  { path: '/', redirect: '/prospects' }, // landing page: OPEN_QUESTIONS A7
+  { path: '/dashboard', name: 'Dashboard', component: () => import('@/pages/Dashboard.vue') },
+  { path: '/pool', name: 'Pool', component: () => import('@/pages/Pool.vue') },
+  { path: '/prospects', name: 'Prospects', component: () => import('@/pages/ClientList.vue'), props: { stage: 'Prospect' } },
+  { path: '/leads', name: 'Leads', component: () => import('@/pages/ClientList.vue'), props: { stage: 'Lead' } },
+  { path: '/investors', name: 'Investors', component: () => import('@/pages/ClientList.vue'), props: { stage: 'Investor' } },
+  { path: '/record/:id', name: 'Record', component: () => import('@/pages/ClientRecord.vue'), props: true },
+  { path: '/unassigned', name: 'Unassigned', component: () => import('@/pages/Unassigned.vue') },
+  { path: '/junk', name: 'Junk', component: () => import('@/pages/Junk.vue') },
+  { path: '/deals', name: 'Deals', component: () => import('@/pages/Deals.vue') },
+  { path: '/notes', name: 'Notes', component: () => import('@/pages/Notes.vue') },
+  { path: '/tasks', name: 'Tasks', component: () => import('@/pages/Tasks.vue') },
+  { path: '/events', name: 'Events', component: () => import('@/pages/Events.vue') },
+  { path: '/calendar', name: 'Calendar', component: () => import('@/pages/Calendar.vue') },
+  { path: '/call-logs', name: 'CallLogs', component: () => import('@/pages/CallLogs.vue') },
+  { path: '/whatsapp-logs', name: 'WhatsAppLogs', component: () => import('@/pages/MessageLogs.vue'), props: { channel: 'wa' } },
+  { path: '/email-logs', name: 'EmailLogs', component: () => import('@/pages/MessageLogs.vue'), props: { channel: 'email' } },
+  { path: '/portfolio/:id?', name: 'Portfolio', component: () => import('@/pages/Portfolio.vue'), props: true },
+  // /settings/<page> opens the Settings modal (Frappe CRM style) over the current page; see the guard below.
+  { path: '/settings/:page?', name: 'Settings', component: () => import('@/pages/Invalid.vue') },
+  { path: '/:pathMatch(.*)*', name: 'Invalid', component: () => import('@/pages/Invalid.vue') },
+]
+
+const router = createRouter({ history: createWebHashHistory(), routes })
+
+router.beforeEach((to, from) => {
+  const db = useDb()
+  if (to.meta.public) { showSettings.value = false; return true } // a fresh sign-in starts without the modal
+  if (!db.me) return { name: 'Login', query: { next: to.fullPath } }
+  if (to.name !== 'Invalid' && !canAccessPath(to.path)) {
+    // GEN-004: same message for forbidden and non-existent pages; URL is kept
+    return { name: 'Invalid', params: { pathMatch: to.path.slice(1).split('/') }, replace: true }
+  }
+  if (to.name === 'Settings') {
+    openSettings(to.path.split('/')[2] || 'profile')
+    // stay where the user is; a direct link lands on the default page behind the modal
+    return from.matched.length && !from.meta.public && from.name !== 'Invalid' ? false : { path: '/prospects', replace: true }
+  }
+  return true
+})
+
+export default router
