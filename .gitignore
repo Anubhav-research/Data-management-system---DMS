@@ -1,10 +1,24 @@
-# installed packages - restored with `npm install`
-node_modules/
-# build output - recreated with `npm run build`
-dist/
-# QA screenshots - recreated by the qa scripts
-qa/shots/
-# editor / OS clutter
-.DS_Store
+# ---------------------------------------------------------------------------
+# Money Honey DMS - repository ignore rules
+# ---------------------------------------------------------------------------
+
+# Personal data: real prospect records must never be committed (DPDP Act 2023).
+# Keep them on the company drive only.
+**/Extracted_Prospect_Data.*
+
+# Third-party reference code (Frappe CRM, frappe-ui). Cloned locally from the
+# upstream repositories listed in README.md - not part of this project.
+02_Reference_Code/
+
+# Installed packages and build output - recreated by `npm install` / `npm run build`
+**/node_modules/
+**/dist/
+04_DMS_DEMO/qa/shots/
+
+# Office / OS temporary files
+~$*
+.~lock.*
 Thumbs.db
+desktop.ini
+.DS_Store
 *.log
