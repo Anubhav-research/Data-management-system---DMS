@@ -1,5 +1,5 @@
 import { chromium } from 'playwright-core'
-const BASE = 'http://localhost:5173/#'
+const BASE = 'http://localhost:5174/#'
 const OUT = new URL('./rshots/', import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1')
 import fs from 'node:fs'; fs.mkdirSync(OUT, { recursive: true })
 const browser = await chromium.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true })

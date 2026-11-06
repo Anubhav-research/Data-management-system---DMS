@@ -1,6 +1,6 @@
 // Route smoke test per role: console errors, page errors, invalid-page checks, screenshots.
 import { chromium } from 'playwright-core'
-const BASE = process.env.BASE || 'http://localhost:5173/#'
+const BASE = process.env.BASE || 'http://localhost:5174/#'
 const OUT = new URL('./shots/', import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1')
 import fs from 'node:fs'; fs.mkdirSync(OUT, { recursive: true })
 

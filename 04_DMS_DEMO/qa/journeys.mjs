@@ -1,7 +1,7 @@
 // End-to-end journeys (USER_JOURNEYS.md J1..J12). Prints PASS/FAIL per step plus console/page errors.
 import { chromium } from 'playwright-core'
 import fs from 'node:fs'
-const BASE = 'http://localhost:5173/#'
+const BASE = 'http://localhost:5174/#'
 const OUT = new URL('./jshots/', import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1'); fs.mkdirSync(OUT, { recursive: true })
 const browser = await chromium.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true })
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })

@@ -1,6 +1,6 @@
 ﻿// D06 Â§6 Junk rules A1-A5, Admin Junk side effects, CSV log, Restore block. Drives the real services inside the running app.
 import { chromium } from 'playwright-core'
-const BASE = 'http://localhost:5173/#'
+const BASE = 'http://localhost:5174/#'
 const browser = await chromium.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true })
 const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
 const errors = []

@@ -1,6 +1,9 @@
-# Money Honey DMS — Data Management System
+# Money Honey DMS 2 — Data Management System
 
 **A clickable prototype of Money Honey's new client data management system, with the full functional specification it is built from.**
+
+> **This is DMS 2,** the working edition for the next round of major changes. It started as an exact copy of DMS v1 (tag `v1.0-before-major-changes`), which stays frozen in its own folder and on GitHub `main`.
+> **Rule for DMS 2:** every change is made in **both** the specification (Word / Excel / analysis) **and** the demo screens, and is recorded in [`CHANGES_DMS2.md`](CHANGES_DMS2.md).
 
 The DMS is where Money Honey's Investment Specialists manage a client from first contact to investor: calling prospects from a shared pool, qualifying them as leads, converting them into investors, and keeping every call, message, note, task, event and deal on one client record. Changes to sensitive client data go through a manager approval chain.
 
@@ -13,7 +16,8 @@ This repository holds three things:
 | | |
 |---|---|
 | **Status** | Prototype (front-end only, fictional data). Not for production use. |
-| **Current version** | `v1.0-before-major-changes` (6 Nov 2026). See [Version history](#version-history) |
+| **Current version** | **DMS 2, in progress.** Baseline: `v1.0-before-major-changes` (6 Nov 2026). Changes so far: [`CHANGES_DMS2.md`](CHANGES_DMS2.md) |
+| **Runs at** | http://localhost:5174 (DMS v1 keeps 5173, so both can run side by side) |
 | **Built with** | Vue 3 · Vite · [frappe-ui](https://github.com/frappe/frappe-ui) 1.1 · Pinia · Tailwind CSS |
 | **Look and feel** | Follows [Frappe CRM](https://github.com/frappe/crm), the platform the production DMS will be built on |
 | **Visibility** | Private repository. Internal to Money Honey. |
@@ -40,13 +44,13 @@ This repository holds three things:
 **You need:** [Node.js](https://nodejs.org) 20.19 or newer, and Git.
 
 ```bash
-git clone https://github.com/Anubhav-07-pixel/Data-management-system---DMS.git
+git clone https://github.com/Anubhav-07-pixel/Data-management-system---DMS.git   # DMS 2 lives on its own branch once uploaded
 cd Data-management-system---DMS/04_DMS_DEMO
 npm install        # first time only, about 1 minute
 npm run dev        # starts the demo
 ```
 
-Open **http://localhost:5173** in Chrome or Edge, pick a user on the login screen (any password works) and start clicking.
+Open **http://localhost:5174** in Chrome or Edge, pick a user on the login screen (any password works) and start clicking.
 
 | Command (run inside `04_DMS_DEMO`) | What it does |
 |---|---|
@@ -226,6 +230,7 @@ Details: [`04_DMS_DEMO/README.md` → Future integration with Frappe CRM](04_DMS
 
 | Version | Date | Summary |
 |---|---|---|
+| **DMS 2 (in progress)** | from 6 Nov 2026 | Major changes to specification and demo together. Each one is listed in [`CHANGES_DMS2.md`](CHANGES_DMS2.md). |
 | **v1.0-before-major-changes** | 6 Nov 2026 | Baseline before the next round of major changes. Frappe CRM–style Filter (typed operators: Like, In, Between, Timespan …) and Sort (searchable, multi-field) on every list. Calls tab, Call Details pop-up and recording player as in Frappe CRM, plus manual **Log a Call**. WhatsApp tab in Frappe layout with the real WhatsApp logo. Multi-select, searchable quick filters (Language, Product, Assigned to, Source IS, City); AUM range slider; single-row list toolbar. MHF ID shown with employee names (Admin) and on hover everywhere. TL, VP and President counted as specialists. User Access no longer creates users; Employee ID removed. Nearest-upcoming-first date sorting. |
 
 ---

@@ -9,5 +9,7 @@ export default defineConfig({
     vue(),
   ],
   resolve: { alias: { '@': path.resolve(import.meta.dirname, 'src') } },
-  server: { port: 5173, open: false },
+  // DMS 2 runs on 5174 so it can run beside the frozen v1 demo (5173)
+  server: { port: 5174, strictPort: true, open: false },
+  preview: { port: 4174 },
 })

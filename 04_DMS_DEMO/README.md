@@ -10,7 +10,7 @@ Requires Node.js ≥ 20.19.
 ```bash
 cd 04_DMS_DEMO          # from the repository root
 npm install
-npm run dev          # http://localhost:5173
+npm run dev          # http://localhost:5174
 npm run build        # production build to dist/
 npm run preview      # serve the build
 ```
@@ -132,6 +132,6 @@ Screens never mutate data directly for rule-bearing actions; they call `src/serv
 - Automated browser checks (Edge, Playwright): every route × IS/TL/VP/Admin found no console errors and enforced access correctly (Admin-only pages blocked, unknown routes show the invalid page).
 - 36 journey steps pass, including the round-4 checks (user menu, Settings modal for Admin and IS, Dark theme, per-user note pins, Investor CID) and including the round-3 checks (Admin Pool columns, ⋯ beside Sort, Frappe-CRM bulk bar and Sort, member Client ID, PAN Verify incl. an existing Investor group). Earlier steps: Pool call → Prospect, Pool decision pop-up, not-connected → Inactive Pool, Create Prospect validation and approval, data-change approval via drawer, WhatsApp tick without approval, Convert to Investor, create deal, tasks, Admin Unassigned, IS Mapping, access denial, Lead → Move to Prospect, Portfolio icon on an Investor, VP assignee locked to self, Admin Pool Junk with comment (no Delete), no Junk on the Investor bulk menu, Junk on Unassigned.
 - 20 Junk-rule checks pass (`qa/junkrules.mjs`): A1–A5 including "fires in place of the Inactive Pool" and "a conversion beats the count", counters kept on Admin convert, Admin Junk side effects (events, approvals, notifications, CSV log), the investor block, Restore blocked by a number match, and Restore resetting counters.
-- The scripts are in `qa/` (`smoke.mjs`, `journeys.mjs`, `junkrules.mjs`, `responsive.mjs`). They need `playwright-core` and Microsoft Edge, and run against `npm run dev` on port 5173.
+- The scripts are in `qa/` (`smoke.mjs`, `journeys.mjs`, `junkrules.mjs`, `responsive.mjs`). They need `playwright-core` and Microsoft Edge, and run against `npm run dev` on port 5174.
 - Responsive check at 1024 px, 768 px and 390 px found no page-level horizontal overflow. The sidebar auto-collapses on narrow screens and tables scroll within the page.
 - The production build passes.
