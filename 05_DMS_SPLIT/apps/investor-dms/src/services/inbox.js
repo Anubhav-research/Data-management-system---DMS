@@ -2,7 +2,7 @@
 import { useDb } from '@/stores/db'
 import { PRODUCT_INTEREST, LIMITS } from '@/data/masters'
 import { now, DAY } from '@/utils/format'
-import { flushNow } from '@/stores/sync'
+import { transact } from '@/stores/sync'
 import { notify } from './notify'
 import { bridge, tp, loadContract, flowOn } from './bridge'
 import { clientName, assignUnassigned } from './lifecycle'
@@ -75,8 +75,8 @@ function blankGroup(id, familyId, platformFamilyId) {
   }
 }
 
-/** Process one delivered handover. Returns { status, reasonCode, clientId }. */
-async function processHandover(h, contract) {
+/** Process one delivered handover (synchronous: runs inside a transaction on the latest data). */
+function applyHandover(h, contract, status) {
   const dropped = checkContract(h, contract)
   const s = db()
   const pans = new Set(s.clients.flatMap((c) => c.members.map((m) => String(m.pan || '').toUpperCase())).filter(Boolean))
@@ -88,7 +88,6 @@ async function processHandover(h, contract) {
   }
   const advisor = s.users.find((u) => u.mhf_id === h.convertingAdvisorMhfId && u.active)
   const actedBy = h.actedByMhfId ? s.users.find((u) => u.mhf_id === h.actedByMhfId) : null
-  const status = await platformStatus(h.members.map((m) => m.cid))
   // 4. same Family ID already here (and the same platform family) -> join that group; else a new group
   const pf = h.members[0]?.platformFamilyId
   let c = s.clients.find((x) => x.familyId === h.familyId && ['Investor', 'Unassigned'].includes(x.stage) && (!x.platformFamilyId || x.platformFamilyId === pf))
@@ -136,11 +135,16 @@ export async function processInbox() {
     const done = db().inbox.find((x) => x.handoverId === h.handoverId && x.attempt === h._attempts)
     if (done) { queueAck(done); continue } // processed already (maybe by another tab): only the ack is missing
     const hash = h._hash; const attempt = h._attempts
-    const res = await processHandover(h, contract)
-    db().inbox.unshift({ handoverId: h.handoverId, attempt, receivedAt: now(), familyId: h.familyId, clientId: res.clientId || null, members: h.members.length, advisorMhfId: h.convertingAdvisorMhfId, status: res.status, reasonCode: res.reasonCode, hash, dropped: res.dropped, contractVersion: h.contractVersion })
-    // save first, then acknowledge: a failed save (another tab was faster) reloads and the next pass re-checks
-    if (!(await flushNow())) return { conflict: true }
-    queueAck(db().inbox[0]); n++
+    const status = await platformStatus(h.members.map((m) => m.cid)) // platform lookups first, outside the transaction
+    // record + inbox entry + queued ack are saved together on the latest data; the ack is sent only after that save
+    const created = await transact(() => {
+      if (db().inbox.some((x) => x.handoverId === h.handoverId && x.attempt === attempt)) return false // another tab was faster
+      const res = applyHandover(JSON.parse(JSON.stringify(h)), contract, status)
+      db().inbox.unshift({ handoverId: h.handoverId, attempt, receivedAt: now(), familyId: h.familyId, clientId: res.clientId || null, members: h.members.length, advisorMhfId: h.convertingAdvisorMhfId, status: res.status, reasonCode: res.reasonCode, hash, dropped: res.dropped, contractVersion: h.contractVersion })
+      queueAck(db().inbox[0])
+      return true
+    })
+    if (created) n++
   }
   await sendAcks()
   return { processed: n }

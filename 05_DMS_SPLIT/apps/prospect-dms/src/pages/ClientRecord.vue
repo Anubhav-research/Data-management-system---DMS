@@ -81,7 +81,7 @@ if (route.query.selfreg) setTimeout(() => convertRef.value?.openWizard(), 400)
 async function doRetry() { try { await retryHandover(failedH.value.id); toast.success('Handover sent again. [wording TBD]') } catch (e) { toast.error(e.message) } }
 function doRevert() {
   const id = failedH.value.id
-  dialog.confirm({ title: 'Revert this conversion?', message: 'The Investor tag is removed and the record returns to the stage it was converted from. [wording TBD]', confirmLabel: 'Revert', onConfirm: () => { try { revertHandover(id); toast.success('Conversion reverted. [wording TBD]') } catch (e) { toast.error(e.message) } } })
+  dialog.confirm({ title: 'Revert this conversion?', message: 'The Investor tag is removed and the record returns to the stage it was converted from. [wording TBD]', confirmLabel: 'Revert', onConfirm: async () => { try { await revertHandover(id); toast.success('Conversion reverted. [wording TBD]') } catch (e) { toast.error(e.message) } } })
 }
 const convertOpen = ref(false)
 watch(() => client.value?.stage, (s) => { route.meta.stage = s })

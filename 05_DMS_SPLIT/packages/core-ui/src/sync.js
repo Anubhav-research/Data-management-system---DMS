@@ -3,6 +3,8 @@
 // - save:   debounced PUT /api/state with an optimistic version; 409 = someone else saved first -> reload + message
 // - poll:   GET /api/state/version every 10 s; reload when it changed and this tab has no unsaved edits
 // Per-tab overlays (signed-in user, active call, ...) are never sent to the server.
+// "Unsaved" is decided by comparing with the last copy loaded from / saved to the server, so no change can slip
+// through between a reload and the next edit.
 import { nextTick } from 'vue'
 
 const json = async (r) => { try { return await r.json() } catch { return null } }
@@ -24,7 +26,7 @@ export async function bootState(freshState) {
 function strip(state, localKeys) {
   const out = {}
   for (const [k, v] of Object.entries(state)) if (!localKeys.includes(k)) out[k] = v
-  return JSON.parse(JSON.stringify(out))
+  return JSON.stringify(out)
 }
 
 /**
@@ -33,25 +35,25 @@ function strip(state, localKeys) {
  */
 export function installServerSync(store, opts) {
   let version = opts.version
-  let timer = null, inflight = false, dirty = false, applying = false, offline = false
+  let timer = null, inflight = null, offline = false
+  let saved = strip(store.$state, opts.localKeys) // what the server holds for this version
+  const current = () => strip(store.$state, opts.localKeys)
+  const unsaved = () => current() !== saved
 
   store.$subscribe(() => {
-    if (applying) return
-    dirty = true
     clearTimeout(timer)
-    timer = setTimeout(flush, 400)
+    timer = setTimeout(() => { timer = null; flush() }, 400)
   }, { detached: true })
 
   async function apply(state, v) {
-    applying = true
     const keep = Object.fromEntries(opts.localKeys.map((k) => [k, store.$state[k]]))
     store.$patch((s) => {
       for (const k of Object.keys(s)) if (!opts.localKeys.includes(k) && !(k in state)) delete s[k]
       Object.assign(s, state, keep)
     })
     version = v
+    saved = current()
     await nextTick()
-    setTimeout(() => { applying = false }, 0)
   }
 
   async function reload() {
@@ -60,43 +62,45 @@ export function installServerSync(store, opts) {
     const { version: v, state } = await r.json()
     if (!state) { location.reload(); return true } // database was reset: start again from the seed
     await apply(state, v)
-    dirty = false
     return true
   }
 
-  async function flush() {
-    timer = null
-    if (inflight) { timer = setTimeout(flush, 200); return false }
-    inflight = true; dirty = false
-    let ok = false
+  async function doFlush() {
+    const body = current()
+    if (body === saved) return true
     try {
-      const r = await fetch('/api/state', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version, state: strip(store.$state, opts.localKeys), savedBy: opts.actor?.() || null }) })
-      if (r.ok) { version = (await json(r)).version; ok = true; if (offline) { offline = false; opts.onOffline?.(false) } }
-      else if (r.status === 409) { await reload(); opts.onConflict?.() }
-      else throw new Error(String(r.status))
+      const r = await fetch('/api/state', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: `{"version":${version},"savedBy":${JSON.stringify(opts.actor?.() || null)},"state":${body}}` })
+      if (r.ok) { version = (await json(r)).version; saved = body; if (offline) { offline = false; opts.onOffline?.(false) } return true }
+      if (r.status === 409) { await reload(); opts.onConflict?.(); return false }
+      throw new Error(String(r.status))
     } catch (e) {
-      dirty = true
       if (!offline) { offline = true; opts.onOffline?.(true) }
-      timer = setTimeout(flush, 3000)
-    } finally { inflight = false }
-    return ok
+      clearTimeout(timer); timer = setTimeout(() => { timer = null; flush() }, 3000)
+      return false
+    }
+  }
+  /** One save at a time; a save requested while another runs waits for it, then saves whatever is new. */
+  async function flush() {
+    while (inflight) await inflight
+    inflight = doFlush()
+    try { return await inflight } finally { inflight = null }
   }
 
   const poll = setInterval(async () => {
-    if (dirty || inflight || timer || opts.isBusy?.()) return
+    if (inflight || timer || opts.isBusy?.() || unsaved()) return
     try {
       const r = await fetch('/api/state/version', { cache: 'no-store' })
       if (!r.ok) return
       const { version: v } = await r.json()
-      if (v !== version && !dirty && !inflight && !timer) { await reload(); opts.onReloaded?.() }
+      if (v !== version && !inflight && !timer && !unsaved()) { await reload(); opts.onReloaded?.() }
     } catch { /* server unreachable: try again next tick */ }
   }, 10000)
 
   return {
-    /** Save now and wait; true when the server accepted this tab's version. */
-    async flushNow() { clearTimeout(timer); timer = null; if (!dirty && !inflight) return true; return flush() },
+    /** Save now and wait; true when the server holds this tab's data. */
+    async flushNow() { clearTimeout(timer); timer = null; return flush() },
     reload,
-    hasUnsaved: () => dirty || inflight || !!timer,
+    hasUnsaved: () => !!inflight || !!timer || unsaved(),
     version: () => version,
     stop: () => clearInterval(poll),
   }

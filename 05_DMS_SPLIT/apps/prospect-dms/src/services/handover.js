@@ -3,7 +3,7 @@
 import { useDb } from '@/stores/db'
 import { PRODUCT_INTEREST } from '@/data/masters'
 import { now } from '@/utils/format'
-import { flushNow } from '@/stores/sync'
+import { transact } from '@/stores/sync'
 import { RuleError, clientName, fullName } from './lifecycle'
 import { notify } from './notify'
 import { bridge, tp, loadContract, INVESTOR_DATA_MODE } from './bridge'
@@ -99,22 +99,23 @@ export function buildPayload(c, verifiedRows, investorPrimaryKey, handoverId, co
   }
 }
 
-/** Re-checks at the moment of Confirm (split prompt §5.3 step 1). Returns the record (re-read) or throws. */
-async function recheck(clientId, verifiedRows) {
-  let c = db().clientById(clientId)
+/** Re-checks at the moment of Confirm (split prompt §5.3 step 1), on the data as it is now. */
+function recheckRecord(clientId, verifiedRows) {
+  const c = db().clientById(clientId)
   if (!c || !CONVERTIBLE_STAGES.includes(c.stage)) throw new RuleError('This record is no longer a Prospect, Lead or Investor Family. Nothing was converted. [wording TBD]')
+  if (verifiedRows.some((r) => c.members.find((m) => m.key === r.key)?.investor || !c.members.some((m) => m.key === r.key))) throw new RuleError('This family changed while converting. Nothing was converted. [wording TBD]')
   // DECISION-12 (default, confirm): block while an approval request is pending on the record
   if (db().approvals.some((a) => a.clientId === c.id && a.status === 'Pending')) throw new RuleError('Resolve the pending approval request before converting. [wording TBD]')
   if (c.callLockBy || db().activeCall?.clientId === c.id) throw new RuleError('A call is in progress on this group. Convert after the call. [wording TBD]')
   if (c.ownershipPending) throw new RuleError('Ownership update pending on this family. Contact Admin. [wording TBD]')
+  return c
+}
+async function recheckPlatform(verifiedRows) {
   for (const r of verifiedRows) {
     const fresh = await tp('POST', '/tp/verify', { value: r.value })
     if (!fresh.ok) throw new RuleError('The Transaction Platform is not reachable. Nothing was converted. Try again. [wording TBD]')
     if (fresh.data.result !== 'registered' || fresh.data.cid !== r.tp.cid || fresh.data.platformFamilyId !== r.tp.platformFamilyId) throw new RuleError(`Platform details for ${r.name} changed. Verify again. [wording TBD]`)
   }
-  c = db().clientById(clientId) // the store may have been refreshed while we waited
-  if (!c || !CONVERTIBLE_STAGES.includes(c.stage)) throw new RuleError('This record changed while converting. Nothing was converted. [wording TBD]')
-  return c
 }
 
 /**
@@ -125,7 +126,16 @@ export async function confirmConversion(clientId, rows, investorPrimaryKey) {
   const verifiedRows = rows.filter((r) => r.state === 'verified')
   if (!verifiedRows.length) throw new RuleError('At least one person must be verified on the Transaction Platform to continue.')
   const contract = await loadContract()
-  const c = await recheck(clientId, verifiedRows)
+  recheckRecord(clientId, verifiedRows)
+  await recheckPlatform(verifiedRows)
+  // all or nothing, on the latest data; re-applied if someone else saved meanwhile (stores/sync.js transact)
+  const handoverId = await transact(() => applyConversion(clientId, verifiedRows, investorPrimaryKey, contract))
+  sendHandover(handoverId) // fire and forget; the outbox job retries
+  return handoverId
+}
+
+function applyConversion(clientId, verifiedRows, investorPrimaryKey, contract) {
+  const c = recheckRecord(clientId, verifiedRows)
   const handoverId = nextHandoverId()
   const payload = buildPayload(c, verifiedRows, investorPrimaryKey, handoverId, contract?.contractVersion || '1.0.0')
   const at = now(); const fromStage = c.stage
@@ -161,8 +171,6 @@ export async function confirmConversion(clientId, rows, investorPrimaryKey) {
   }
   // 8. Activity
   db().addActivity(c.id, 'stage', `${keys.length} member(s) converted to Investor and handed over to Investor DMS (${handoverId}). Family moved to Investor Family. [wording TBD]`)
-  await flushNow()
-  sendHandover(handoverId) // fire and forget; the outbox job retries
   return handoverId
 }
 
@@ -223,17 +231,20 @@ export function applyAck(h, status, reasonCode = null) {
 
 /** Admin: send again with the same idempotency key (split prompt §5.6). */
 export async function retryHandover(id) {
+  await transact(() => markRetry(id))
+  await sendHandover(id)
+}
+function markRetry(id) {
   const h = findH(id); if (!h || h.status !== 'Failed') throw new RuleError('Only a failed handover can be retried.')
   if (!h.payload) throw new RuleError('The handover content is no longer held. Revert and convert again. [wording TBD]')
   h.status = 'Pending'; h.delivery = 'outbox'; h.retry = true; h.attempts = 0; h.nextTryAt = now(); h.reasonCode = null
   const c = db().clientById(h.clientId)
   if (c) for (const m of c.members.filter((x) => x.investor?.handoverId === id)) m.investor.status = 'Pending'
   if (c) db().addActivity(c.id, 'stage', `Admin retried handover ${id}. [wording TBD]`)
-  await flushNow()
-  await sendHandover(id)
 }
 /** Admin, DECISION-15 (default, confirm): remove the Investor tag and return the record to the stage it was converted from. */
-export function revertHandover(id) {
+export function revertHandover(id) { return transact(() => applyRevert(id)) }
+function applyRevert(id) {
   const h = findH(id); if (!h || !['Failed', 'Pending'].includes(h.status)) throw new RuleError('Only a failed or pending handover can be reverted.')
   const c = db().clientById(h.clientId)
   h.status = 'Reverted'; h.revertedAt = now(); h.revertedBy = db().sessionUserId; h.payload = null

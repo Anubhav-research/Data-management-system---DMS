@@ -28,7 +28,7 @@ const STATUS_CLS = { Pending: 'bg-surface-amber-2 text-ink-amber-8', Delivered: 
 const exceptions = computed(() => db.exceptions || [])
 const openEx = computed(() => exceptions.value.filter((e) => !e.resolved).length)
 async function retry(h) { try { await retryHandover(h.id); toast.success('Sent again') } catch (e) { toast.error(e.message) } }
-function revert(h) { dialog.confirm({ title: `Revert ${h.id}?`, message: 'The Investor tag is removed and the record returns to the stage it was converted from (DECISION-15). [wording TBD]', confirmLabel: 'Revert', onConfirm: () => { try { revertHandover(h.id); toast.success('Reverted') } catch (e) { toast.error(e.message) } } }) }
+function revert(h) { dialog.confirm({ title: `Revert ${h.id}?`, message: 'The Investor tag is removed and the record returns to the stage it was converted from (DECISION-15). [wording TBD]', confirmLabel: 'Revert', onConfirm: async () => { try { await revertHandover(h.id); toast.success('Reverted') } catch (e) { toast.error(e.message) } } }) }
 const daily = ref(null); const running = ref(false)
 async function runDaily() { running.value = true; try { daily.value = await runDailyJobs(); toast.success('Daily jobs done') } finally { running.value = false } }
 const auditRef = ref(null)

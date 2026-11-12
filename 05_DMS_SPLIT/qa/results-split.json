@@ -1,0 +1,129 @@
+{
+  "at": "2026-11-12T12:49:28.179Z",
+  "suite": "split",
+  "results": [
+    {
+      "id": "TS-19",
+      "ok": true,
+      "detail": "invalid pages 1/1; p-api with I key 403; i-api with P key 403; P key on inbox 403"
+    },
+    {
+      "id": "TS-20",
+      "ok": true,
+      "detail": "bulk menu: Assign to"
+    },
+    {
+      "id": "TS-17",
+      "ok": true,
+      "detail": "Resolve the pending approval request before converting. [wording TBD]"
+    },
+    {
+      "id": "TS-01",
+      "ok": true,
+      "detail": "rows: Verified ✓, Verified ✓, No match found, No match found; Investor DMS group CID60001 with 2 under u_is1; Prospect DMS CRM-LEAD-2026-00021 = Investor Family, 2 Investor tags, history kept"
+    },
+    {
+      "id": "TS-02",
+      "ok": true,
+      "detail": "side panel mobile \"••••\"; phone book: Priya Kumar, Anil Kumar; WhatsApp: Priya Kumar, Anil Kumar; investor data left: [[],[]]"
+    },
+    {
+      "id": "TS-03",
+      "ok": true,
+      "detail": "columns: Family ID Name Mobile No. Members Language Product Interest Call Status Last Called Upcoming Event Converted On Assigned To ; 1500 count 19 -> 18; release: An Investor Family never goes to the Pool."
+    },
+    {
+      "id": "TS-05",
+      "ok": true,
+      "detail": "F1 hash 39a564a7c916f72f…; extra fields stripped and logged: notes, callLogs, members[0].recording, members[0].mobiles[0].comment"
+    },
+    {
+      "id": "TS-06",
+      "ok": true,
+      "detail": "Activity: Received from Prospect DMS on 12 Nov 2026. Converted by Anubhav Mehta (MHF500007). Handover HND-20261112-0001. [wording TBD]; calls/notes/events/WhatsApp/emails: 0/0/0/0/0"
+    },
+    {
+      "id": "TS-04",
+      "ok": true,
+      "detail": "wizard rows: Verified ✓, No match found; group CID60001 members: Ramesh, Sunita, Priya"
+    },
+    {
+      "id": "TS-07",
+      "ok": true,
+      "detail": "Prospect DMS family owner now u_is2; both advisors notified: true; Anubhav still sees it: 0"
+    },
+    {
+      "id": "TS-08",
+      "ok": true,
+      "detail": "moved: CID60901; family stage Unassigned Family; Assign button: 0; old advisor access: lost"
+    },
+    {
+      "id": "TS-09",
+      "ok": true,
+      "detail": "family FAM-00901 back in Investor Family under u_is2"
+    },
+    {
+      "id": "TS-10",
+      "ok": true,
+      "detail": "families FAM-00901, FAM-00902 now with u_is3 (Sai Kulkarni)"
+    },
+    {
+      "id": "TS-11",
+      "ok": true,
+      "detail": "while off: family unchanged true, manual page shown 1, manual change -> advisor change; page hidden again when on: true"
+    },
+    {
+      "id": "TS-12",
+      "ok": true,
+      "detail": "imported 2, duplicates 1, invalid 1, existing client or family 3, total 7"
+    },
+    {
+      "id": "TS-13",
+      "ok": true,
+      "detail": "family number: This number belongs to an existing client family. Contact your senior. [wording TBD]; platform number: This number belongs to an existing client family. Contact your senior. [wording TBD]"
+    },
+    {
+      "id": "TS-14",
+      "ok": true,
+      "detail": "Vinod Shah (holds Meera Shah's number): held, out of the Pool; 0 records in batches, none with a family number"
+    },
+    {
+      "id": "TS-15",
+      "ok": true,
+      "detail": "chip while down: 1; self-registration flagged: true (wizard opened verified: Verified ✓); while down: Pending – Bridge not reachable; after restart: Delivered; Arjun in Investor DMS 1 time(s)"
+    },
+    {
+      "id": "TS-16",
+      "ok": true,
+      "detail": "rejected: DUPLICATE_INVESTOR; Admin exception: Duplicate investor; retry delivered again (attempt 2): true; after revert: Prospect"
+    },
+    {
+      "id": "TS-18",
+      "ok": true,
+      "detail": "5 block(s) for Anubhav, fields: userMhfId, start, end, allDay; overlap warning: true; shown on calendar: 3"
+    },
+    {
+      "id": "TS-22",
+      "ok": true,
+      "detail": "second save got the reload message: true; first change kept, second not silently written: true/true"
+    },
+    {
+      "id": "TS-23",
+      "ok": true,
+      "detail": "52 entries, flows F4 F1_ACK F1 F2 F3 -; chain intact true; PUT/DELETE on the log: 403/403"
+    }
+  ],
+  "problems": [
+    "[P-Admin ] console.error: Failed to load resource: the server responded with a status of 409 (Conflict)",
+    "[P-Admin /prospects] console.error: Failed to load resource: the server responded with a status of 409 (Conflict)",
+    "[P-Admin /investor-family] console.error: Failed to load resource: the server responded with a status of 409 (Conflict)",
+    "[P-Admin /settings/import] console.error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
+    "[I-Admin /investors] console.error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
+    "[P-Admin /settings/import] console.error: Failed to load resource: the server responded with a status of 409 (Conflict)",
+    "[P-Anubhav /record/CRM-LEAD-2026-00024?selfreg=p] console.error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
+    "[P-Anubhav /record/CRM-LEAD-2026-00024?selfreg=p] console.error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
+    "[P-Anubhav /record/CRM-LEAD-2026-00024?selfreg=p] console.error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
+    "[P-Admin /record/CRM-LEAD-2026-00024] console.error: Failed to load resource: the server responded with a status of 409 (Conflict)",
+    "[P-Admin-2 /notes] console.error: Failed to load resource: the server responded with a status of 409 (Conflict)"
+  ]
+}

@@ -32,6 +32,9 @@ async function start() {
   app.config.globalProperties.__ = window.__ = (s, a = []) => s.replace(/{(\d+)}/g, (m, i) => a[i] ?? m)
   app.mount('#app')
   startBackgroundJobs()
+  // QA hook (dev server only): lets the Playwright tests call THIS website's own services, so every rule still runs
+  // in src/services. Never present in a production build.
+  if (import.meta.env.DEV) window.__qa = { db, s: import.meta.glob('./services/*.js', { eager: true }), flush: () => import('./stores/sync').then((m) => m.flushNow()), reload: () => import('./stores/sync').then((m) => m.reloadState()) }
 }
 
 start().catch((e) => {
