@@ -4,7 +4,7 @@ import { useDb } from '@/stores/db'
 import { now } from '@/utils/format'
 import { approvalChain } from './access'
 import { notify } from './notify'
-import { RuleError, assertRoom, clientName, fullName, releaseToPool } from './lifecycle'
+import { RuleError, assertRoom, clientName, fullName } from './lifecycle'
 
 const db = () => useDb()
 const uname = (id) => db().userById(id)?.name || ''
@@ -143,7 +143,7 @@ function applyRemoval(c, p) {
     nc.counters = { notConnected: 0, notInterested: 0, releases: 0, poolCalls: 0 }
     db().clients.unshift(nc)
     if (g.dest === 'Stay') { nc.stage = stayStage; nc.takeoverDate = now(); nc.lastCallAt = now() }
-    else { nc.stage = 'Prospect'; releaseToPool(nc, 'Release to Pool') ; nc.counters.releases = 0 }
+    else throw new RuleError('There is no Release to Pool in Investor DMS.')
     db().addActivity(nc.id, 'stage', `Created from group removal of ${clientName(c)}`)
   }
 }

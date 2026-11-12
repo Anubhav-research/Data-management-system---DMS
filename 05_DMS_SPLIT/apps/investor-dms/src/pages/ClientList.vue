@@ -8,7 +8,7 @@ import { useDb } from '@/stores/db'
 import { useList } from '@/composables/useList'
 import { PRODUCT_INTEREST, INV_STATUS, LANGUAGES } from '@/data/masters'
 import { visibleUserIds, isSupervisor, isAdmin, hasSwitch } from '@/services/access'
-import { clientName, primaryMobile, remDays, cityState, moveToLead, adminJunk, adminAssign, adminRelease } from '@/services/lifecycle'
+import { clientName, primaryMobile, remDays, cityState, adminAssign, familyExtras } from '@/services/lifecycle'
 import JunkDialog from '@/components/modals/JunkDialog.vue'
 import { myPendingApprovals } from '@/services/approvals'
 import { fmtDateTime, fmtDate, timeAgo, inrShort, fmtMobile, now } from '@/utils/format'
@@ -76,7 +76,7 @@ const statusTheme = { Active: 'green', Inactive: 'gray', Prospect: 'blue', Follo
 const remClass = (d) => (d <= 7 ? 'text-ink-red-6 font-semibold' : d <= 30 ? 'text-ink-amber-7' : '')
 
 // Create Prospect (PL-001; D06 §9.6 switch "Create Prospect")
-const canCreate = computed(() => props.stage === 'Prospect' && hasSwitch('create_prospect'))
+const canCreate = computed(() => false) // records arrive only by the handover, the migration or a platform investment (split prompt §7.2.1)
 const createOpen = ref(false)
 // Approver: pending New Prospect requests (N-21 opens review mode)
 const reviewReq = ref(null); const reviewOpen = ref(false)
@@ -89,17 +89,18 @@ const myRequests = computed(() => db.approvals.filter((a) => a.category === 'New
 const selection = ref([])
 const pickOpen = ref(false)
 function bulkReassign(advisorId) {
-  try { adminAssign(selection.value, advisorId); toast.success(`${selection.value.length} record(s) assigned to ${db.userById(advisorId).name}`); selection.value = [] }
+  try {
+    const extra = familyExtras(selection.value) // DECISION-20: other groups of the same family move together
+    adminAssign(selection.value, advisorId)
+    if (extra.length) toast.info(`${extra.length} more group(s) of the same family moved with them (DECISION-20). [wording TBD]`)
+    toast.success(`${selection.value.length} record(s) assigned to ${db.userById(advisorId).name}`); selection.value = [] }
   catch (e) { toast.error(e.message) }
 }
 const junkOpen = ref(false)
-function doJunk(comment) { try { adminJunk(selection.value, comment); toast.success('Moved to Junk'); selection.value = [] } catch (e) { toast.error(e.message) } }
-// D02 §4.12 (Prospects/Leads: assign, move Prospects to Lead, release, Junk); X04 BULK_ACTIONS + D02 §5.10 (Investors: assign, release; no Junk)
+function doJunk() {} // no Junk from the Investor list
+// Investors: Assign to only. No Release to Pool (no path back to Prospect DMS) and no Junk (only from Unassigned) - split prompt §7.2.2
 const bulkMenu = computed(() => [
   { label: 'Assign to', icon: 'lucide-user-plus', onClick: () => (pickOpen.value = true) },
-  ...(props.stage === 'Prospect' ? [{ label: 'Move to Lead', icon: 'lucide-arrow-right', onClick: () => { selection.value.forEach((id) => moveToLead(db.clientById(id))); toast.success('Moved to Lead'); selection.value = [] } }] : []),
-  { label: 'Release to Pool', icon: 'lucide-undo-2', onClick: () => dialog.confirm({ title: 'Release to Pool?', message: `${selection.value.length} record(s) will return to the Pool.`, onConfirm: () => { adminRelease(selection.value); toast.success('Released to Pool'); selection.value = [] } }) },
-  ...(props.stage !== 'Investor' ? [{ label: 'Junk', icon: 'lucide-trash-2', theme: 'red', onClick: () => (junkOpen.value = true) }] : []),
 ])
 </script>
 <template>

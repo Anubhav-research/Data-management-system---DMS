@@ -1,19 +1,18 @@
 <script setup>
 // Junk folder (Admin only; D06 §6.4-6.5; Fig 22599). Records are never deleted (D06 §1.3).
-// Bulk: Restore to Pool (counters reset; from Unassigned returns to Unassigned), Convert to Prospect / Lead
+// Bulk: Restore to Unassigned Investors. (Pool, Prospects and Leads live in Prospect DMS.)
 // (advisor pick, 1500 all-or-nothing).
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { Button, Dropdown, dialog, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { useList } from '@/composables/useList'
-import { clientName, primaryMobile, cityState, restoreFromJunk, adminConvert, junkLogCsv } from '@/services/lifecycle'
+import { clientName, primaryMobile, cityState, restoreFromJunk, junkLogCsv } from '@/services/lifecycle'
 import { fmtDateTime, fmtMobile, DAY } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import ListToolbar from '@/components/ListToolbar.vue'
 import DataTable from '@/components/DataTable.vue'
 import UserChip from '@/components/UserChip.vue'
-import AdvisorPicker from '@/components/modals/AdvisorPicker.vue'
 
 const db = useDb(); const router = useRouter()
 const source = () => db.clients.filter((c) => c.stage === 'Junk').map((c) => ({
@@ -26,7 +25,7 @@ const { search, quickValues, advanced, sort, rows, loading, refresh } = useList(
   quickMatch: { movedOn: (r, v) => r.movedOn && Date.now() - r.movedOn <= Number(v) * DAY },
 })
 const quick = computed(() => [
-  { key: 'movedFrom', label: 'Moved From', options: ['Pool', 'Prospect', 'Lead', 'Unassigned'] },
+  { key: 'movedFrom', label: 'Moved From', options: ['Unassigned'] },
   { key: 'source', label: 'Source', options: db.poolSources.map((s) => s.name) },
   { key: 'movedOn', label: 'Moved On', options: [{ label: 'Last 7 Days', value: 7 }, { label: 'Last 30 Days', value: 30 }, { label: 'Last 90 Days', value: 90 }] },
 ])
@@ -41,19 +40,9 @@ function downloadLog() {
   const url = URL.createObjectURL(new Blob([junkLogCsv()], { type: 'text/csv;charset=utf-8' }))
   const a = document.createElement('a'); a.href = url; a.download = 'dms-junk-log.csv'; a.click(); URL.revokeObjectURL(url)
 }
-const pick = ref({ open: false, to: 'Prospect' })
-function convert(advisorId) {
-  try {
-    selection.value.forEach((id) => { db.clientById(id).poolState = null })
-    adminConvert(selection.value, pick.value.to, advisorId)
-    toast.success(`${selection.value.length} record(s) converted to ${pick.value.to} for ${db.userById(advisorId).name}`)
-    selection.value = []
-  } catch (e) { toast.error(e.message) }
-}
+// Investor DMS: Junk holds only records junked from Unassigned Investors; Restore returns them there (split prompt §7.2.2)
 const bulkMenu = computed(() => [
-  { label: 'Restore to Pool', icon: 'lucide-undo-2', onClick: () => dialog.confirm({ title: 'Restore records?', message: `${selection.value.length} record(s) will be restored. Pool records return to the Active Pool under the same Source with counters reset; records junked from Unassigned Investors return there. Restore is blocked if a number or PAN now matches an owned record.`, confirmLabel: 'Restore', onConfirm: () => { try { restoreFromJunk(selection.value); toast.success('Records restored'); selection.value = [] } catch (e) { toast.error(e.message) } } }) },
-  { label: 'Convert to Prospect', icon: 'lucide-user-plus', onClick: () => (pick.value = { open: true, to: 'Prospect' }) },
-  { label: 'Convert to Lead', icon: 'lucide-user-check', onClick: () => (pick.value = { open: true, to: 'Lead' }) },
+  { label: 'Restore to Unassigned', icon: 'lucide-undo-2', onClick: () => dialog.confirm({ title: 'Restore records?', message: `${selection.value.length} record(s) will return to Unassigned Investors.`, confirmLabel: 'Restore', onConfirm: () => { try { restoreFromJunk(selection.value); toast.success('Records restored'); selection.value = [] } catch (e) { toast.error(e.message) } } }) },
 ])
 </script>
 <template>
@@ -73,6 +62,5 @@ const bulkMenu = computed(() => [
       <template #cell-movedOn="{ row }"><span class="text-sm">{{ fmtDateTime(row.movedOn) }}</span><span class="ml-1 text-xs text-ink-gray-5">· {{ row.movedBy }}</span></template>
       <template #cell-totalCalls="{ row }"><span class="tabular">{{ row.totalCalls }}</span></template>
     </DataTable>
-    <AdvisorPicker v-model:open="pick.open" :title="`Convert to ${pick.to}`" :message="`Are you sure you want to convert ${selection.length} Clients to ${pick.to}?`" confirm-label="CONVERT" @pick="convert" />
   </div>
 </template>

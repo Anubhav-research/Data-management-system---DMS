@@ -2,7 +2,7 @@
 // Calendar (Fig 21602 / 21784; D05 §5; EVT-003..006). Week view default (Sun-Sat), Day and Month views,
 // Today, prev/next, user switcher (TL+ downline, Admin all; IS own only). Upcoming only: past events leave
 // the Calendar but stay in the client's Events tab (EVT-004). Scheduled deals are read-only entries (EVT-006).
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Button, FormControl } from 'frappe-ui'
 import { useDb } from '@/stores/db'
@@ -12,6 +12,8 @@ import { clientName } from '@/services/lifecycle'
 import { fmtTimeShort, inr, DAY } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import EventModal from '@/components/modals/EventModal.vue'
+import { otherBusy, loadOtherBusy, BUSY_LABEL } from '@/services/busy'
+import { flowOn } from '@/services/bridge'
 
 const db = useDb(); const router = useRouter()
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -28,6 +30,10 @@ const userOptions = computed(() => {
   return db.users.filter((u) => ids.includes(u.id)).map((u) => ({ label: u.id === db.sessionUserId ? `${u.name} (me)` : `${u.name} · ${u.role}`, value: u.id }))
 })
 const canSwitch = computed(() => userOptions.value.length > 1)
+// F4: the other website's appointments as plain Busy blocks - only for the signed-in user, or for a supervisor
+// looking at a junior when Admin turned on "Show busy blocks to supervisors" (default off; split prompt §8)
+const showBusy = computed(() => flowOn('F4') && (userId.value === db.sessionUserId || !!db.settings?.showBusyToSupervisors))
+watch([userId, showBusy], () => { if (showBusy.value) loadOtherBusy(userId.value); else otherBusy.value = [] }, { immediate: true })
 
 const days = computed(() => {
   const c = cursor.value
@@ -54,6 +60,7 @@ const isToday = (d) => startOfDay(d).getTime() === today
 const isPast = (d) => startOfDay(d).getTime() < today
 
 // Entries for the selected user: events they created/attend or on clients they own; scheduled deals of their investors
+const busyEntries = computed(() => (showBusy.value ? otherBusy.value.filter((b) => b.end >= Date.now()).map((b, i) => ({ id: 'busy-' + i, kind: 'busy', title: BUSY_LABEL, color: 'busy', start: b.start, end: b.end, allDay: b.allDay })) : []))
 const entries = computed(() => {
   const u = userId.value; const now = Date.now()
   const evs = db.events
@@ -64,7 +71,7 @@ const entries = computed(() => {
   const deals = db.deals
     .filter((d) => d.status === 'Scheduled' && d.end >= now && db.clientById(d.clientId)?.assignedTo === u)
     .map((d) => ({ id: d.id, kind: 'deal', d, title: `Deal: ${inr(d.total)} · ${clientName(db.clientById(d.clientId))}`, color: 'deal', start: d.start, end: d.end, allDay: d.allDay, clientId: d.clientId }))
-  return [...evs, ...deals]
+  return [...evs, ...deals, ...busyEntries.value]
 })
 const sameDay = (t, d) => startOfDay(new Date(t)).getTime() === startOfDay(d).getTime()
 const dayEntries = (d) => entries.value.filter((x) => sameDay(x.start, d)).sort((a, b) => a.start - b.start)
@@ -84,13 +91,14 @@ function timed(d) {
 const colorCls = {
   blue: 'border-l-outline-blue-6 bg-surface-blue-2 text-ink-blue-8', violet: 'border-l-outline-violet-6 bg-surface-violet-2 text-ink-violet-8',
   green: 'border-l-outline-green-6 bg-surface-green-2 text-ink-green-8', orange: 'border-l-outline-orange-6 bg-surface-orange-2 text-ink-orange-8',
-  gray: 'border-l-outline-gray-6 bg-surface-gray-2 text-ink-gray-8', deal: 'border-l-outline-amber-6 bg-surface-amber-1 text-ink-amber-8 border-dashed',
+  gray: 'border-l-outline-gray-6 bg-surface-gray-2 text-ink-gray-8', busy: 'dms-busy border-l-outline-gray-4 text-ink-gray-6 cursor-not-allowed', deal: 'border-l-outline-amber-6 bg-surface-amber-1 text-ink-amber-8 border-dashed',
 }
 const nowTop = computed(() => { const n = new Date(); return ((n.getHours() - 6) * 60 + n.getMinutes()) * HOUR_PX / 60 })
 
 const createOpen = ref(false)
 const edit = ref({ open: false, event: null })
 function openEntry(x) {
+  if (x.kind === 'busy') return // Busy blocks can't be opened, edited or exported
   if (x.kind === 'deal') return router.push(`/record/${x.clientId}?tab=deals`) // read-only on Calendar (EVT-006)
   if (x.clientId) return router.push(`/record/${x.clientId}?tab=events`) // EVT-005
   edit.value = { open: true, event: x.e } // Internal Meeting -> Event Details
@@ -159,7 +167,7 @@ function openEntry(x) {
 
     <div class="flex flex-wrap items-center gap-4 border-t px-5 py-2 text-xs text-ink-gray-6">
       <span v-for="(c, t) in EVENT_COLOR" :key="t" class="inline-flex items-center gap-1"><span class="size-2.5 rounded-1 border-l-2" :class="colorCls[c]" />{{ t }}</span>
-      <span class="inline-flex items-center gap-1"><span class="size-2.5 rounded-1 border-l-2" :class="colorCls.deal" />Scheduled deal (read-only)</span>
+      <span class="inline-flex items-center gap-1"><span class="size-2.5 rounded-1 border-l-2" :class="colorCls.busy" />{{ BUSY_LABEL }}</span>
       <span class="ml-auto">Past events leave the Calendar and remain in the client's Events tab (EVT-004).</span>
     </div>
     <EventModal v-model:open="createOpen" />

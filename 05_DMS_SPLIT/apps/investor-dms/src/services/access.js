@@ -38,9 +38,6 @@ export function approvalChain(requesterId) {
 export const NAV = [
   { key: 'notifications', label: 'Notifications', icon: 'lucide-bell', action: 'notifications' },
   { key: 'dashboard', label: 'Dashboard', icon: 'lucide-layout-dashboard', to: '/dashboard' },
-  { key: 'pool', label: 'Pool', icon: 'lucide-users-round', to: '/pool' },
-  { key: 'prospects', label: 'Prospects', icon: 'lucide-users', to: '/prospects' },
-  { key: 'leads', label: 'Leads', icon: 'lucide-user', to: '/leads' },
   { key: 'investors', label: 'Investors', icon: 'lucide-banknote', to: '/investors' },
   { key: 'unassigned', label: 'Unassigned Investors', icon: 'lucide-user-x', to: '/unassigned', admin: true },
   { key: 'deals', label: 'Deals', icon: 'lucide-handshake', to: '/deals' },
@@ -72,8 +69,7 @@ export const SETTINGS_TABS = [
   ] },
   { label: 'DMS Operations', admin: true, items: [
     { key: 'is-mapping', label: 'IS Mapping', icon: 'lucide-arrow-left-right' },
-    { key: 'pool-sources', label: 'Pool Source Visibility', icon: 'lucide-eye' },
-    { key: 'import', label: 'Data Import', icon: 'lucide-upload' },
+    { key: 'data-boundary', label: 'Data Boundary', icon: 'lucide-shield-check' },
   ] },
 ]
 export const SETTINGS_PAGES = SETTINGS_TABS.flatMap((t) => t.items.map((i) => ({ ...i, admin: !!t.admin })))
@@ -99,7 +95,6 @@ export function hasSwitch(key) { const u = me(); return !!(u?.switches?.dms && u
 export function canActOn(client) {
   const u = me(); if (!u || !client) return false
   if (u.role === 'Admin') return true
-  if (client.stage === 'Pool') return client.batchOf === u.id
   if (['Unassigned', 'Junk'].includes(client.stage)) return false
   return visibleUserIds().includes(client.assignedTo)
 }

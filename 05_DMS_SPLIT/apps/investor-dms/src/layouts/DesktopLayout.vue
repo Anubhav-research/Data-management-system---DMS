@@ -5,13 +5,10 @@ import AppSidebar from './AppSidebar.vue'
 import NotificationsPanel from './NotificationsPanel.vue'
 import CallWidget from './CallWidget.vue'
 import CallLogModal from '@/components/modals/CallLogModal.vue'
-import ConvertModal from '@/components/modals/ConvertModal.vue'
 import SettingsModal from '@/components/settings/SettingsModal.vue'
 
 const db = useDb()
 const showNotifications = ref(false)
-// Pool: mandatory Convert Client decision after a connected call (POOL-018)
-const convertOpen = computed({ get: () => !!db.pendingConvert && !db.pendingLog, set: () => {} })
 </script>
 <template>
   <div class="flex h-screen w-screen overflow-hidden border-t-[3px] bg-surface-base text-ink-gray-8" style="border-top-color: var(--dms-accent)">
@@ -30,6 +27,5 @@ const convertOpen = computed({ get: () => !!db.pendingConvert && !db.pendingLog,
     <CallWidget />
     <SettingsModal />
     <CallLogModal />
-    <ConvertModal v-if="db.pendingConvert" v-model:open="convertOpen" :client-id="db.pendingConvert.clientId" mandatory />
   </div>
 </template>

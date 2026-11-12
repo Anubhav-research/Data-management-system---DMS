@@ -1,9 +1,9 @@
-// Calling and messaging. Source: DMS_04 (CALL-001..014, MSG-001..013), DMS_02 §3.6 (Pool after-call rules).
+// Calling and messaging - Investor DMS. Source: DMS_04 (CALL-001..014, MSG-001..013). Investors only.
 // The phone system (Asterisk/AMI) and WhatsApp/email gateways are simulated.
 import { useDb } from '@/stores/db'
 import { LIMITS, WINDOW_OUTCOMES, EVENT_REQUIRED_OUTCOMES } from '@/data/masters'
 import { now, DAY } from '@/utils/format'
-import { RuleError, clientName, fullName, convertFromPool, poolJunkRule, moveToJunk, reportNumber } from './lifecycle'
+import { RuleError, clientName, fullName } from './lifecycle'
 import { hasSwitch } from './access'
 import { notify } from './notify'
 
@@ -17,6 +17,7 @@ export function phoneBook(c) {
 /** One call at a time per client or group (D04 §2.4). */
 export function startCall(c, mobile, personName) {
   if (db().activeCall) throw new RuleError('You are already on a call.')
+  if (c.stage !== 'Investor') throw new RuleError('Only Investors can be called. [wording TBD]')
   if (db().pendingLog) throw new RuleError('Please complete your incomplete call log first.')
   if (c.callLockBy && c.callLockBy !== db().sessionUserId) throw new RuleError('Someone else is already on a call with this client or group.')
   c.callLockBy = db().sessionUserId
@@ -36,14 +37,6 @@ export function endCall({ connected, reason = 'Busy' }) {
     db().calls.push(log)
     afterAnyCall(c)
     db().addActivity(c.id, 'call', `made a call: Not Connected (${reason})`, { callId: log.id })
-    if (c.stage === 'Pool') { // POOL-007; D06 §6.2.2 rules A1-A4 checked when the log is auto-saved
-      c.counters.notConnected++; c.counters.poolCalls++
-      if (reason === 'Invalid Number') reportNumber(c, call.mobile) // A3
-      const rule = poolJunkRule(c)
-      if (rule) { moveToJunk(c, 'System', 'Pool', '', rule); return { log, junked: rule } } // fires in place of the Inactive Pool (§6.2.3)
-      c.poolState = 'Inactive'; c.inactiveUntil = now() + LIMITS.INACTIVE_POOL_DAYS * DAY; c.batchOf = null
-      return { log, inactive: true }
-    }
     return { log }
   }
   // Connected -> Create Call Log pop-up that cannot be dismissed (CALL-003)
@@ -70,14 +63,6 @@ export function logManualCall(c, { direction, mobile, at, duration, connected, r
   db().calls.push(log)
   afterAnyCall(c)
   db().addActivity(c.id, 'call', `logged a call: Not Connected (${reason})`, { callId: log.id })
-  if (c.stage === 'Pool') {
-    c.counters.notConnected++; c.counters.poolCalls++
-    if (reason === 'Invalid Number') reportNumber(c, mobile)
-    const rule = poolJunkRule(c)
-    if (rule) { moveToJunk(c, 'System', 'Pool', '', rule); return { log, junked: rule } }
-    c.poolState = 'Inactive'; c.inactiveUntil = now() + LIMITS.INACTIVE_POOL_DAYS * DAY; c.batchOf = null
-    return { log, inactive: true }
-  }
   return { log }
 }
 
@@ -101,15 +86,6 @@ export function saveCallLog({ outcome, clientNameSel, comment }) {
   c.callStatus = outcome
   db().addActivity(c.id, 'call', `${p.manual ? 'logged' : 'made'} a call: ${outcome}`, { callId: log.id })
   if ((WINDOW_OUTCOMES[c.stage] || []).includes(outcome)) c.msgWindowUntil = now() + LIMITS.MSG_WINDOW_HOURS * 3600000 // MSG-001
-  if (c.stage === 'Pool') {
-    c.counters.poolCalls++
-    if (outcome === 'Not Interested') c.counters.notInterested++ // A2
-    if (outcome === 'Wrong Number') reportNumber(c, p.mobile) // A3
-    // A conversion beats the count: rules A1-A4 are checked only if the Convert Client decision keeps the record in the Pool (D06 §6.2.3, releaseToPool)
-    if (outcome === 'Followup') { convertFromPool(c, 'Prospect', db().sessionUserId); return { log, converted: 'Prospect' } } // POOL-012
-    db().pendingConvert = { clientId: c.id } // POOL-018: mandatory Convert Client decision
-    return { log, mustConvert: true }
-  }
   return { log, offerDeal: c.stage === 'Investor' && outcome === 'Interested' }
 }
 
@@ -120,7 +96,7 @@ export function waNumbers(c) {
   return c.members.flatMap((m) => m.contacts.filter((x) => x.is_whatsapp && !x.pendingAdd).map((x) => ({ name: fullName(m), mobile: x.mobile, contactId: x.id })))
 }
 export function messagingBlockReason(c, channel, kind) {
-  if (c.stage === 'Pool') return 'Pool records can only be called. Messaging is not available (POOL-006).'
+  if (c.stage !== 'Investor') return 'Only Investors can be messaged. [wording TBD]'
   const sw = `${channel === 'wa' ? 'wa' : 'email'}_${kind}`
   if (!hasSwitch(sw)) return 'You do not have this permission. Ask Admin to enable it in User Access.'
   if (kind === 'template' && !windowOpen(c)) return 'Messaging opens for 12 hours after a Followup call.'

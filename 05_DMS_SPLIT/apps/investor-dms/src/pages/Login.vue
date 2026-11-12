@@ -6,6 +6,7 @@ import { Button } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { generateWarnings } from '@/services/lifecycle'
 import { SITE } from '@/site'
+import { processInbox } from '@/services/inbox'
 
 const db = useDb(); const router = useRouter(); const route = useRoute()
 const mhf = ref('MHF500007')
@@ -20,6 +21,7 @@ function login() {
   if (!u.active || !u.switches?.dms) { error.value = 'Your DMS access is disabled. Contact Admin.'; return }
   if (!pwd.value) { error.value = 'Password is required.'; return }
   db.login(u.id); generateWarnings(u.id)
+  processInbox() // F1 inbox is pulled on login (split prompt §5.5 step 1)
   router.push(route.query.next || SITE.home)
 }
 </script>

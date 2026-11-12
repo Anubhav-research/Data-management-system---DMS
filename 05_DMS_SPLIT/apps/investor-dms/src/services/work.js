@@ -3,7 +3,8 @@ import { useDb } from '@/stores/db'
 import { LIMITS } from '@/data/masters'
 import { now, inr } from '@/utils/format'
 import { notify } from './notify'
-import { RuleError, clientName, convertFromPool, assertRoom } from './lifecycle'
+import { RuleError, clientName } from './lifecycle'
+import { publishBusy } from './busy'
 
 const db = () => useDb()
 const uname = (id) => db().userById(id)?.name || ''
@@ -13,14 +14,12 @@ export function createEvent(ev) {
   if (!ev.type) throw new RuleError('Event type is mandatory.')
   if (!ev.title?.trim()) throw new RuleError('Title is mandatory.')
   if (!ev.allDay && ev.end < ev.start) throw new RuleError('End time cannot be before start time.')
-  if (ev.type !== 'Internal Meeting' && !ev.clientId) throw new RuleError('Link the event to a Prospect, Lead or Investor.') // D05 §4.5
+  if (ev.type !== 'Internal Meeting' && !ev.clientId) throw new RuleError('Link the event to an Investor.') // D05 §4.5
   const c = ev.clientId ? db().clientById(ev.clientId) : null
-  if (c?.stage === 'Pool') assertRoom(db().sessionUserId) // D05 §4.5 - 1500 check before converting
   const e = { id: db().nextId('EV'), createdBy: db().sessionUserId, createdAt: now(), attendees: [db().sessionUserId], clientNames: [], description: '', reminders: [...(db().settings?.eventReminders || [10])], ...ev }
   db().events.push(e)
   if (c) {
     db().addActivity(c.id, 'event', 'has created an event', { eventId: e.id })
-    if (c.stage === 'Pool') convertFromPool(c, 'Prospect', db().sessionUserId) // POOL-012: event on Pool record converts to Prospect
   }
   return e
 }
@@ -111,6 +110,7 @@ export function createDeal(clientId, d) {
   checkSpacing(clientId, d.start)
   const deal = { id: db().nextId('DL'), clientId, status: 'Scheduled', finalAmount: null, remark: '', createdBy: db().sessionUserId, updatedAt: now(), ...d, total: d.rows.reduce((s, r) => s + Number(r.amount), 0) }
   db().deals.push(deal)
+  publishBusy() // F4: scheduled deals are busy time
   db().addActivity(clientId, 'deal', `has created the deal (${inr(deal.total)})`, { dealId: deal.id })
   return deal
 }
@@ -123,6 +123,7 @@ export function updateDeal(deal, d) {
   checkSpacing(deal.clientId, d.start, deal.id)
   const old = deal.status
   Object.assign(deal, d, { total: d.rows.reduce((s, r) => s + Number(r.amount), 0), updatedAt: now() })
+  publishBusy()
   db().addActivity(deal.clientId, 'deal', old !== deal.status ? `updated the deal: ${old} → ${deal.status}` : 'updated the deal', { dealId: deal.id })
   if (deal.status === 'Rejected' && old !== 'Rejected') { // DEAL-010 / N-13
     const owner = db().clientById(deal.clientId).assignedTo

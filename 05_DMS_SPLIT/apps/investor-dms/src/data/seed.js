@@ -1,4 +1,6 @@
-// Fictional demonstration data. No real customer information is used.
+// Investor DMS seed. Fictional demonstration data. No real customer information is used.
+// Only people registered on the Transaction Platform live here: the one-time migration seed (D07 §9) with new
+// Family IDs (FAM-M.....) and the fixed demo families FAM-009xx, which exist by value in Prospect DMS too.
 // All names, numbers, emails and PANs are generated. Dates are relative to "now".
 import { DAY, now } from '@/utils/format'
 import { CITIES, LANGUAGES, DEFAULT_SWITCHES, PRODUCT_INTEREST } from './masters'
@@ -59,7 +61,8 @@ function person(first, last, rel = 'Primary', opts = {}) {
     city, state,
   }
 }
-let clientSeq = 100 // ids 00101+ ; 00014 is reserved for the Figma anchor record
+let clientSeq = 100
+let famSeq = 0 // migrated investors get new Family IDs; Prospect DMS has no family for them (split prompt §7.2.3)
 function client(stage, extra = {}) {
   clientSeq++
   const first = pick(FIRST), last = pick(LAST)
@@ -72,13 +75,14 @@ function client(stage, extra = {}) {
   }
   return {
     id: `CRM-LEAD-2026-${String(clientSeq).padStart(5, '0')}`,
+    familyId: `FAM-M${String(++famSeq).padStart(5, '0')}`,
     stage, members,
     poolState: 'Active', inactiveUntil: null, batchOf: null,
     assignedTo: null, sourceIs: null, dataCode: null, prevDataCode: null,
     takeoverDate: null, lastCallAt: null, callStatus: null,
     invStatus: null, invClockStart: null, lastInvDate: null, lastInvProduct: null, lastInvAmount: null, aum: null, cid: null,
     unassignedSince: null, totalCalls: 0,
-    source: pick(SOURCES), importDate: ago(int(5, 300)),
+    source: 'Migration (D07 §9)', importDate: ago(int(400, 900)),
     movedFrom: null, movedOn: null, movedBy: null,
     msgWindowUntil: null, replyWindowUntil: null,
     counters: { notConnected: 0, notInterested: 0, releases: 0, poolCalls: 0 },
@@ -90,22 +94,7 @@ function client(stage, extra = {}) {
 
 export function seedClients() {
   const list = []
-  // Pool (lots) - Active/Inactive
-  for (let i = 0; i < 70; i++) list.push(client('Pool', { poolState: i % 9 === 0 ? 'Inactive' : 'Active', inactiveUntil: i % 9 === 0 ? ahead(int(3, 25)) : null }))
-  // Prospects / Leads per IS
-  const owners = [['u_is1', 9, 5], ['u_is2', 5, 3], ['u_is3', 4, 3], ['u_is4', 4, 2], ['u_is5', 3, 2], ['u_tl1', 1, 0]]
-  for (const [u, np, nl] of owners) {
-    for (let i = 0; i < np; i++) {
-      const takeover = ago(int(10, 700))
-      const last = Math.min(now(), takeover + int(1, 80) * DAY)
-      list.push(client('Prospect', { assignedTo: u, takeoverDate: takeover, lastCallAt: last > now() - 89 * DAY ? last : now() - int(84, 88) * DAY, callStatus: pick(['Followup', 'Not Interested', 'Disconnected', 'Followup']) }))
-    }
-    for (let i = 0; i < nl; i++) {
-      const takeover = ago(int(10, 700))
-      list.push(client('Lead', { assignedTo: u, takeoverDate: takeover, lastCallAt: ago(int(1, 86)), callStatus: pick(['Followup', 'Followup', 'Not Interested']) }))
-    }
-  }
-  // Investors
+  // Investors (one-time migration seed)
   const inv = [['u_is1', 'INS500001', 6], ['u_is1', 'INS500010', 2], ['u_is2', 'INS500038', 4], ['u_is3', 'INS500077', 3], ['u_is4', 'INS500031', 3], ['u_is5', 'INS500051', 3]]
   let cid = 10490
   for (const [u, dc, n] of inv) {
@@ -133,24 +122,53 @@ export function seedClients() {
     }))
   }
   // Junk
-  for (let i = 0; i < 6; i++) list.push(client('Junk', { movedFrom: pick(['Pool', 'Pool', 'Prospect', 'Lead']), movedOn: ago(int(1, 60)), movedBy: pick(['System', 'Admin']), totalCalls: int(0, 30) }))
+  // Junk: only from Unassigned Investors (split prompt §7.2.2)
+  for (let i = 0; i < 3; i++) list.push(client('Junk', { movedFrom: 'Unassigned', movedOn: ago(int(1, 60)), movedBy: 'Admin', totalCalls: int(0, 30), cid: 'CID' + ++cid, prevDataCode: pick(['INS500038', 'INS500031']), invStatus: 'Inactive' }))
 
-  // Demo anchor record (Figma "Mr Himanshu", CRM-LEAD-2026-00014) - Prospect of Anubhav with a group
-  const h = list.find((c) => c.stage === 'Prospect' && c.assignedTo === 'u_is1')
-  h.id = 'CRM-LEAD-2026-00014'
-  h.members = [
-    person('Himanshu', 'Kumar', 'Primary', { gender: 'Male', language: 'Hindi', pan: 'ABKPK1234F', product: ['pi_mf_debt', 'pi_fd'] }),
-    person('Anubhav', 'Kumar', 'Brother', { key: 'm1', gender: 'Male' }),
-    person('Shashank', 'Kumar', 'Reference', { key: 'm2', gender: 'Male' }),
-  ]
-  h.members[0].contacts = [
-    { id: 'c9001', type: 'Residence', mobile: '7862171615', is_whatsapp: true },
-    { id: 'c9002', type: 'Office', mobile: '7862181615', is_whatsapp: false },
-    { id: 'c9003', type: 'Others', mobile: '7862179615', is_whatsapp: false },
-  ]
-  h.members[0].emails = [{ id: 'e9001', email: 'himanshu.k@examplemail.in' }]
-  h.takeoverDate = ago(40); h.lastCallAt = ago(2); h.callStatus = 'Followup'
+  // Every person in an investor group is registered on the platform: own PAN and CID, verified (D03 §25.3)
+  for (const c of list) {
+    c.id = c.cid // the record ID is the investor primary's CID
+    c.members.forEach((m, i) => { if (!m.pan) m.pan = pan('P'); m.extra = { ...(m.extra || {}), pan: m.pan }; m.panVerified = true; m.cid = i === 0 ? c.cid : 'CID' + ++cid })
+    c.verifiedKeys = c.members.map((m) => m.key)
+  }
+  list.push(...demoInvestors())
   return list
+}
+
+// ---------------- Fixed demo families (by value the same Family IDs as in Prospect DMS) ----------------
+const fixedInvestor = (first, last, o) => {
+  const p = person(first, last, 'Primary', { gender: o.gender, language: o.language, pan: o.pan, product: o.product || [] })
+  p.contacts = [{ id: `c-${o.mobile}`, type: 'Residence', mobile: o.mobile, is_whatsapp: true }]
+  p.emails = []; p.extra = { pan: o.pan, nationality: 'Indian' }; p.panVerified = true; p.cid = o.cid
+  return p
+}
+const addMonths = (t, m) => { const d = new Date(t); d.setMonth(d.getMonth() + m); return d.getTime() }
+function fixedGroup(cidv, familyId, stage, member, extra) {
+  return {
+    id: cidv, cid: cidv, familyId, stage, members: [member], verifiedKeys: ['p'],
+    poolState: null, inactiveUntil: null, batchOf: null, assignedTo: null, sourceIs: null, dataCode: null, prevDataCode: null,
+    takeoverDate: ago(500), lastCallAt: ago(20), callStatus: 'Followup', invStatus: 'Inactive', invClockStart: null, lastInvDate: null, lastInvProduct: null, lastInvAmount: null, aum: 0,
+    unassignedSince: null, totalCalls: 3, source: 'Prospect DMS handover', importDate: ago(500), movedFrom: null, movedOn: null, movedBy: null,
+    msgWindowUntil: null, replyWindowUntil: null, counters: { notConnected: 0, notInterested: 0, releases: 0, poolCalls: 0 }, ownershipHistory: [], documents: [], createdAt: ago(500),
+    ...extra,
+  }
+}
+function demoInvestors() {
+  const at18 = addMonths(now(), -18) // exactly 18 months without investment: "Run daily jobs" moves it to Unassigned (demo step 7)
+  return [
+    fixedGroup('CID60901', 'FAM-00901', 'Investor', fixedInvestor('Deepak', 'Shah', { gender: 'Male', language: 'Gujarati', pan: 'DPKPS9011D', mobile: '9876505001', cid: 'CID60901', product: ['pi_fd'] }),
+      { assignedTo: 'u_is1', sourceIs: 'u_is1', dataCode: 'INS500001', invStatus: 'Inactive', lastInvDate: at18, invClockStart: at18, lastInvProduct: 'FD', lastInvAmount: 100000, aum: 300000, platformFamilyId: 'PF-20901', handoverIds: ['HND-20250512-0001'],
+        ownershipHistory: [{ userId: 'u_is1', dataCode: 'INS500001', from: ago(549), to: null }] }),
+    fixedGroup('CID60902', 'FAM-00902', 'Investor', fixedInvestor('Lakshmi', 'Iyer', { gender: 'Female', language: 'Tamil', pan: 'LKSPI9022L', mobile: '9876506001', cid: 'CID60902', product: ['pi_mf_equity'] }),
+      { assignedTo: 'u_is2', sourceIs: 'u_is2', dataCode: 'INS500038', invStatus: 'Active', lastInvDate: ago(40), invClockStart: ago(40), lastInvProduct: 'MF Equity', lastInvAmount: 200000, aum: 900000, platformFamilyId: 'PF-20902', handoverIds: ['HND-20260315-0002'],
+        ownershipHistory: [{ userId: 'u_is2', dataCode: 'INS500038', from: ago(242), to: null }] }),
+    // Duplicate-investor case (TS-16): migrated earlier; Prospect DMS still has him as a Prospect
+    fixedGroup('CID60070', 'FAM-M90001', 'Investor', fixedInvestor('Vijay', 'Rao', { gender: 'Male', language: 'Kannada', pan: 'VJYPR7777V', mobile: '9876508001', cid: 'CID60070' }),
+      { assignedTo: 'u_is1', sourceIs: 'u_is1', dataCode: 'INS500010', invStatus: 'Active', lastInvDate: ago(30), invClockStart: ago(30), lastInvProduct: 'MF Debt', lastInvAmount: 75000, aum: 75000, platformFamilyId: 'PF-30070',
+        ownershipHistory: [{ userId: 'u_is1', dataCode: 'INS500010', from: ago(400), to: null }] }),
+    fixedGroup('CID60903', 'FAM-00903', 'Unassigned', fixedInvestor('Harish', 'Bose', { gender: 'Male', language: 'Bengali', pan: 'HRSPB9033H', mobile: '9876507001', cid: 'CID60903' }),
+      { sourceIs: 'u_is4', prevDataCode: 'INS500031', invStatus: 'Inactive', lastInvDate: ago(560), lastInvProduct: 'MF Debt', lastInvAmount: 50000, aum: 150000, unassignedSince: ago(14), platformFamilyId: 'PF-20903', handoverIds: ['HND-20241104-0003'] }),
+  ]
 }
 
 // ---------------- Activity-bearing objects ----------------
@@ -200,66 +218,35 @@ export function seedRelated(clients, users) {
   const T = (title, status, priority, due, assignedTo, createdBy, remark = '') => ({ id: 'TK-' + ++n, title, description: '', status, priority, due, assignedTo, createdBy, remark, createdAt: ago(int(3, 40)), updatedAt: ago(int(0, 20)) })
   tasks.push(
     T('Check all renewals for this month', 'In Progress', 'High', ahead(3), 'u_is1', 'u_tl1'),
-    T('Collect PAN copies from new prospects', 'To-Do', 'Medium', ahead(1, 4), 'u_is1', 'u_is1'),
+    T('Call investors due for SIP renewal', 'To-Do', 'Medium', ahead(1, 4), 'u_is1', 'u_is1'),
     T('Prepare FD rate comparison', 'Completed', 'Low', ago(4), 'u_is2', 'u_tl1', 'Shared comparison sheet with the team.'),
     T('Diwali greeting call list', 'Expired', 'Low', ago(10), 'u_is1', 'u_tl1'),
     T('Review team call quality', 'To-Do', 'High', ahead(5), 'u_tl1', 'u_tl1'),
     T('Update investor contact details', 'Rejected', 'Medium', ago(2), 'u_is3', 'u_tl1', 'Client not reachable; reassigned to next week.'),
   )
   // General notes
-  notes.push({ id: 'NT-' + ++n, clientId: null, title: 'Team targets', content: 'Focus on Leads older than 60 days this week.', createdBy: 'u_is1', createdAt: ago(21), updatedAt: ago(21), pinnedHome: true, pinnedClient: false })
+  notes.push({ id: 'NT-' + ++n, clientId: null, title: 'Team targets', content: 'Review Inactive investors before month end.', createdBy: 'u_is1', createdAt: ago(21), updatedAt: ago(21), pinnedHome: true, pinnedClient: false })
   // Internal meeting (no client)
   events.push({ id: 'EV-' + ++n, clientId: null, type: 'Internal Meeting', title: 'Weekly team huddle', allDay: false, start: ahead(1, 2), end: ahead(1, 3), clientNames: [], attendees: ['u_is1', 'u_tl1'], description: '', createdBy: 'u_tl1', createdAt: ago(2) })
   return { calls, events, notes, tasks, deals, wa, emails, activities }
 }
 
-export function seedPoolSources(clients) {
-  return SOURCES.map((s, i) => ({ name: s, visible: s !== 'Purchased List', isNew: s === 'Instagram Ad', lastImported: ago(int(2, 300)), count: clients.filter((c) => c.stage === 'Pool' && c.source === s).length }))
-}
+export function seedPoolSources() { return [] } // Pool Source Visibility is a Prospect DMS screen
 
-export function seedImports() {
-  return [
-    { id: 'IMP-6', file: 'contacts_q4_leads.csv', meta: '2.4 MB · UTF-8', source: 'Facebook Ad', at: ago(1, 3), imported: 800, duplicates: 200, invalid: 123, total: 1123, status: 'Processing', by: 'u_admin' },
-    { id: 'IMP-5', file: 'customer_master_v2.xlsx', meta: '4.8 MB · Sheet 1', source: 'Referral', at: ago(2), imported: 1450, duplicates: 12, invalid: 5, total: 1467, status: 'Completed', by: 'u_admin' },
-    { id: 'IMP-4', file: 'retail_walkins_oct.csv', meta: '1.1 MB · Batch #409', source: 'Walk-in', at: ago(3), imported: 320, duplicates: 45, invalid: 0, total: 365, status: 'Completed', by: 'u_admin' },
-    { id: 'IMP-3', file: 'webinar_q3_attendees.csv', meta: '0.6 MB', source: 'Webinar – Q3', at: ago(9), imported: 640, duplicates: 22, invalid: 8, total: 670, status: 'Completed', by: 'u_admin' },
-  ]
-}
+export function seedImports() { return [] } // Data Import is a Prospect DMS screen
 
-/** One pending data-change request on the Figma anchor record (Fig 26227): TL approved, VP pending. */
-export function seedApprovals(clients) {
-  const h = clients.find((c) => c.id === 'CRM-LEAD-2026-00014')
-  const m = h.members[0]
-  const newRow = { id: 'c9100', type: 'Office', mobile: '7890654399', is_whatsapp: false, pendingAdd: true, reqId: 'APR-1' }
-  m.contacts.push(newRow)
-  return [{
-    id: 'APR-1', clientId: h.id, category: 'Name', categories: ['Name', 'Mobile', 'Delete Mobile/Email'],
-    changes: [
-      { memberKey: 'p', memberName: 'Himanshu Kumar', section: 'identity', field: 'first_name', label: 'First Name', old: 'Himanshu', new: 'Himansh', kind: 'modify' },
-      { memberKey: 'p', memberName: 'Himanshu Kumar', section: 'contact', rowId: 'c9100', label: 'Mobile No. (Office)', old: '', new: '7890654399', kind: 'add' },
-      { memberKey: 'p', memberName: 'Himanshu Kumar', section: 'contact', rowId: 'c9003', label: 'Mobile No. (Others)', old: '7862179615', new: '', kind: 'delete' },
-    ],
-    payload: null, requestedBy: 'u_is1', requestedOn: ago(0, 3), status: 'Pending',
-    chain: [
-      { userId: 'u_tl1', state: 'Approved', at: ago(0, 2), edited: false },
-      { userId: 'u_vp', state: 'Pending', at: null, edited: false },
-      { userId: 'u_pres', state: 'Waiting', at: null, edited: false },
-      { userId: 'u_admin', state: 'Waiting', at: null, edited: false },
-    ],
-    history: [{ userId: 'u_tl1', action: 'Approved', at: ago(0, 2) }],
-  }]
-}
+/** No seeded change requests in Investor DMS. */
+export function seedApprovals() { return [] }
 
 export function seedNotifications() {
   return [
-    { id: 'N-s1', to: 'u_vp', code: 'N-23', text: "Anubhav Mehta requested a change to Himanshu Kumar's record under Himanshu Kumar. Review before it goes live.", link: { path: '/record/CRM-LEAD-2026-00014', query: { tab: 'data' } }, filterIds: null, at: ago(0, 2), read: false, tab: 'All' },
     { id: 'N-s2', to: 'u_is1', code: 'N-05', text: 'Rohit Sharma assigned you a task: Check all renewals for this month. Due in 3 days.', link: { path: '/tasks' }, filterIds: null, at: ago(1), read: false, tab: 'All' },
   ]
 }
 
 export function seedTransfers() {
   return [
-    { id: 'TR-2', at: ago(4, 6), from: 'u_is6', to: [{ userId: 'u_is2', prospects: 120, leads: 0, codes: [] }, { userId: 'u_is5', prospects: 0, leads: 0, codes: ['INS500022'], investors: 200 }], movedBy: 'u_admin' },
-    { id: 'TR-1', at: ago(5, 2), from: 'u_is4', to: [{ userId: 'u_is1', prospects: 0, leads: 0, codes: ['INS500010'], investors: 300 }], movedBy: 'u_admin' },
+    { id: 'TR-2', at: ago(4, 6), from: 'u_is6', to: [{ userId: 'u_is5', codes: ['INS500022'], investors: 200 }], movedBy: 'u_admin' },
+    { id: 'TR-1', at: ago(5, 2), from: 'u_is4', to: [{ userId: 'u_is1', codes: ['INS500010'], investors: 300 }], movedBy: 'u_admin' },
   ]
 }

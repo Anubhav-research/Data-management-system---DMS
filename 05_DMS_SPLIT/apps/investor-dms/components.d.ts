@@ -18,8 +18,6 @@ declare module 'vue' {
     CallDetailsModal: typeof import('./src/components/calls/CallDetailsModal.vue')['default']
     CallLogModal: typeof import('./src/components/modals/CallLogModal.vue')['default']
     CallsTab: typeof import('./src/components/record/CallsTab.vue')['default']
-    ConvertModal: typeof import('./src/components/modals/ConvertModal.vue')['default']
-    ConvertToInvestorModal: typeof import('./src/components/modals/ConvertToInvestorModal.vue')['default']
     DataField: typeof import('./src/components/record/DataField.vue')['default']
     DataTab: typeof import('./src/components/record/DataTab.vue')['default']
     DataTable: typeof import('./src/components/DataTable.vue')['default']

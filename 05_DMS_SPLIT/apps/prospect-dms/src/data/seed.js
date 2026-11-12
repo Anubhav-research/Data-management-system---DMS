@@ -179,6 +179,10 @@ function demoFamilies() {
     fixedClient('CRM-LEAD-2026-00024', 'FAM-00024', 'Prospect', [
       fixedPerson('Arjun', 'Reddy', 'Primary', 'p', { gender: 'Male', pan: 'ARJPR5555R', mobiles: ['9876504001'], language: 'Telugu' }),
     ], { assignedTo: 'u_is1', takeoverDate: ago(25), lastCallAt: ago(4), callStatus: 'Followup' }),
+    // Duplicate-investor case (TS-16): Vijay Rao is registered with Anubhav AND already exists in Investor DMS (migration).
+    fixedClient('CRM-LEAD-2026-00026', 'FAM-00026', 'Prospect', [
+      fixedPerson('Vijay', 'Rao', 'Primary', 'p', { gender: 'Male', pan: 'VJYPR7777V', mobiles: ['9876508001'], language: 'Kannada' }),
+    ], { assignedTo: 'u_is1', takeoverDate: ago(35), lastCallAt: ago(5), callStatus: 'Followup' }),
     // Investor Family: Deepak Shah is an investor of Anubhav in Investor DMS (18 months without investment there).
     fixedClient('CRM-LEAD-2026-00901', 'FAM-00901', 'Investor Family', [
       investorStub('Deepak', 'Shah', 'p', 'HND-20250512-0001', ago(549)),

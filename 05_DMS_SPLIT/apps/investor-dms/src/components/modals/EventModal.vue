@@ -6,6 +6,7 @@ import { Dialog, Button, FormControl, Switch, MultiSelect, Combobox, toast } fro
 import { useDb } from '@/stores/db'
 import { EVENT_TYPES } from '@/data/masters'
 import { createEvent, updateEvent } from '@/services/work'
+import { loadOtherBusy, overlapsBusy, publishBusy, OVERLAP_WARNING } from '@/services/busy'
 import { clientName, fullName } from '@/services/lifecycle'
 import { visibleUserIds } from '@/services/access'
 import { toInputDate, toInputTime, combineDateTime } from '@/utils/format'
@@ -28,10 +29,15 @@ const blank = () => {
   return { type: 'Call Follow-up', title: '', allDay: false, date: toInputDate(s), startT: toInputTime(s), endT: toInputTime(e), clientId: props.clientId || '', clientNames: [], attendees: [db.sessionUserId], description: '', reminder: db.settings?.eventReminders?.[0] ?? 10 }
 }
 const f = ref(blank())
+const busyClash = computed(() => {
+  const st = combineDateTime(f.value.date, f.value.allDay ? '00:00' : f.value.startT); const en = combineDateTime(f.value.date, f.value.allDay ? '23:59' : f.value.endT)
+  return !!(st && en && overlapsBusy(st, en))
+})
 const error = ref('')
 watch(open, (v) => {
   if (!v) return
   error.value = ''
+  loadOtherBusy(db.sessionUserId) // F4: the other website's busy times of the signed-in user
   if (props.event) {
     const e = props.event
     f.value = { type: e.type, title: e.title, allDay: e.allDay, date: toInputDate(e.start), startT: toInputTime(e.start), endT: toInputTime(e.end), clientId: e.clientId || '', clientNames: [...(e.clientNames || [])], attendees: [...e.attendees], description: e.description || '', reminder: e.reminders?.[0] ?? 10 }
@@ -58,9 +64,10 @@ function submit() {
     const start = combineDateTime(f.value.date, f.value.allDay ? '00:00' : f.value.startT)
     const end = combineDateTime(f.value.date, f.value.allDay ? '23:59' : f.value.endT)
     const payload = { type: f.value.type, title: f.value.title, allDay: f.value.allDay, start, end, clientId: f.value.clientId || null, clientNames: f.value.clientNames, attendees: f.value.attendees.length ? f.value.attendees : [db.sessionUserId], description: f.value.description, reminders: [Number(f.value.reminder) || 10, ...(db.settings?.eventReminders || []).slice(1)] }
-    if (props.event) { updateEvent(props.event, payload); toast.success('Event updated'); open.value = false; return }
+    if (props.event) { updateEvent(props.event, payload); publishBusy(); toast.success('Event updated'); open.value = false; return }
     const wasPool = client.value?.stage === 'Pool'
     const e = createEvent(payload)
+    publishBusy()
     if (wasPool) toast.success('Event created. The record is now your Prospect.')
     else toast.success('Event created')
     open.value = false
@@ -111,6 +118,7 @@ function cancel() { open.value = false; emit('cancel') }
         <span class="size-2 rounded-full" :class="dot[EVENT_TYPES.find((t) => t.value === f.type)?.color]" />
         {{ f.type }}<span v-if="client"> · linked to {{ clientName(client) }} ({{ client.stage }})</span>
       </div>
+      <p v-if="busyClash" class="flex items-center gap-1.5 rounded-4 bg-surface-amber-2 px-3 py-1.5 text-sm text-ink-amber-8" data-testid="busy-warning"><span class="lucide-triangle-alert size-4" />{{ OVERLAP_WARNING }}</p>
       <p v-if="error" class="text-sm text-ink-red-7">{{ error }}</p>
     </div>
     <template #actions>

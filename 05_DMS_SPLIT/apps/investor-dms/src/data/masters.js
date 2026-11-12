@@ -10,9 +10,10 @@ export const ROLE_LABEL = {
   Admin: 'Admin',
 }
 
-export const STAGES = ['Pool', 'Prospect', 'Lead', 'Investor']
-export const STAGE_MODULE = { Pool: 'Pool', Prospect: 'Prospects', Lead: 'Leads', Investor: 'Investors', Unassigned: 'Unassigned Investors', Junk: 'Junk' }
-export const STAGE_ROUTE = { Pool: '/pool', Prospect: '/prospects', Lead: '/leads', Investor: '/investors', Unassigned: '/unassigned', Junk: '/junk' }
+// Investor DMS stages (split prompt §7): only people registered on the Transaction Platform. No Pool, Prospects or Leads.
+export const STAGES = ['Investor']
+export const STAGE_MODULE = { Investor: 'Investors', Unassigned: 'Unassigned Investors', Junk: 'Junk' }
+export const STAGE_ROUTE = { Investor: '/investors', Unassigned: '/unassigned', Junk: '/junk' }
 
 // X01 TIMERS_LIMITS / X05 TIMERS
 export const LIMITS = {
@@ -43,20 +44,14 @@ export const LIMITS = {
 // X06 CALL_STATUS / CALL_SUBSTATUS_BY_STAGE
 export const NOT_CONNECTED_REASONS = ['Ringing', 'Busy', 'Out of Circle', 'Invalid Number', 'Congestion', 'Switched Off', 'Out of Coverage', 'Reject']
 export const CALL_OUTCOMES = {
-  Pool: ['Disconnected', 'Followup', 'Wrong Number', 'Not Interested'],
-  Prospect: ['Disconnected', 'Followup', 'Wrong Number', 'Not Interested'],
-  Lead: ['Disconnected', 'Followup', 'Wrong Number', 'Not Interested'],
+  // Investor list only (X06; split prompt §7.2.10)
   Investor: ['Disconnected', 'Followup', 'Not Interested', 'Passive Communication', 'Interested'],
 }
 export const EVENT_REQUIRED_OUTCOMES = ['Followup', 'Interested'] // CALL-013
-export const WINDOW_OUTCOMES = { Pool: ['Followup'], Prospect: ['Followup'], Lead: ['Followup'], Investor: ['Followup', 'Passive Communication', 'Interested'] } // MSG-001
+export const WINDOW_OUTCOMES = { Investor: ['Followup', 'Passive Communication', 'Interested'] } // MSG-001
 
-// Convert options: DMS_02 §4.8 (Lead has Move to Prospect - confirmed by product owner 06 Nov 2026)
-export const CONVERT_OPTIONS = {
-  Pool: ['Move to Prospect', 'Move to Lead', 'Release to Pool'],
-  Prospect: ['Move to Lead', 'Convert to Investor', 'Release to Pool'],
-  Lead: ['Move to Prospect', 'Convert to Investor', 'Release to Pool'],
-}
+// No Convert in Investor DMS: there is no path back to Prospect DMS (split prompt §7.2.2)
+export const CONVERT_OPTIONS = {}
 
 export const INV_STATUS = ['Prospect', 'Active', 'Inactive']
 

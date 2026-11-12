@@ -22,3 +22,6 @@ body { background: var(--surface-base, #fff); }
 
 /* Website accent (Prospect DMS blue, Investor DMS green) so the two websites can't be confused */
 .dms-nav-active { box-shadow: inset 3px 0 0 var(--dms-accent), 0 1px 2px rgba(0,0,0,.05); }
+
+/* F4 Busy block from the other DMS: grey hatched, no details (split prompt §8) */
+.dms-busy { background: repeating-linear-gradient(135deg, var(--surface-gray-2, #f3f3f3) 0 6px, var(--surface-gray-3, #e5e5e5) 6px 12px); }

@@ -8,9 +8,7 @@ const routes = [
   { path: '/login', name: 'Login', component: () => import('@/pages/Login.vue'), meta: { public: true, bare: true } },
   { path: '/', redirect: SITE.home }, // landing page: OPEN_QUESTIONS A7
   { path: '/dashboard', name: 'Dashboard', component: () => import('@/pages/Dashboard.vue') },
-  { path: '/pool', name: 'Pool', component: () => import('@/pages/Pool.vue') },
-  { path: '/prospects', name: 'Prospects', component: () => import('@/pages/ClientList.vue'), props: { stage: 'Prospect' } },
-  { path: '/leads', name: 'Leads', component: () => import('@/pages/ClientList.vue'), props: { stage: 'Lead' } },
+  // Prospect DMS addresses (/pool, /prospects, /leads, /investor-family) don't exist here: Invalid page (split prompt §7.1)
   { path: '/investors', name: 'Investors', component: () => import('@/pages/ClientList.vue'), props: { stage: 'Investor' } },
   { path: '/record/:id', name: 'Record', component: () => import('@/pages/ClientRecord.vue'), props: true },
   { path: '/unassigned', name: 'Unassigned', component: () => import('@/pages/Unassigned.vue') },

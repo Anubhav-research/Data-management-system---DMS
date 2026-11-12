@@ -20,7 +20,6 @@ import NotesTab from '@/components/record/NotesTab.vue'
 import DealsTab from '@/components/record/DealsTab.vue'
 import DocumentsTab from '@/components/record/DocumentsTab.vue'
 import WhatsAppTab from '@/components/record/WhatsAppTab.vue'
-import ConvertModal from '@/components/modals/ConvertModal.vue'
 import Invalid from './Invalid.vue'
 
 const props = defineProps({ id: String })
@@ -33,7 +32,6 @@ const visible = computed(() => {
   const c = client.value; if (!c) return false
   if (isAdmin()) return true
   if (['Unassigned', 'Junk'].includes(c.stage)) return false
-  if (c.stage === 'Pool') return !c.batchOf || visibleUserIds().includes(c.batchOf)
   return visibleUserIds().includes(c.assignedTo)
 })
 const readonly = computed(() => !canActOn(client.value))
@@ -60,7 +58,7 @@ const crumbs = computed(() => {
   const c = client.value
   return [{ label: STAGE_MODULE[c.stage], to: STAGE_ROUTE[c.stage] }, { label: 'List', to: STAGE_ROUTE[c.stage] }, { label: clientName(c) }]
 })
-const canConvert = computed(() => ['Pool', 'Prospect', 'Lead'].includes(client.value?.stage) && !readonly.value)
+const canConvert = computed(() => false) // no Convert in Investor DMS (split prompt §7.2.2)
 const convertOpen = ref(false)
 watch(() => client.value?.stage, (s) => { route.meta.stage = s })
 </script>
@@ -89,6 +87,5 @@ watch(() => client.value?.stage, (s) => { route.meta.stage = s })
       </div>
       <RecordSidePanel :client="client" :readonly="readonly" @open-tab="(t) => (active = t)" />
     </div>
-    <ConvertModal v-model:open="convertOpen" :client-id="client.id" :mandatory="false" />
   </div>
 </template>

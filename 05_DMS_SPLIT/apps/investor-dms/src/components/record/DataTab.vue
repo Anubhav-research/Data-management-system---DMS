@@ -170,7 +170,10 @@ function verifyPan() {
 // ---------- group members ----------
 const addOpen = ref(false)
 const removeOpen = ref(false)
-const memberMenu = computed(() => [
+// DECISION-23 (default, confirm): an investor group holds only people registered on the Transaction Platform. New
+// members arrive by the F1 handover (same Family ID), so Add / Remove group member are not offered in Investor DMS.
+const memberMenu = computed(() => [])
+const _unusedMenu = computed(() => [
   { label: 'Add group member', icon: 'lucide-user-plus', disabled: !!groupReq.value, onClick: () => (addOpen.value = true) },
   { label: 'Remove group member', icon: 'lucide-user-minus', disabled: !!groupReq.value || c.value.members.length < 2, onClick: () => (removeOpen.value = true) },
 ])
@@ -197,7 +200,7 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
         </button>
       </div>
       <div class="flex items-center gap-2 pb-1.5">
-        <Dropdown v-if="!readonly && !verifiedView" :options="memberMenu" align="end"><Button icon="lucide-ellipsis-vertical" /></Dropdown>
+        <Dropdown v-if="!readonly && !verifiedView && memberMenu.length" :options="memberMenu" align="end"><Button icon="lucide-ellipsis-vertical" /></Dropdown>
         <Button v-if="!readonly && !verifiedView" variant="solid" :disabled="!dirty" :label="needsApproval ? 'Send for Approval' : 'Save'" @click="save" />
         <Button v-if="dirty" variant="ghost" label="Discard" @click="resetDraft" />
       </div>

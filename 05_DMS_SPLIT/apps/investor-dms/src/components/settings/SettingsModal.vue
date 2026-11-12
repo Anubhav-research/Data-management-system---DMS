@@ -16,8 +16,7 @@ const PAGES = {
   users: defineAsyncComponent(() => import('@/pages/settings/Users.vue')),
   templates: defineAsyncComponent(() => import('@/pages/settings/Templates.vue')),
   'is-mapping': defineAsyncComponent(() => import('@/pages/settings/ISMapping.vue')),
-  'pool-sources': defineAsyncComponent(() => import('@/pages/settings/PoolSources.vue')),
-  import: defineAsyncComponent(() => import('@/pages/settings/Import.vue')),
+  'data-boundary': defineAsyncComponent(() => import('@/pages/settings/DataBoundary.vue')),
 }
 const tabs = computed(() => SETTINGS_TABS.filter((t) => !t.admin || db.me?.role === 'Admin'))
 const allowed = computed(() => tabs.value.flatMap((t) => t.items.map((i) => i.key)))
