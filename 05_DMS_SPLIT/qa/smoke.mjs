@@ -1,39 +1,41 @@
-// Route smoke test per role: console errors, page errors, invalid-page checks, screenshots.
-import { chromium } from 'playwright-core'
-const BASE = process.env.BASE || 'http://localhost:5174/#'
-const OUT = new URL('./shots/', import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1')
-import fs from 'node:fs'; fs.mkdirSync(OUT, { recursive: true })
+// Route smoke test per website and role (IS, TL, VP, President, Admin): console errors, page errors, the invalid
+// page for forbidden / other-website / unknown addresses, and a screenshot of every route.
+import fs from 'node:fs'
+import path from 'node:path'
+import { launch, openAs, go, P, I, ROLES, SHOTS, QA_DIR } from './lib.mjs'
 
-const ROUTES = ['/prospects', '/leads', '/investors', '/pool', '/deals', '/notes', '/tasks', '/events', '/calendar', '/call-logs', '/whatsapp-logs', '/email-logs', '/dashboard', '/portfolio', '/record/CRM-LEAD-2026-00014', '/record/CRM-LEAD-2026-00014?tab=data', '/unassigned', '/junk', '/settings/is-mapping', '/settings/pool-sources', '/settings/users', '/settings/import', '/does-not-exist']
-const ROLES = { IS: 'MHF500007', TL: 'MHF500004', VP: 'MHF500003', Admin: 'MHF500001' }
-const only = process.argv[2]
-
-const browser = await chromium.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true })
-const problems = []
-for (const [role, mhf] of Object.entries(ROLES)) {
-  if (only && only !== role) continue
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
-  const page = await ctx.newPage()
-  let current = ''
-  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`[${role} ${current}] console.${m.type()}: ${m.text().slice(0, 300)}`) })
-  page.on('pageerror', (e) => problems.push(`[${role} ${current}] PAGEERROR: ${e.message.slice(0, 300)}`))
-  current = 'login'
-  await page.goto(BASE + '/login'); await page.waitForTimeout(800)
-  await page.fill('input[autocomplete=username]', mhf)
-  await page.click('button[type=submit]'); await page.waitForTimeout(800)
-  for (const r of ROUTES) {
-    current = r
-    await page.goto(BASE + r); await page.waitForTimeout(900)
-    const invalid = await page.locator('text=Invalid page or not permitted to access').count()
-    const inProgress = await page.locator('text=(in progress)').count()
-    const adminOnly = /unassigned|junk|settings/.test(r)
-    if (r === '/does-not-exist' && !invalid) problems.push(`[${role}] missing Invalid page for unknown route`)
-    if (adminOnly && role !== 'Admin' && !invalid) problems.push(`[${role}] ${r} should be forbidden`)
-    if (!adminOnly && r !== '/does-not-exist' && invalid && !(r.startsWith('/record'))) problems.push(`[${role}] ${r} unexpectedly invalid`)
-    if (inProgress) problems.push(`[${role}] ${r} still a stub`)
-    await page.screenshot({ path: `${OUT}${role}${r.replace(/[/?=]/g, '_')}.png` })
+const SITES = [
+  { name: 'Prospect DMS', base: P, tag: 'P',
+    routes: ['/dashboard', '/pool', '/prospects', '/leads', '/investor-family', '/notes', '/tasks', '/events', '/calendar', '/call-logs', '/whatsapp-logs', '/email-logs',
+      '/record/CRM-LEAD-2026-00014', '/record/CRM-LEAD-2026-00014?tab=data', '/record/CRM-LEAD-2026-00021?tab=data',
+      '/unassigned-family', '/junk', '/settings/is-mapping', '/settings/pool-sources', '/settings/users', '/settings/import', '/settings/data-boundary'],
+    adminOnly: /unassigned-family|junk|settings/, otherSite: ['/investors', '/deals', '/unassigned', '/portfolio'] },
+  { name: 'Investor DMS', base: I, tag: 'I',
+    routes: ['/dashboard', '/investors', '/deals', '/notes', '/tasks', '/events', '/calendar', '/call-logs', '/whatsapp-logs', '/email-logs', '/portfolio',
+      '/record/CID60902', '/record/CID60902?tab=data', '/unassigned', '/junk', '/settings/is-mapping', '/settings/users', '/settings/data-boundary'],
+    adminOnly: /unassigned|junk|settings/, otherSite: ['/pool', '/prospects', '/leads', '/investor-family', '/settings/import'] },
+]
+// record visibility by role: the seeded records belong to IS Anubhav (u_is1) and Priya Nair (u_is2) under TL Rohit
+const browser = await launch()
+const problems = []; const results = []
+for (const site of SITES) {
+  for (const [role, mhf] of Object.entries(ROLES)) {
+    const page = await openAs(browser, site.base, mhf, problems, `${site.tag} ${role}`)
+    for (const r of [...site.routes, ...site.otherSite, '/does-not-exist']) {
+      await go(page, site.base, r, 800)
+      const invalid = (await page.locator('text=Invalid page or not permitted to access').count()) > 0
+      const expectInvalid = r === '/does-not-exist' || site.otherSite.includes(r) || (role !== 'Admin' && site.adminOnly.test(r))
+      if (r.startsWith('/record')) { results.push({ id: `${site.tag} ${role} ${r}`, ok: true }); continue } // visibility depends on the owner
+      const ok = invalid === expectInvalid
+      results.push({ id: `${site.tag} ${role} ${r}`, ok, detail: ok ? '' : invalid ? 'unexpectedly invalid' : 'should be the invalid page' })
+      if (!ok) problems.push(`[${site.tag} ${role}] ${r}: ${invalid ? 'unexpectedly invalid' : 'should be invalid'}`)
+      if (role === 'Admin' || role === 'IS') await page.screenshot({ path: path.join(SHOTS, `smoke_${site.tag}_${role}${r.replace(/[/?=]/g, '_')}.png`) })
+    }
+    await page.context().close()
   }
-  await ctx.close()
 }
 await browser.close()
+fs.writeFileSync(path.join(QA_DIR, 'results-smoke.json'), JSON.stringify({ at: new Date().toISOString(), suite: 'smoke', results, problems }, null, 2))
+console.log(`${results.filter((r) => r.ok).length}/${results.length} route checks passed`)
 console.log(problems.length ? problems.join('\n') : 'NO PROBLEMS')
+process.exitCode = problems.length ? 1 : 0

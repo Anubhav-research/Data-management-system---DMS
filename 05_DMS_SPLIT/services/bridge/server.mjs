@@ -55,6 +55,8 @@ function verifyChain() {
 // ---------------- callers ----------------
 const callerOf = (req) => (req.headers['x-api-key'] === env.P_API_KEY ? 'P' : req.headers['x-api-key'] === env.I_API_KEY ? 'I' : null)
 const actorOf = (req) => String(req.headers['x-actor'] || 'unknown').slice(0, 60)
+// DECISION-26 (default, confirm): in the demo the website states the user's role; in production the bridge takes it
+// from the company directory / SSO token. The website key still limits each caller to its own routes.
 const isAdmin = (req) => req.headers['x-actor-role'] === 'Admin'
 const SITE = { P: 'Prospect DMS', I: 'Investor DMS' }
 
@@ -147,7 +149,7 @@ const routes = [
     const hash = sha256({ handoverId: id, ...ack })
     if (h.status === ack.status) { audit({ flow: 'F1_ACK', direction: 'Investor DMS → bridge', route: 'POST /handover/:id/ack', caller: 'Investor DMS', actor: actorOf(req), hash, result: 'duplicate ack', ref: id }); return send(res, 200, { ok: true, duplicate: true }) }
     h.status = ack.status; h.reasonCode = ack.reasonCode || null; h.ackAt = ack.at || new Date().toISOString()
-    // Data minimisation: once Investor DMS has answered, the bridge keeps only the hash, not the personal data.
+    // DECISION-24 (default, confirm): data minimisation - once Investor DMS has answered, the bridge keeps only the hash.
     h.payload = null
     save()
     audit({ flow: 'F1_ACK', direction: 'Investor DMS → bridge', route: 'POST /handover/:id/ack', caller: 'Investor DMS', actor: actorOf(req), hash, result: ack.status + (ack.reasonCode ? ` (${ack.reasonCode})` : ''), ref: id, stripped: stripped.length ? stripped : undefined })
@@ -205,7 +207,8 @@ const routes = [
     send(res, 200, { blocks: S.busy[side].filter((b) => (!user || b.userMhfId === user) && b.end >= from && b.start <= to) })
   })),
 
-  // ---- read-only for both websites ----
+  // ---- read-only for both websites: DECISION-25 (default, confirm) - switch states and the contract are not secret,
+  // every screen needs them (manual fallback page, field list in the wizard). Changing a switch and the audit log stay Admin-only.
   route('GET', /^\/switches$/, BOTH, null, (req, res) => send(res, 200, { switches: S.switches, flows: FLOWS })),
   route('GET', /^\/contract$/, BOTH, null, (req, res) => send(res, 200, contract())),
 

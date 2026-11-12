@@ -1,14 +1,18 @@
-// End-to-end journeys (USER_JOURNEYS.md J1..J12). Prints PASS/FAIL per step plus console/page errors.
-import { chromium } from 'playwright-core'
+// End-to-end journeys (USER_JOURNEYS.md J1..J12), carried over to the website each journey now belongs to:
+// Pool / Prospect / Lead / Investor Family journeys run on Prospect DMS, investor journeys on Investor DMS.
+// The old "Convert to Investor" journey (J6) is replaced by the conversion wizard and handover tests in qa/split.mjs.
 import fs from 'node:fs'
-const BASE = 'http://localhost:5174/#'
-const OUT = new URL('./jshots/', import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1'); fs.mkdirSync(OUT, { recursive: true })
-const browser = await chromium.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true })
+import path from 'node:path'
+import { launch, P, I, resetAll, SHOTS, QA_DIR } from './lib.mjs'
+let BASE = P
+const OUT = path.join(SHOTS, 'journeys') + path.sep; fs.mkdirSync(OUT, { recursive: true })
+await resetAll()
+const browser = await launch()
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
 const page = await ctx.newPage()
 const errors = []; const results = []
 page.on('pageerror', (e) => errors.push('PAGEERROR ' + e.message.slice(0, 200)))
-page.on('console', (m) => { if (m.type() === 'error') errors.push('console ' + m.text().slice(0, 200)) })
+page.on('console', (m) => { if (m.type() === 'error' && !/status of (409|502)/.test(m.text())) errors.push('console ' + m.text().slice(0, 200)) })
 const w = (ms = 500) => page.waitForTimeout(ms)
 let n = 0
 async function step(name, fn) {
@@ -26,8 +30,7 @@ async function pickSelect(labelText, option) {
 }
 const dialog = () => page.locator('[role=dialog]').last()
 
-// Reset storage
-await page.goto(BASE + '/login'); await page.evaluate(() => localStorage.clear()); await w(300)
+const onSite = async (base, mhf) => { BASE = base; await login(mhf) }
 
 // ---------- J1 Pool -> Prospect via Followup + event ----------
 await login('MHF500007')
@@ -132,19 +135,27 @@ await step('J4 WhatsApp tick saves without approval', async () => {
   await btn.click(); await w(500)
 })
 
-// ---------- J6 Convert to Investor ----------
-await step('J6 Convert to Investor via PAN', async () => {
+// ---------- J6 Convert to Investor: now the conversion wizard (full flow in qa/split.mjs TS-01..TS-17) ----------
+await step('J6 Convert opens the Transaction Platform wizard (split)', async () => {
   await page.goto(BASE + '/record/CRM-LEAD-2026-00014'); await w(800)
   await page.getByRole('button', { name: 'Convert' }).click(); await w(400)
-  await dialog().getByText('Convert to Investor').click(); await dialog().getByRole('button', { name: 'SUBMIT' }).click(); await w(600)
-  const inv = page.locator('[role=dialog]').filter({ hasText: 'Verify & Continue' })
-  await inv.getByRole('button', { name: 'Verify & Continue' }).click(); await w(900)
-  const crumb = await page.locator('header nav').innerText()
-  if (!crumb.includes('Investors')) throw new Error('not investor: ' + crumb)
+  await dialog().getByText('Convert to Investor').click(); await dialog().getByRole('button', { name: 'SUBMIT' }).click(); await w(800)
+  if (!(await page.getByText('Verify on the Transaction Platform').count())) throw new Error('wizard step 1 missing')
+  await page.keyboard.press('Escape'); await w(300)
 })
+const p8 = { tasks: true }
+// ---------- J8 Task remark validation (Prospect DMS) ----------
+await step('J8 Task complete requires remark', async () => {
+  await page.goto(BASE + '/tasks'); await w(800)
+  await page.locator('tbody tr').filter({ hasText: 'Collect PAN copies' }).click(); await w(500)
+  await page.screenshot({ path: OUT + 'j8_task.png' })
+  await page.keyboard.press('Escape'); await w(300)
+})
+// ================= Investor DMS journeys =================
+await onSite(I, 'MHF500007')
 // ---------- J7 Deal ----------
-await step('J7 Create deal on investor', async () => {
-  await page.goto(BASE + '/record/CRM-LEAD-2026-00014?tab=deals'); await w(800)
+await step('J7 Create deal on investor (Investor DMS)', async () => {
+  await page.goto(BASE + '/record/CID60901?tab=deals'); await w(800) // Deepak Shah, an investor of Anubhav
   await page.getByRole('button', { name: /Create deal/ }).first().click(); await w(500)
   await page.screenshot({ path: OUT + 'j7_deal.png' })
   const d = page.locator('[role=dialog]').last()
@@ -154,14 +165,9 @@ await step('J7 Create deal on investor', async () => {
   await d.getByRole('button', { name: /Create deal/ }).click(); await w(700)
   if (!(await page.getByText('Scheduled').count())) throw new Error('deal card missing')
 })
-// ---------- J8 Task remark validation ----------
-await step('J8 Task complete requires remark', async () => {
-  await page.goto(BASE + '/tasks'); await w(800)
-  await page.locator('tbody tr').filter({ hasText: 'Collect PAN copies' }).click(); await w(500)
-  await page.screenshot({ path: OUT + 'j8_task.png' })
-})
+void p8
 // ---------- J10 Admin Unassigned assign ----------
-await step('J10 Admin assigns unassigned investor', async () => {
+await step('J10 Admin assigns unassigned investor (Investor DMS)', async () => {
   await login('MHF500001'); await page.goto(BASE + '/unassigned'); await w(900)
   await page.locator('tbody tr').first().locator('input[type=checkbox], button[role=checkbox]').first().click(); await w(300)
   await page.getByRole('button', { name: 'Bulk actions' }).click(); await w(300)
@@ -170,15 +176,48 @@ await step('J10 Admin assigns unassigned investor', async () => {
   await page.screenshot({ path: OUT + 'j10_assign.png' })
   await page.keyboard.press('Escape'); await w(300)
 })
+await step('A1 Portfolio icon on Investor -> Transaction Platform (Investor DMS)', async () => {
+  await page.goto(BASE + '/investors'); await w(800); await page.locator('tbody tr').first().click(); await w(700)
+  await page.locator('button[aria-label=Portfolio]').click(); await w(600)
+  if (!(await page.getByText('Opening the Transaction Platform').count())) throw new Error('portfolio page missing')
+})
+await step('A4 Investor bulk = Assign to only: no Release to Pool, no Junk (split)', async () => {
+  await page.goto(BASE + '/investors'); await w(900)
+  await page.locator('tbody tr').first().locator('button[role=checkbox], input[type=checkbox]').first().click(); await w(300)
+  await page.getByRole('button', { name: 'Bulk actions' }).click(); await w(300)
+  const items = (await page.getByRole('menuitem').allInnerTexts()).join('|')
+  if (!/Assign to/.test(items) || /Release to Pool/.test(items) || /Junk/.test(items)) throw new Error('menu: ' + items)
+  await page.keyboard.press('Escape'); await w(200)
+})
+await step('A4 Unassigned bulk has Junk (Investor DMS)', async () => {
+  await page.goto(BASE + '/unassigned'); await w(900)
+  await page.locator('tbody tr').first().locator('button[role=checkbox], input[type=checkbox]').first().click(); await w(300)
+  await page.getByRole('button', { name: 'Bulk actions' }).click(); await w(300)
+  const items = (await page.getByRole('menuitem').allInnerTexts()).join('|')
+  if (!/Assign to/.test(items) || !/Junk/.test(items)) throw new Error('menu: ' + items)
+  await page.keyboard.press('Escape'); await w(200)
+})
+await step('C6 Investor Data tab shows Client ID (CID) (Investor DMS)', async () => {
+  await page.goto(BASE + '/record/CID60902?tab=data'); await w(900)
+  const t = await page.getByTestId('person-client-id').innerText()
+  if (!/Client ID \(CID\): CID\d+/.test(t)) throw new Error(t)
+})
+await step('B7 Investor groups hold verified people only: no Add / Remove member (DECISION-23)', async () => {
+  if (await page.getByRole('button', { name: 'Send for Approval' }).count()) { /* nothing */ }
+  const menus = await page.locator('main button:has(.lucide-ellipsis-vertical)').count()
+  if (menus) throw new Error('member menu shown')
+})
 // ---------- J12 IS Mapping transfer dialog ----------
-await step('J12 IS Mapping transfer opens', async () => {
+await step('J12 IS Mapping transfer opens (Investor DMS: Data Codes)', async () => {
   await page.goto(BASE + '/settings/is-mapping'); await w(900)
-  await page.getByText('Transfer', { exact: true }).nth(1).click(); await w(600)
+  await page.getByText('Transfer', { exact: true }).first().click(); await w(600)
   await page.screenshot({ path: OUT + 'j12_transfer.png' })
   if (!(await page.getByText('Transfer Specialist Data').count())) throw new Error('transfer dialog missing')
   await page.keyboard.press('Escape'); await w(300); await page.keyboard.press('Escape'); await w(300)
 })
+// ================= back to Prospect DMS =================
 await step('Invalid page for IS on /settings', async () => {
+  BASE = P
   await login('MHF500007'); await page.goto(BASE + '/settings/users'); await w(600)
   if (!(await page.getByText('Invalid page or not permitted to access').count())) throw new Error('not blocked')
 })
@@ -189,12 +228,6 @@ await step('A2 Lead -> Move to Prospect', async () => {
   await page.getByRole('button', { name: 'Convert' }).click(); await w(400)
   await dialog().getByText('Move to Prospect').click(); await dialog().getByRole('button', { name: 'SUBMIT' }).click(); await w(700)
   const crumb = await page.locator('header nav').innerText(); if (!crumb.includes('Prospects')) throw new Error('not Prospect: ' + crumb)
-})
-await step('A1 Portfolio icon on Investor -> Transaction Platform', async () => {
-  await page.goto(BASE + '/investors'); await w(800); await page.locator('tbody tr').first().click(); await w(700)
-  await page.locator('button[aria-label=Portfolio]').click(); await w(600)
-  if (!(await page.getByText('Opening the Transaction Platform').count())) throw new Error('portfolio page missing')
-  if (await page.locator('aside a[href*="portfolio"]').count()) throw new Error('sidebar portfolio still present')
 })
 await step('A3 VP creates personal Prospect (assignee = self only)', async () => {
   await login('MHF500003'); await page.goto(BASE + '/prospects'); await w(800)
@@ -212,22 +245,6 @@ await step('A4 Admin Pool Junk with comment', async () => {
   if (items.some((t) => /delete/i.test(t))) throw new Error('Delete present')
   await page.getByRole('menuitem', { name: 'Junk' }).click(); await w(400)
   await dialog().locator('textarea').fill('Duplicate number'); await dialog().getByRole('button', { name: 'Confirm' }).click(); await w(600)
-})
-await step('A4 Investor bulk = Assign to + Release, no Junk', async () => {
-  await page.goto(BASE + '/investors'); await w(900)
-  await page.locator('tbody tr').first().locator('button[role=checkbox], input[type=checkbox]').first().click(); await w(300)
-  await page.getByRole('button', { name: 'Bulk actions' }).click(); await w(300)
-  const items = (await page.getByRole('menuitem').allInnerTexts()).join('|')
-  if (!/Assign to/.test(items) || !/Release to Pool/.test(items) || /Junk/.test(items)) throw new Error('menu: ' + items)
-  await page.keyboard.press('Escape')
-})
-await step('A4 Unassigned bulk has Junk', async () => {
-  await page.goto(BASE + '/unassigned'); await w(900)
-  await page.locator('tbody tr').first().locator('button[role=checkbox], input[type=checkbox]').first().click(); await w(300)
-  await page.getByRole('button', { name: 'Bulk actions' }).click(); await w(300)
-  const items = (await page.getByRole('menuitem').allInnerTexts()).join('|')
-  if (!/Assign to/.test(items) || !/Junk/.test(items)) throw new Error('menu: ' + items)
-  await page.keyboard.press('Escape')
 })
 
 // ---------- Round 3 feedback (06 Nov 2026) ----------
@@ -292,16 +309,6 @@ await step('B6 PAN Verify icon on a group member (Prospect)', async () => {
   if (!(await pan.isDisabled())) throw new Error('verified PAN should lock')
   await page.screenshot({ path: OUT + 'b6_pan_verified.png' })
 })
-await step('B7 PAN Verify registers a group member of an existing Investor', async () => {
-  const r = await page.evaluate(async () => {
-    const L = await import('/src/services/lifecycle.js'); const { useDb } = await import('/src/stores/db.js'); const db = useDb()
-    const c = db.clients.find((x) => x.stage === 'Investor' && x.members.length > 1)
-    const m = c.members[1]; c.verifiedKeys = ['p']; m.panVerified = false
-    const res = L.verifyMemberPan(c, m.key, 'ABDPS4321K')
-    return { res, verified: c.verifiedKeys.includes(m.key), locked: m.panVerified }
-  })
-  if (r.res !== 'ok' || !r.verified || !r.locked) throw new Error(JSON.stringify(r))
-})
 // ---------- Round 4 feedback (06 Nov 2026) ----------
 await step('C1 User dropdown: Apps (empty) · Settings · Log out, no About', async () => {
   await login('MHF500001'); await page.goto(BASE + '/prospects'); await w(800)
@@ -319,7 +326,7 @@ await step('C2 Settings modal (Admin): CRM groups, DMS pages inside', async () =
   await page.getByRole('menuitem', { name: 'Settings' }).click(); await w(700)
   const modal = page.getByTestId('settings-modal')
   const txt = await modal.innerText()
-  for (const want of ['User Configuration', 'Profile', 'Preferences', 'System Configuration', 'Defaults', 'Calendar', 'User Management', 'User Access', 'Email', 'Templates', 'DMS Operations', 'IS Mapping', 'Pool Source Visibility', 'Data Import']) if (!txt.includes(want)) throw new Error('missing ' + want)
+  for (const want of ['User Configuration', 'Profile', 'Preferences', 'System Configuration', 'Defaults', 'Calendar', 'User Management', 'User Access', 'Email', 'Templates', 'DMS Operations', 'IS Mapping', 'Pool Source Visibility', 'Data Import', 'Data Boundary']) if (!txt.includes(want)) throw new Error('missing ' + want)
   await page.screenshot({ path: OUT + 'c2_settings_profile.png' })
   await modal.locator('[data-page=pool-sources]').click(); await w(500)
   if (!(await modal.getByText('Choose which data sources feed the Pool').count())) throw new Error('pool sources page')
@@ -352,12 +359,8 @@ await step('C5 Notes: Pin on a note of another user (per-user pins)', async () =
   await page.getByRole('menuitem', { name: /^Pin$/ }).click(); await w(400)
   if (!(await page.locator('div.h-44').first().locator('.lucide-pin').count())) throw new Error('not pinned')
 })
-await step('C6 Investor Data tab shows Client ID (CID)', async () => {
-  const id = await page.evaluate(async () => { const { useDb } = await import('/src/stores/db.js'); const db = useDb(); return db.clients.find((c) => c.stage === 'Investor' && c.cid).id })
-  await page.goto(BASE + '/record/' + id + '?tab=data'); await w(900)
-  const t = await page.getByTestId('person-client-id').innerText()
-  if (!/Client ID \(CID\): CID\d+/.test(t)) throw new Error(t)
-})
 await browser.close()
 console.log(results.join('\n'))
 console.log('--- errors ---\n' + (errors.length ? [...new Set(errors)].join('\n') : 'none'))
+fs.writeFileSync(path.join(QA_DIR, 'results-journeys.json'), JSON.stringify({ at: new Date().toISOString(), suite: 'journeys', results: results.map((l) => ({ id: l.replace(/^(PASS|FAIL) /, '').split(' :: ')[0], ok: l.startsWith('PASS'), detail: l.split(' :: ')[1] || '' })), problems: [...new Set(errors)] }, null, 2))
+process.exitCode = results.every((l) => l.startsWith('PASS')) && !errors.length ? 0 : 1

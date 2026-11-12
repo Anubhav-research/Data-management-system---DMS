@@ -1,0 +1,142 @@
+{
+  "at": "2026-11-12T13:17:10.494Z",
+  "suite": "responsive",
+  "results": [
+    {
+      "id": "P 1024px /prospects",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P 1024px /investor-family",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P 1024px /record/CRM-LEAD-2026-00014?tab=data",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P 1024px /calendar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P 1024px /dashboard",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P 768px /prospects",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P 768px /investor-family",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P 768px /record/CRM-LEAD-2026-00014?tab=data",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P 768px /calendar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P 768px /dashboard",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P 390px /prospects",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P 390px /investor-family",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P 390px /record/CRM-LEAD-2026-00014?tab=data",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P 390px /calendar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P 390px /dashboard",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I 1024px /investors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I 1024px /record/CID60902?tab=data",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I 1024px /calendar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I 1024px /dashboard",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I 768px /investors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I 768px /record/CID60902?tab=data",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I 768px /calendar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I 768px /dashboard",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I 390px /investors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I 390px /record/CID60902?tab=data",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I 390px /calendar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I 390px /dashboard",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "problems": []
+}

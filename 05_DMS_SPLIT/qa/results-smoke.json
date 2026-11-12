@@ -1,0 +1,1257 @@
+{
+  "at": "2026-11-12T13:14:02.968Z",
+  "suite": "smoke",
+  "results": [
+    {
+      "id": "P IS /dashboard",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /pool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /prospects",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /leads",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /investor-family",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /notes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /tasks",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /events",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /calendar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /call-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /whatsapp-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /email-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /record/CRM-LEAD-2026-00014",
+      "ok": true
+    },
+    {
+      "id": "P IS /record/CRM-LEAD-2026-00014?tab=data",
+      "ok": true
+    },
+    {
+      "id": "P IS /record/CRM-LEAD-2026-00021?tab=data",
+      "ok": true
+    },
+    {
+      "id": "P IS /unassigned-family",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /junk",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /settings/is-mapping",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /settings/pool-sources",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /settings/users",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /settings/import",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /settings/data-boundary",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /investors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /deals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /unassigned",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /portfolio",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /does-not-exist",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /dashboard",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /pool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /prospects",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /leads",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /investor-family",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /notes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /tasks",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /events",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /calendar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /call-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /whatsapp-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /email-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /record/CRM-LEAD-2026-00014",
+      "ok": true
+    },
+    {
+      "id": "P TL /record/CRM-LEAD-2026-00014?tab=data",
+      "ok": true
+    },
+    {
+      "id": "P TL /record/CRM-LEAD-2026-00021?tab=data",
+      "ok": true
+    },
+    {
+      "id": "P TL /unassigned-family",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /junk",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /settings/is-mapping",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /settings/pool-sources",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /settings/users",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /settings/import",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /settings/data-boundary",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /investors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /deals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /unassigned",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /portfolio",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /does-not-exist",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /dashboard",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /pool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /prospects",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /leads",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /investor-family",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /notes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /tasks",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /events",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /calendar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /call-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /whatsapp-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /email-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /record/CRM-LEAD-2026-00014",
+      "ok": true
+    },
+    {
+      "id": "P VP /record/CRM-LEAD-2026-00014?tab=data",
+      "ok": true
+    },
+    {
+      "id": "P VP /record/CRM-LEAD-2026-00021?tab=data",
+      "ok": true
+    },
+    {
+      "id": "P VP /unassigned-family",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /junk",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /settings/is-mapping",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /settings/pool-sources",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /settings/users",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /settings/import",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /settings/data-boundary",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /investors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /deals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /unassigned",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /portfolio",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /does-not-exist",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /dashboard",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /pool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /prospects",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /leads",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /investor-family",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /notes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /tasks",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /events",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /calendar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /call-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /whatsapp-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /email-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /record/CRM-LEAD-2026-00014",
+      "ok": true
+    },
+    {
+      "id": "P President /record/CRM-LEAD-2026-00014?tab=data",
+      "ok": true
+    },
+    {
+      "id": "P President /record/CRM-LEAD-2026-00021?tab=data",
+      "ok": true
+    },
+    {
+      "id": "P President /unassigned-family",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /junk",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /settings/is-mapping",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /settings/pool-sources",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /settings/users",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /settings/import",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /settings/data-boundary",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /investors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /deals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /unassigned",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /portfolio",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /does-not-exist",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /dashboard",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /pool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /prospects",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /leads",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /investor-family",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /notes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /tasks",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /events",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /calendar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /call-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /whatsapp-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /email-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /record/CRM-LEAD-2026-00014",
+      "ok": true
+    },
+    {
+      "id": "P Admin /record/CRM-LEAD-2026-00014?tab=data",
+      "ok": true
+    },
+    {
+      "id": "P Admin /record/CRM-LEAD-2026-00021?tab=data",
+      "ok": true
+    },
+    {
+      "id": "P Admin /unassigned-family",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /junk",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /settings/is-mapping",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /settings/pool-sources",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /settings/users",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /settings/import",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /settings/data-boundary",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /investors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /deals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /unassigned",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /portfolio",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /does-not-exist",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /dashboard",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /investors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /deals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /notes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /tasks",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /events",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /calendar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /call-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /whatsapp-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /email-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /portfolio",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /record/CID60902",
+      "ok": true
+    },
+    {
+      "id": "I IS /record/CID60902?tab=data",
+      "ok": true
+    },
+    {
+      "id": "I IS /unassigned",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /junk",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /settings/is-mapping",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /settings/users",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /settings/data-boundary",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /pool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /prospects",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /leads",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /investor-family",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /settings/import",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /does-not-exist",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /dashboard",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /investors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /deals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /notes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /tasks",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /events",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /calendar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /call-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /whatsapp-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /email-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /portfolio",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /record/CID60902",
+      "ok": true
+    },
+    {
+      "id": "I TL /record/CID60902?tab=data",
+      "ok": true
+    },
+    {
+      "id": "I TL /unassigned",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /junk",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /settings/is-mapping",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /settings/users",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /settings/data-boundary",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /pool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /prospects",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /leads",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /investor-family",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /settings/import",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /does-not-exist",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /dashboard",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /investors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /deals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /notes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /tasks",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /events",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /calendar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /call-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /whatsapp-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /email-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /portfolio",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /record/CID60902",
+      "ok": true
+    },
+    {
+      "id": "I VP /record/CID60902?tab=data",
+      "ok": true
+    },
+    {
+      "id": "I VP /unassigned",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /junk",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /settings/is-mapping",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /settings/users",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /settings/data-boundary",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /pool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /prospects",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /leads",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /investor-family",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /settings/import",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /does-not-exist",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /dashboard",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /investors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /deals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /notes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /tasks",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /events",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /calendar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /call-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /whatsapp-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /email-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /portfolio",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /record/CID60902",
+      "ok": true
+    },
+    {
+      "id": "I President /record/CID60902?tab=data",
+      "ok": true
+    },
+    {
+      "id": "I President /unassigned",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /junk",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /settings/is-mapping",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /settings/users",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /settings/data-boundary",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /pool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /prospects",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /leads",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /investor-family",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /settings/import",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /does-not-exist",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /dashboard",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /investors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /deals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /notes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /tasks",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /events",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /calendar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /call-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /whatsapp-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /email-logs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /portfolio",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /record/CID60902",
+      "ok": true
+    },
+    {
+      "id": "I Admin /record/CID60902?tab=data",
+      "ok": true
+    },
+    {
+      "id": "I Admin /unassigned",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /junk",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /settings/is-mapping",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /settings/users",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /settings/data-boundary",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /pool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /prospects",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /leads",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /investor-family",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /settings/import",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /does-not-exist",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "problems": []
+}

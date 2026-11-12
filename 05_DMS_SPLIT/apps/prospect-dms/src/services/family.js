@@ -25,7 +25,7 @@ export function newFamilyId() {
   return `FAM-${String(s.familySeq).padStart(5, '0')}`
 }
 
-/** Comparable form: PAN upper-case, mobiles as the last 10 digits. */
+/** DECISION-31 (default, confirm): a match is the same PAN, or the same last 10 digits of a mobile. */
 export function normalize(v) {
   const t = String(v || '').trim().toUpperCase()
   if (/^[A-Z]{5}\d{4}[A-Z]$/.test(t)) return t

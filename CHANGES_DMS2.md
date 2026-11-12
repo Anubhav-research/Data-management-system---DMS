@@ -25,3 +25,4 @@ When a Word or Excel file changes, its **revision / change-history table** (wher
 | # | Date | Requested by | Change | Documents updated | Demo updated | Status |
 |---|---|---|---|---|---|---|
 | DMS2-000 | 6 Nov 2026 | — | DMS 2 created from v1; demo runs on port 5174 | `README.md` | `vite.config.js`, `qa/*.mjs` (port) | Done |
+| DMS2-001 | 12 Nov 2026 | Product owner | Split into two websites: **Prospect DMS** (not registered on the Transaction Platform; Pool, Prospects, Leads, new Investor Family and Unassigned Family) and **Investor DMS** (registered investors), joined only by five logged flows through a bridge. Built as a working demo in `05_DMS_SPLIT/` (ports 5175 / 5176) | **Not yet** – owner asked to build the websites first; the Word/Excel changes are listed in `05_DMS_SPLIT/docs/SPEC_DELTA.md` and `RULES_SPLIT.md`, the analysis in `docs/split/` | `05_DMS_SPLIT/` (new; `04_DMS_DEMO` unchanged) | Demo done · Documents pending |

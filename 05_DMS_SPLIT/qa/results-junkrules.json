@@ -1,0 +1,127 @@
+{
+  "at": "2026-11-12T13:14:10.531Z",
+  "suite": "junkrules",
+  "results": [
+    {
+      "id": "A1 19th not-connected -> Inactive Pool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "A1 20th not-connected -> Junk (not Inactive)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "A1 activity names the rule",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "A2 counter reaches 20, record still in Pool until decision",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "A2 decision \"Release to Pool\" -> Junk",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "A2 conversion beats the count",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "A3 last live number reported 5th time -> Junk (2 number(s))",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "A4 30th Pool call, never converted -> Junk",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "A4 not applied to a once-converted record",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "A5 fifth release -> Junk",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "Admin convert keeps counters (D06 §6.2.3)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "Admin Junk: stage Junk, owner removed, comment kept",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "Admin Junk: events leave Calendar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "Admin Junk: pending approval cancelled + requester told",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "Admin Junk: owner notified with count",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "Admin Junk: full record written to CSV log first",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "CSV log text has header + row",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "Investor Family cannot be junked (DECISION-16)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "Restore blocked by a family number (split)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "Restore blocked by number match with owned record",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "Restore: Active Pool, counters reset, logged",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "Investor DMS: an assigned Investor cannot be junked",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "Investor DMS: Unassigned -> Junk",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "Investor DMS: Restore returns to Unassigned",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "problems": []
+}

@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-12T12:56:43.108Z",
+  "at": "2026-11-12T13:19:39.997Z",
   "suite": "split",
   "results": [
     {
@@ -35,7 +35,7 @@
     {
       "id": "TS-05",
       "ok": true,
-      "detail": "F1 hash ebb7d9f80fabb585…; extra fields stripped and logged: notes, callLogs, members[0].recording, members[0].mobiles[0].comment"
+      "detail": "F1 hash 562449800e1beee7…; extra fields stripped and logged: notes, callLogs, members[0].recording, members[0].mobiles[0].comment"
     },
     {
       "id": "TS-06",
@@ -115,25 +115,8 @@
     {
       "id": "TS-23",
       "ok": true,
-      "detail": "55 entries, flows F4 F1_ACK F1 F2 F3 -; chain intact true; PUT/DELETE on the log: 403/403"
+      "detail": "51 entries, flows F4 F1_ACK F1 F2 F3 -; chain intact true; PUT/DELETE on the log: 403/403"
     }
   ],
-  "problems": [
-    "[P-Admin /prospects] console.error: Failed to load resource: the server responded with a status of 409 (Conflict)",
-    "[P-Admin /prospects] console.error: Failed to load resource: the server responded with a status of 409 (Conflict)",
-    "[P-Admin /prospects] console.error: Failed to load resource: the server responded with a status of 409 (Conflict)",
-    "[P-Admin /investor-family] console.error: Failed to load resource: the server responded with a status of 409 (Conflict)",
-    "[P-Admin /investor-family] console.error: Failed to load resource: the server responded with a status of 409 (Conflict)",
-    "[P-Anubhav /record/CRM-LEAD-2026-00901] console.error: Failed to load resource: the server responded with a status of 409 (Conflict)",
-    "[I-Admin /investors] console.error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
-    "[P-Anubhav /record/CRM-LEAD-2026-00024?selfreg=p] console.error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
-    "[P-Anubhav /record/CRM-LEAD-2026-00024?selfreg=p] console.error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
-    "[P-Admin /settings/import] console.error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
-    "[P-Anubhav /record/CRM-LEAD-2026-00024?selfreg=p] console.error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
-    "[P-Anubhav /record/CRM-LEAD-2026-00024?selfreg=p] console.error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
-    "[P-Admin /record/CRM-LEAD-2026-00024] console.error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
-    "[I-Admin /investors] console.error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
-    "[P-Admin /record/CRM-LEAD-2026-00024] console.error: Failed to load resource: the server responded with a status of 409 (Conflict)",
-    "[P-Admin-2 /notes] console.error: Failed to load resource: the server responded with a status of 409 (Conflict)"
-  ]
+  "problems": []
 }

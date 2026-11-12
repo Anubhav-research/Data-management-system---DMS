@@ -1,0 +1,187 @@
+{
+  "at": "2026-11-12T13:16:25.643Z",
+  "suite": "journeys",
+  "results": [
+    {
+      "id": "J1 Pool batch shows 20 + NEXT",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "J1 open Pool record + call + connected",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "J1 call log validation (comment mandatory)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "J1 Followup -> event -> converts to Prospect",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "J1b Pool connected Not Interested -> mandatory Convert pop-up -> Release",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "J1c Not connected -> Inactive Pool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "J3 Create Prospect validation + Send for Approval",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "J3 TL approves -> moves to VP",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "J4 VP opens Review Changes drawer and approves",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "J4 IS edits name -> Send for Approval + pending tag",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "J4 WhatsApp tick saves without approval",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "J6 Convert opens the Transaction Platform wizard (split)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "J8 Task complete requires remark",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "J7 Create deal on investor (Investor DMS)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "J10 Admin assigns unassigned investor (Investor DMS)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "A1 Portfolio icon on Investor -> Transaction Platform (Investor DMS)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "A4 Investor bulk = Assign to only: no Release to Pool, no Junk (split)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "A4 Unassigned bulk has Junk (Investor DMS)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "C6 Investor Data tab shows Client ID (CID) (Investor DMS)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "B7 Investor groups hold verified people only: no Add / Remove member (DECISION-23)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "J12 IS Mapping transfer opens (Investor DMS: Data Codes)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "Invalid page for IS on /settings",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "A2 Lead -> Move to Prospect",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "A3 VP creates personal Prospect (assignee = self only)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "A4 Admin Pool Junk with comment",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "B1 Admin Pool: no Status / In batch of columns",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "B2 Pool ⋯ menu sits in the toolbar row after Sort",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "B3 Bulk bar like Frappe CRM (checkbox, count, … menu, Select all, ×)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "B4 Sort like Frappe CRM (single, add, count badge, clear)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "B5 Group member shows own Client ID (Data tab)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "B6 PAN Verify icon on a group member (Prospect)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "C1 User dropdown: Apps (empty) · Settings · Log out, no About",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "C2 Settings modal (Admin): CRM groups, DMS pages inside",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "C3 Preferences: Dark theme applies, back to Light",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "C4 IS sees only Profile and Preferences in Settings",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "C5 Notes: Pin on a note of another user (per-user pins)",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "problems": []
+}

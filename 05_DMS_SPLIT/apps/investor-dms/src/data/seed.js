@@ -62,7 +62,7 @@ function person(first, last, rel = 'Primary', opts = {}) {
   }
 }
 let clientSeq = 100
-let famSeq = 0 // migrated investors get new Family IDs; Prospect DMS has no family for them (split prompt §7.2.3)
+let famSeq = 0 // DECISION-28 (default, confirm): migrated investors get new Family IDs FAM-M.....; Prospect DMS has no family for them (§7.2.3)
 function client(stage, extra = {}) {
   clientSeq++
   const first = pick(FIRST), last = pick(LAST)

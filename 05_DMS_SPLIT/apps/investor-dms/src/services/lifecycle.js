@@ -164,7 +164,8 @@ export function executeTransfer(fromId, plan) {
 }
 
 // ---------------- Clocks (system jobs) ----------------
-/** On every start: status refresh and expiries. With daily=true ("Run daily jobs" / the nightly job) investors whose
+/** DECISION-29 (default, confirm): moves to Unassigned happen in the nightly job ("Run daily jobs" in the demo), not on
+ *  every page load. On every start: status refresh and expiries. With daily=true ("Run daily jobs" / the nightly job) investors whose
  *  clock ran out move to Unassigned Investors (T-19 / T-20) and the family log reports it. */
 export function runClocks(daily = false) {
   const moved = []

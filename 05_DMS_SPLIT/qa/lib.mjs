@@ -30,7 +30,8 @@ export async function openAs(browser, base, mhf, problems, label = '') {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   const page = await ctx.newPage()
   page._where = ''
-  page.on('console', (m) => { if (m.type() === 'error' && !/favicon|Failed to load resource: the server responded with a status of 503/.test(m.text())) problems?.push(`[${label} ${page._where}] console.error: ${m.text().slice(0, 300)}`) })
+  // 409 / 502 / 503 / 504 network lines are expected (conflict test, bridge deliberately stopped, flow switched off)
+  page.on('console', (m) => { if (m.type() === 'error' && !/favicon|Failed to load resource: the server responded with a status of (409|502|503|504)/.test(m.text())) problems?.push(`[${label} ${page._where}] console.error: ${m.text().slice(0, 300)}`) })
   page.on('pageerror', (e) => problems?.push(`[${label} ${page._where}] PAGEERROR: ${e.message.slice(0, 300)}`))
   await login(page, base, mhf)
   return page

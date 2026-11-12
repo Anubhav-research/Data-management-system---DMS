@@ -1,13 +1,16 @@
-﻿// D06 Â§6 Junk rules A1-A5, Admin Junk side effects, CSV log, Restore block. Drives the real services inside the running app.
-import { chromium } from 'playwright-core'
-const BASE = 'http://localhost:5174/#'
-const browser = await chromium.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true })
+// D06 §6 Junk rules A1-A5, Admin Junk side effects, CSV log, Restore block - carried over to PROSPECT DMS (the Pool,
+// Prospects and Leads live there). Drives the real services inside the running website. Starts from a reset.
+// Investor DMS: Junk only from Unassigned; checked at the end against that website.
+import fs from 'node:fs'
+import path from 'node:path'
+import { launch, login, P, I, resetAll, QA_DIR } from './lib.mjs'
+await resetAll()
+const browser = await launch()
 const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
 const errors = []
 page.on('pageerror', (e) => errors.push('PAGEERROR ' + e.message.slice(0, 200)))
-page.on('console', (m) => { if (m.type() === 'error') errors.push('console ' + m.text().slice(0, 200)) })
-await page.goto(BASE + '/login'); await page.evaluate(() => localStorage.clear()); await page.reload(); await page.waitForTimeout(800)
-await page.fill('input[autocomplete=username]', 'MHF500007'); await page.click('button[type=submit]'); await page.waitForTimeout(800)
+page.on('console', (m) => { if (m.type() === 'error' && !/409|502/.test(m.text())) errors.push('console ' + m.text().slice(0, 200)) })
+await login(page, P, 'MHF500007'); await page.waitForTimeout(800)
 
 const out = await page.evaluate(async () => {
   const L = await import('/src/services/lifecycle.js')
@@ -58,7 +61,7 @@ const out = await page.evaluate(async () => {
   // Admin convert keeps life-time counters (only Restore resets)
   c = pools()[0]; reset(c); c.counters.notConnected = 7
   L.adminConvert([c.id], 'Lead', db.sessionUserId)
-  ok('Admin convert keeps counters (D06 Â§6.2.3)', c.counters.notConnected === 7)
+  ok('Admin convert keeps counters (D06 §6.2.3)', c.counters.notConnected === 7)
 
   // Admin Junk of a Prospect with events + pending approval
   db.sessionUserId = 'u_admin'
@@ -74,10 +77,18 @@ const out = await page.evaluate(async () => {
   ok('Admin Junk: full record written to CSV log first', db.junkLog.length === logBefore + 1 && JSON.parse(db.junkLog.at(-1).record).stage === 'Prospect')
   ok('CSV log text has header + row', L.junkLogCsv().split('\r\n').length >= 2 && L.junkLogCsv().startsWith('"Date Time"'))
 
-  // Investor held by a specialist can't be junked
-  const inv = db.clients.find((x) => x.stage === 'Investor' && x.assignedTo)
+  // Split: an Investor Family is never junked here (DECISION-16)
+  const inv = db.clients.find((x) => x.stage === 'Investor Family' && x.assignedTo)
   let threw = false; try { L.adminJunk([inv.id]) } catch (e) { threw = true }
-  ok("Investor held by a specialist can't be junked", threw && inv.stage === 'Investor')
+  ok('Investor Family cannot be junked (DECISION-16)', threw && inv.stage === 'Investor Family')
+  // Split: restore is also blocked by a number of an existing client family
+  const fam = db.clients.find((x) => x.stage === 'Investor Family' && x.members.some((m) => !m.investor && m.contacts?.length))
+  const fdupe = pools()[1]; reset(fdupe); L.adminJunk([fdupe.id])
+  const fsaved = fdupe.members[0].contacts[0].mobile
+  fdupe.members[0].contacts[0].mobile = fam.members.find((m) => !m.investor && m.contacts?.length).contacts[0].mobile
+  threw = false; try { L.restoreFromJunk([fdupe.id]) } catch (e) { threw = /blocked/.test(e.message) }
+  ok('Restore blocked by a family number (split)', threw && fdupe.stage === 'Junk')
+  fdupe.members[0].contacts[0].mobile = fsaved
 
   // Restore blocked when number matches an owned record
   const owned = db.clients.find((x) => x.stage === 'Lead' && x.assignedTo)
@@ -89,11 +100,27 @@ const out = await page.evaluate(async () => {
   dupe.members[0].contacts[0].mobile = savedMobile; dupe.counters.notConnected = 9
   L.restoreFromJunk([dupe.id])
   ok('Restore: Active Pool, counters reset, logged', dupe.stage === 'Pool' && dupe.poolState === 'Active' && dupe.counters.notConnected === 0 && db.junkLog.at(-1).action === 'Restored')
-  db.persist()
   return res
 })
-out.forEach((l) => console.log(l))
+// Investor DMS: Junk only from Unassigned, Restore returns to Unassigned (split prompt §7.2.2)
+const ip = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
+await login(ip, I, 'MHF500001'); await ip.waitForTimeout(800)
+const out2 = await ip.evaluate(async () => {
+  const L = window.__qa.s['./services/lifecycle.js']; const db = window.__qa.db; const res = []
+  const ok = (name, cond, info = '') => res.push(`${cond ? 'PASS' : 'FAIL'} ${name}${info ? ' :: ' + info : ''}`)
+  const inv = db.clients.find((c) => c.stage === 'Investor')
+  let threw = false; try { L.adminJunk([inv.id]) } catch (e) { threw = true }
+  ok('Investor DMS: an assigned Investor cannot be junked', threw && inv.stage === 'Investor')
+  const un = db.clients.find((c) => c.stage === 'Unassigned')
+  L.adminJunk([un.id]); ok('Investor DMS: Unassigned -> Junk', un.stage === 'Junk')
+  L.restoreFromJunk([un.id]); ok('Investor DMS: Restore returns to Unassigned', un.stage === 'Unassigned')
+  return res
+})
+const all = [...out, ...out2]
+all.forEach((l) => console.log(l))
 console.log(errors.length ? errors.join('\n') : 'no console/page errors')
+fs.writeFileSync(path.join(QA_DIR, 'results-junkrules.json'), JSON.stringify({ at: new Date().toISOString(), suite: 'junkrules', results: all.map((l) => ({ id: l.replace(/^(PASS|FAIL) /, '').split(' :: ')[0], ok: l.startsWith('PASS'), detail: l.split(' :: ')[1] || '' })), problems: errors }, null, 2))
 await browser.close()
+process.exitCode = all.every((l) => l.startsWith('PASS')) && !errors.length ? 0 : 1
 
 

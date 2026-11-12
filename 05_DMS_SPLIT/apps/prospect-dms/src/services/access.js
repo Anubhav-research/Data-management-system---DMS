@@ -105,6 +105,7 @@ export function canActOn(client) {
   // Unassigned Family: nobody calls or messages; a family whose ownership update is pending is locked (split prompt §6.5, §6.6)
   if (['Unassigned Family', 'Junk'].includes(client.stage)) return false
   if (client.ownershipPending) return false
-  if (client.stage === 'Investor Family' && client.members.every((m) => m.investor)) return false // fully converted: read-only
+  // DECISION-30 (default, confirm): fully converted = read-only and Admin-only at once, even while the handover is pending
+  if (client.stage === 'Investor Family' && client.members.every((m) => m.investor)) return false
   return visibleUserIds().includes(client.assignedTo)
 }

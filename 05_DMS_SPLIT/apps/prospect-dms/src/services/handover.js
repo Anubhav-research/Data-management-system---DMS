@@ -79,7 +79,8 @@ export function buildPayload(c, verifiedRows, investorPrimaryKey, handoverId, co
   const ref = (key) => 'P' + (c.members.findIndex((m) => m.key === key) + 1)
   const members = verifiedRows.map((r) => {
     const m = c.members.find((x) => x.key === r.key)
-    // Relationship is recorded against the family primary; when someone else becomes the investor primary it is not known (OPEN_QUESTIONS Q-SPLIT-03)
+    // DECISION-27 (default, confirm): relationship is recorded against the family primary; when someone else becomes the
+    // investor primary it is not known, so "[to be confirmed]" is sent and Investor DMS completes it
     const relationship = r.key === investorPrimaryKey ? 'Primary' : famPrimaryIsInvestorPrimary ? m.relationship : '[to be confirmed]'
     return {
       personRef: ref(r.key), firstName: m.first_name, middleName: m.middle_name || '', lastName: m.last_name,
