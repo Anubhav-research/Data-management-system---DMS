@@ -25,6 +25,13 @@ export function freshState() {
     transfers: seedTransfers(), imports: seedImports(), poolSources: seedPoolSources(clients),
     poolSourceLog: [], userAudit: [],
     junkLog: [], // simulated CSV Junk log: full record written before every Admin move to Junk, plus restores (GEN-010, D02 §3.11, D06 §6.7)
+    // ---- split: Prospect DMS side of the five flows ----
+    handovers: [], // F1 outbox (split prompt §5.3, §5.6)
+    familyLog: { cursor: 0, applied: [], corrections: [] }, // F2 messages received and applied (§6.6)
+    numberChecks: [], // F3 checks made (§6.7)
+    exceptions: [], // Admin exceptions (Data Boundary page)
+    tpCursor: null, // last platform registration seen (self-registration, DECISION-21)
+    handoverSeq: 0,
     seq: 1000,
   }
   return s
@@ -40,12 +47,12 @@ export const useDb = defineStore('db', {
     if (!s.junkLog) s.junkLog = []
     // Settings modal data: calendar defaults (D05: reminder 10 minutes before) and Admin email templates (D04 §12.1)
     if (!s.settings) s.settings = { calendarView: 'Week', eventReminders: [10] }
+    if (s.settings.showBusyToSupervisors === undefined) s.settings.showBusyToSupervisors = false // F4: Admin setting, default off (split prompt §8)
+    for (const k of ['handovers', 'numberChecks', 'exceptions']) if (!s[k]) s[k] = []
+    if (!s.familyLog) s.familyLog = { cursor: 0, applied: [], corrections: [] }
     if (!s.emailTemplates) s.emailTemplates = EMAIL_TEMPLATES.map((t, i) => ({ id: 'ET-' + (i + 1), ...t, enabled: true }))
     // Every person has their own Client ID (product-owner decision 06 Nov 2026). The primary's ID is the record ID.
     for (const c of s.clients) c.members.forEach((m, i) => { if (i === 0) m.clientId = c.id; else if (!m.clientId) m.clientId = `CRM-LEAD-2026-${String(++s.seq).padStart(5, '0')}` })
-    for (const c of s.clients) if (['Investor', 'Unassigned'].includes(c.stage)) c.members.forEach((m) => { if (m.pan && m.panVerified === undefined && (!c.verifiedKeys || c.verifiedKeys.includes(m.key))) m.panVerified = true })
-    // Investor CID = Client ID: seeded investors' verified people get their platform CID
-    for (const c of s.clients) if (c.cid) c.members.forEach((m, i) => { if (i === 0) m.cid = c.cid; else if (!m.cid && m.panVerified) m.cid = 'CID' + String(50000 + ++s.seq).slice(-5) })
     // Note pins are per user and per screen (D05 §2.7): migrate the old single flags to the creator's pins
     for (const n of s.notes || []) if (!n.pins) n.pins = { home: n.pinnedHome ? [n.createdBy] : [], client: n.pinnedClient ? [n.createdBy] : [] }
     return s

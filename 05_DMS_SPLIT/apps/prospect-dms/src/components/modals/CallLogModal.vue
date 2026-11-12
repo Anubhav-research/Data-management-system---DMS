@@ -19,7 +19,7 @@ const f = ref({ outcome: '', clientName: '', comment: '' })
 const error = ref('')
 watch(p, (v) => { if (v) { f.value = { outcome: '', clientName: v.personName || '', comment: '' }; error.value = '' } }, { immediate: true })
 const outcomes = computed(() => (client.value ? CALL_OUTCOMES[client.value.stage] || CALL_OUTCOMES.Prospect : []))
-const names = computed(() => (client.value ? [...client.value.members.map(fullName), 'Others'] : []))
+const names = computed(() => (client.value ? [...client.value.members.filter((m) => !m.investor).map(fullName), 'Others'] : [])) // investors are not in Client Name
 const isNext = computed(() => needsEvent(f.value.outcome))
 const eventOpen = ref(false)
 
@@ -41,8 +41,7 @@ function finish() {
     const r = saveCallLog({ outcome: f.value.outcome, clientNameSel: f.value.clientName, comment: f.value.comment })
     toast.success('Call log saved')
     if (r.converted) toast.success(`Record converted to ${r.converted}`)
-    if (r.offerDeal) {
-      dialog.confirm({ title: 'Create Deal?', message: 'The investor is interested. Do you want to create a deal now?', confirmLabel: 'Create Deal', onConfirm: () => router.push({ path: `/record/${id}`, query: { tab: 'deals', createDeal: '1' } }) })
+    if (false) {
     }
     if (stageBefore !== 'Pool') router.replace({ path: `/record/${id}`, query: { tab: 'calls' } }).catch(() => {})
   } catch (e) { error.value = e.message }

@@ -6,6 +6,7 @@ import { Dialog } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { SETTINGS_TABS } from '@/services/access'
 import { showSettings, activeSettingsPage } from '@/composables/settings'
+import { flowOn } from '@/services/bridge'
 
 const db = useDb()
 const PAGES = {
@@ -18,8 +19,11 @@ const PAGES = {
   'is-mapping': defineAsyncComponent(() => import('@/pages/settings/ISMapping.vue')),
   'pool-sources': defineAsyncComponent(() => import('@/pages/settings/PoolSources.vue')),
   import: defineAsyncComponent(() => import('@/pages/settings/Import.vue')),
+  'data-boundary': defineAsyncComponent(() => import('@/pages/settings/DataBoundary.vue')),
+  'family-advisor': defineAsyncComponent(() => import('@/pages/settings/FamilyAdvisor.vue')),
 }
-const tabs = computed(() => SETTINGS_TABS.filter((t) => !t.admin || db.me?.role === 'Admin'))
+// 'Update family advisor' shows only while the family log (F2) is switched off (split prompt §6.6)
+const tabs = computed(() => SETTINGS_TABS.filter((t) => !t.admin || db.me?.role === 'Admin').map((t) => ({ ...t, items: t.items.filter((i) => !i.onlyWhenF2Off || !flowOn('F2')) })))
 const allowed = computed(() => tabs.value.flatMap((t) => t.items.map((i) => i.key)))
 const active = computed(() => (allowed.value.includes(activeSettingsPage.value) ? activeSettingsPage.value : 'profile'))
 // switching to a non-Admin user while open falls back to Profile

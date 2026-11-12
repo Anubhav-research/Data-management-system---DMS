@@ -79,7 +79,6 @@ function save() {
           <FormControl v-model="f.role" label="Role" type="select" required :options="ROLES" :disabled="isSelf" />
           <FormControl v-model="f.reportsTo" label="Reports To" type="select" :required="f.role !== 'Admin'" :options="reportsOptions" description="Defines the approval chain and visibility" :disabled="isSelf" />
           <FormControl v-model="f.availability" label="Availability" type="select" :options="['Present', 'Absent']" required description="Absent approvers are skipped in the approval chain (APP-007)" :disabled="isSelf" />
-          <FormControl class="col-span-2" label="Data Codes" :model-value="(f.dataCodes || []).join(', ') || '-'" disabled description="Issued at profile creation, permanent (system)" />
         </div>
         <div v-else>
           <div class="mb-3 flex gap-1 border-b">
@@ -99,7 +98,7 @@ function save() {
                 <Switch v-model="f.switches[s.key]" :disabled="isSelf || !f.switches.dms" />
               </div>
             </div>
-            <p class="mt-3 text-xs text-ink-gray-5">Switches take effect at the person's next action. Admin screens (Import, Unassigned Investors, IS Mapping, Junk, bulk actions) follow the role and have no switch.</p>
+            <p class="mt-3 text-xs text-ink-gray-5">Switches take effect at the person's next action. Admin screens (Import, Unassigned Family, IS Mapping, Junk, bulk actions) follow the role and have no switch. This user table belongs to Prospect DMS only; Investor DMS keeps its own (split prompt §12).</p>
           </template>
           <div v-else class="rounded-6 border border-dashed p-8 text-center text-sm text-ink-gray-5">Managed by that platform – outside DMS scope.</div>
         </div>

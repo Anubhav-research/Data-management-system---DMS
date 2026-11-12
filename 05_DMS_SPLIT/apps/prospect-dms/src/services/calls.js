@@ -6,17 +6,22 @@ import { now, DAY } from '@/utils/format'
 import { RuleError, clientName, fullName, convertFromPool, poolJunkRule, moveToJunk, reportNumber } from './lifecycle'
 import { hasSwitch } from './access'
 import { notify } from './notify'
+import { workableMembers } from './family'
 
 const db = () => useDb()
 
 /** Phone Numbers list: every person and number, tagged PRIMARY or relationship (CALL-001, Fig 5635). */
 export function phoneBook(c) {
-  return c.members.map((m) => ({ name: fullName(m), tag: m.relationship === 'Primary' ? 'PRIMARY' : (m.relationship || 'Other').toUpperCase(), numbers: m.contacts.filter((x) => x.mobile && !x.pendingAdd).map((x) => x.mobile), key: m.key }))
+  // investors (tagged INVESTOR) are not in the Phone Numbers list (split prompt §5.3 step 4)
+  return workableMembers(c).map((m) => ({ name: fullName(m), tag: m.relationship === 'Primary' ? 'PRIMARY' : (m.relationship || 'Other').toUpperCase(), numbers: m.contacts.filter((x) => x.mobile && !x.pendingAdd).map((x) => x.mobile), key: m.key }))
 }
 
 /** One call at a time per client or group (D04 §2.4). */
 export function startCall(c, mobile, personName) {
   if (db().activeCall) throw new RuleError('You are already on a call.')
+  if (c.callBlocked) throw new RuleError(`Calls are blocked on this record: ${c.callBlocked.reason}. Contact Admin. [wording TBD]`) // DECISION-19
+  if (c.ownershipPending) throw new RuleError('Ownership update pending on this family. Nobody can call until Admin resolves it. [wording TBD]')
+  if (c.stage === 'Unassigned Family') throw new RuleError('Nobody can call an Unassigned Family. [wording TBD]')
   if (db().pendingLog) throw new RuleError('Please complete your incomplete call log first.')
   if (c.callLockBy && c.callLockBy !== db().sessionUserId) throw new RuleError('Someone else is already on a call with this client or group.')
   c.callLockBy = db().sessionUserId
@@ -63,7 +68,7 @@ export function logManualCall(c, { direction, mobile, at, duration, connected, r
   if (!mobile) throw new RuleError('Mobile Number is mandatory.')
   if (!at || at > now()) throw new RuleError('Call date and time cannot be in the future.')
   const base = { clientId: c.id, stageAtCall: c.stage, direction, mobile, at, duration: connected ? Math.max(1, duration || 0) : 0, madeBy: db().sessionUserId, recording: false, manual: true }
-  const person = c.members.find((m) => m.contacts.some((x) => x.mobile === mobile))
+  const person = workableMembers(c).find((m) => m.contacts.some((x) => x.mobile === mobile))
   if (connected) { db().pendingLog = { ...base, status: 'Connected', personName: person ? fullName(person) : '' }; return { pending: true } }
   if (!reason) throw new RuleError('Reason is mandatory when the call did not connect.')
   const log = { id: db().nextId('CL'), ...base, status: 'Not Connected', subStatus: reason, clientName: person ? fullName(person) : clientName(c), comment: '' }
@@ -110,17 +115,18 @@ export function saveCallLog({ outcome, clientNameSel, comment }) {
     db().pendingConvert = { clientId: c.id } // POOL-018: mandatory Convert Client decision
     return { log, mustConvert: true }
   }
-  return { log, offerDeal: c.stage === 'Investor' && outcome === 'Interested' }
+  return { log }
 }
 
 // ---------------- Messaging (D04 §10-§16) ----------------
 export const windowOpen = (c) => !!(c.msgWindowUntil && c.msgWindowUntil > now())
 export const replyOpen = (c) => !!(c.replyWindowUntil && c.replyWindowUntil > now())
 export function waNumbers(c) {
-  return c.members.flatMap((m) => m.contacts.filter((x) => x.is_whatsapp && !x.pendingAdd).map((x) => ({ name: fullName(m), mobile: x.mobile, contactId: x.id })))
+  return workableMembers(c).flatMap((m) => m.contacts.filter((x) => x.is_whatsapp && !x.pendingAdd).map((x) => ({ name: fullName(m), mobile: x.mobile, contactId: x.id })))
 }
 export function messagingBlockReason(c, channel, kind) {
   if (c.stage === 'Pool') return 'Pool records can only be called. Messaging is not available (POOL-006).'
+  if (c.stage === 'Unassigned Family') return 'Nobody can message an Unassigned Family. [wording TBD]'
   const sw = `${channel === 'wa' ? 'wa' : 'email'}_${kind}`
   if (!hasSwitch(sw)) return 'You do not have this permission. Ask Admin to enable it in User Access.'
   if (kind === 'template' && !windowOpen(c)) return 'Messaging opens for 12 hours after a Followup call.'
@@ -150,7 +156,7 @@ export function simulateReply(c, channel, mobileOrEmail) {
 }
 export function sendEmail(c, to, { template, subject, body }, kind = 'template') {
   const reason = messagingBlockReason(c, 'email', kind); if (reason) throw new RuleError(reason)
-  const emails = c.members.flatMap((m) => m.emails.filter((e) => !e.pendingAdd).map((e) => e.email))
+  const emails = workableMembers(c).flatMap((m) => m.emails.filter((e) => !e.pendingAdd).map((e) => e.email))
   if (!emails.includes(to)) throw new RuleError('You can only email an address saved on this record.')
   const msg = { id: db().nextId('EM'), clientId: c.id, stage: c.stage, email: to, at: now(), direction: 'Sent', type: kind === 'template' ? 'Template' : 'Custom', template: template || null, subject, body, status: 'Sent', sentBy: db().sessionUserId }
   db().emails.push(msg)
@@ -162,7 +168,7 @@ export function sendEmail(c, to, { template, subject, body }, kind = 'template')
 /** Simulated missed inbound call (N-02) - used from the demo toolbar. */
 export function simulateMissedCall(c) {
   const owner = c.assignedTo; const tl = db().userById(owner)?.reportsTo
-  const mobile = c.members[0].contacts[0].mobile
+  const mobile = workableMembers(c)[0]?.contacts?.[0]?.mobile || ''
   db().calls.push({ id: db().nextId('CL'), clientId: c.id, stageAtCall: c.stage, direction: 'Inbound', mobile, at: now(), duration: 0, status: 'Not Connected', subStatus: 'Ringing', clientName: clientName(c), comment: '', madeBy: owner })
   const t = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
   notify([owner, tl], 'N-02', `Missed call from ${mobile} at ${t}.`, { path: `/record/${c.id}` })

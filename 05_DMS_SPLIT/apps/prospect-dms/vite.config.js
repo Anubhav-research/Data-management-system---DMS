@@ -24,5 +24,7 @@ export default defineConfig({
       '/tp': { target: target(env.TP_SIM_PORT), headers: key },
     },
   },
+  // DECISION-13 (default, confirm): what happens to an investor's personal data here after acceptance (remove | hide)
+  define: { __INVESTOR_DATA_IN_PDMS__: JSON.stringify(env.INVESTOR_DATA_IN_PDMS === 'hide' ? 'hide' : 'remove') },
   preview: { port: 4175 },
 })

@@ -13,7 +13,7 @@ const input = ref(null)
 const dragging = ref(false)
 const showBox = ref(false)
 const docs = computed(() => [...(props.client.documents || [])].sort((a, b) => b.at - a.at))
-const canUpload = computed(() => !props.readonly && !['Junk', 'Unassigned'].includes(props.client.stage))
+const canUpload = computed(() => !props.readonly && !['Junk', 'Unassigned Family'].includes(props.client.stage))
 function size(b) { return b > 1048576 ? `${(b / 1048576).toFixed(2)} MB` : `${(b / 1024).toFixed(2)} KB` }
 function add(files) {
   if (!props.client.documents) props.client.documents = []

@@ -10,6 +10,8 @@ import { GENDERS, CONTACT_TYPES, ADDRESS_TYPES, RELATIONSHIPS } from '@/data/mas
 import { submitRequest, approve, reject, isMyTurn } from '@/services/approvals'
 import { assertRoom, plCount } from '@/services/lifecycle'
 import { visibleUserIds } from '@/services/access'
+import { newFamilyId } from '@/services/family'
+import { assertCreatable } from '@/services/numberCheck'
 
 const props = defineProps({ mode: { type: String, default: 'prospect' }, clientId: String, request: Object })
 const open = defineModel('open', { default: false })
@@ -63,13 +65,17 @@ function person() {
   delete v.assignedTo
   return { ...v, key: 'p', language: v.language || '' }
 }
-function send() {
+const checking = ref(false)
+async function send() {
   if (!validate()) return
   try {
+    // one family, one advisor: a number or PAN of an existing client family can't be entered again (split prompt §6.7.3, F3)
+    checking.value = true
+    try { await assertCreatable([person()], props.mode === 'member' ? props.clientId : null) } finally { checking.value = false }
     if (props.mode === 'prospect') {
       assertRoom(f.value.assignedTo) // 1500 checked at submission (D02 §4.11)
       const id = `CRM-LEAD-2026-${String(++db.seq).padStart(5, '0')}`
-      const client = { id, stage: 'Prospect', members: [person()], assignedTo: f.value.assignedTo, poolState: null, batchOf: null, sourceIs: null, dataCode: null, takeoverDate: null, lastCallAt: null, callStatus: null, invStatus: null, counters: { notConnected: 0, notInterested: 0, releases: 0, poolCalls: 0 }, source: 'Manual', importDate: Date.now(), ownershipHistory: [], documents: [], createdAt: Date.now(), totalCalls: 0 }
+      const client = { id, familyId: newFamilyId(), stage: 'Prospect', members: [person()], assignedTo: f.value.assignedTo, poolState: null, batchOf: null, takeoverDate: null, lastCallAt: null, callStatus: null, counters: { notConnected: 0, notInterested: 0, releases: 0, poolCalls: 0 }, source: 'Manual', importDate: Date.now(), ownershipHistory: [], documents: [], createdAt: Date.now(), totalCalls: 0 }
       const req = submitRequest({ category: 'New Prospect', payload: { client } })
       toast.success(req.status === 'Approved' ? 'Prospect created' : 'Sent for approval. The Prospect is created after final approval.')
     } else {
@@ -163,7 +169,7 @@ const addRow = (k, row, max) => { if (!max || f.value[k].length < max) f.value[k
             </template>
             <span v-else class="text-sm text-ink-gray-5">{{ request.status === 'Pending' ? 'Waiting for another approver' : request.status }}</span>
           </template>
-          <Button v-else variant="solid" label="Send for Approval" @click="send" />
+          <Button v-else variant="solid" label="Send for Approval" :loading="checking" @click="send" />
         </div>
       </div>
     </template>

@@ -2,7 +2,7 @@
 // Settings → Calendar (Frappe CRM Calendar Settings layout). Admin sets the calendar's opening view and the
 // default event reminders. D05: a reminder is 10 minutes before by default, more than one can be added (Events).
 import { ref, computed } from 'vue'
-import { Button, Dropdown, toast } from 'frappe-ui'
+import { Button, Dropdown, Switch, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import SettingsShell from '@/components/settings/SettingsShell.vue'
 
@@ -38,6 +38,13 @@ function save() { db.settings = JSON.parse(JSON.stringify(draft.value)); toast.s
         </span>
         <Dropdown v-if="addOptions.length" :options="addOptions"><Button icon-left="lucide-plus" label="Add Notification" /></Dropdown>
       </div>
+    </div>
+    <div class="flex items-center justify-between gap-4 border-t py-3">
+      <div class="flex flex-col">
+        <div class="text-p-base font-medium text-ink-gray-7">Show busy blocks to supervisors</div>
+        <div class="text-p-sm text-ink-gray-5">A supervisor looking at a junior's calendar also sees the junior's Busy blocks from the other DMS (no details). Default off. [wording TBD]</div>
+      </div>
+      <Switch v-model="draft.showBusyToSupervisors" />
     </div>
   </SettingsShell>
 </template>

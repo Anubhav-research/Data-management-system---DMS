@@ -23,7 +23,7 @@ const source = () => {
     .filter((l) => isAdmin() || ids.includes(l.madeBy))
     .map((l) => {
       const c = db.clientById(l.clientId)
-      return { id: l.id, l, clientId: l.clientId, cid: c?.cid || c?.id || '-', dataCode: c?.dataCode || '-', clientName: l.clientName || (c ? clientName(c) : 'Unknown'),
+      return { id: l.id, l, clientId: l.clientId, cid: c?.id || '-', clientName: l.clientName || (c ? clientName(c) : 'Unknown'),
         number: l.stageAtCall === 'Pool' ? maskPhoneDots(l.mobile) : fmtMobile(l.mobile), rawMobile: l.mobile, stage: l.stageAtCall, direction: l.direction, status: l.status,
         subStatus: l.subStatus, duration: l.duration, at: l.at, madeBy: l.madeBy, madeByName: db.userById(l.madeBy)?.name }
     })
@@ -39,14 +39,14 @@ const L = useList(source, {
 const teamLeads = computed(() => db.users.filter((u) => ['TL', 'VP', 'President'].includes(u.role) && (isAdmin() || [db.sessionUserId, ...downline(db.sessionUserId)].includes(u.id))))
 const quick = computed(() => [
   { key: 'direction', label: 'Call Type', options: ['Inbound', 'Outbound'] },
-  { key: 'stage', label: 'Client Stage', options: ['Pool', 'Prospect', 'Lead', 'Investor'] },
+  { key: 'stage', label: 'Client Stage', options: ['Pool', 'Prospect', 'Lead', 'Investor Family'] },
   { key: 'status', label: 'Status', options: ['Connected', 'Not Connected'] },
   { key: 'subStatus', label: 'Sub Status', options: ['Disconnected', 'Followup', 'Wrong Number', 'Not Interested', 'Passive Communication', 'Interested', ...NOT_CONNECTED_REASONS] },
   { key: 'when', label: 'Date and time', options: [{ label: 'Today', value: 1 }, { label: 'Last 7 days', value: 7 }, { label: 'Last 30 days', value: 30 }] },
   ...(isSupervisor() && teamLeads.value.length ? [{ key: 'team', label: 'Team', options: teamLeads.value.map((u) => ({ label: `${u.name} (${u.role})`, value: u.id })) }] : []),
 ])
 const columns = computed(() => [
-  { key: 'cid', label: 'Client ID' }, ...(isSupervisor() ? [{ key: 'dataCode', label: 'Data Code' }] : []), { key: 'clientName', label: 'Client Name' },
+  { key: 'cid', label: 'Client ID' }, { key: 'clientName', label: 'Client Name' },
   { key: 'number', label: 'Client Number' }, { key: 'stage', label: 'Client Stage' }, { key: 'direction', label: 'Call Type' }, { key: 'status', label: 'Status' },
   { key: 'subStatus', label: 'Sub Status' }, { key: 'duration', label: 'Call Duration' }, { key: 'at', label: 'Call Date and Time' },
   ...(isSupervisor() ? [{ key: 'madeBy', label: 'Assigned To' }] : []),

@@ -3,7 +3,7 @@
 // Step 1 select members (Primary cannot be removed); 2 Keep together / Keep separate + destination; 3 Review.
 import { ref, computed, watch } from 'vue'
 import { Dialog, Button, toast } from 'frappe-ui'
-import { submitRequest } from '@/services/approvals'
+import { submitRequest, NON_FAMILY_RELATIONSHIPS } from '@/services/approvals'
 import { fullName, assertRoom } from '@/services/lifecycle'
 
 const props = defineProps({ client: Object })
@@ -15,9 +15,12 @@ const primaryKey = ref('')
 const destination = ref('Stay')
 const destinations = ref({})
 watch(open, (v) => { if (v) { step.value = 1; sel.value = []; mode.value = 'together'; destination.value = 'Stay'; destinations.value = {} } })
-const members = computed(() => props.client.members.slice(1))
+const members = computed(() => props.client.members.slice(1).filter((m) => !m.investor)) // investors are handled in Investor DMS
+const isFamily = computed(() => props.client.stage === 'Investor Family')
+// DECISION-17 (default, confirm): from an Investor Family, Release to Pool only for Reference / Other
+const canRelease = (keys) => !isFamily.value || keys.every((k) => NON_FAMILY_RELATIONSHIPS.includes(props.client.members.find((m) => m.key === k)?.relationship))
 const chosen = computed(() => members.value.filter((m) => sel.value.includes(m.key)))
-const stayLabel = computed(() => (props.client.stage === 'Lead' ? 'Stay in Lead' : 'Stay in Prospect'))
+const stayLabel = computed(() => (props.client.stage === 'Lead' ? 'Stay in Lead' : isFamily.value ? 'Become a Prospect (same advisor) [wording TBD]' : 'Stay in Prospect'))
 const destLabel = (d) => (d === 'Stay' ? stayLabel.value : 'Release to Pool')
 watch(sel, (v) => { primaryKey.value = v[0] || ''; v.forEach((k) => { if (!destinations.value[k]) destinations.value[k] = 'Stay' }) })
 const single = computed(() => chosen.value.length === 1)
@@ -87,14 +90,14 @@ const steps = ['Select members', 'Group & destination', 'Review']
           </label>
         </div>
         <label class="block text-sm text-ink-gray-6">GROUP DESTINATION
-          <select v-model="destination" class="mt-1 w-full rounded-4 border-outline-gray-2 py-1.5 text-base"><option value="Stay">{{ stayLabel }}</option><option value="Release">Release to Pool</option></select>
+          <select v-model="destination" class="mt-1 w-full rounded-4 border-outline-gray-2 py-1.5 text-base"><option value="Stay">{{ stayLabel }}</option><option v-if="canRelease(sel)" value="Release">Release to Pool</option></select>
         </label>
       </div>
       <div v-else class="space-y-2">
         <p class="text-sm text-ink-gray-6">Each selected member is handled independently. A member sent to {{ stayLabel.replace('Stay in ', '') }} becomes Primary automatically.</p>
         <div v-for="m in chosen" :key="m.key" class="flex items-center justify-between rounded-6 border p-3">
           <div><div class="text-base font-medium">{{ fullName(m) }}</div><div class="text-sm text-ink-gray-5">{{ client.stage }} · Non-Investor</div></div>
-          <select v-model="destinations[m.key]" class="w-44 rounded-4 border-outline-gray-2 py-1.5 text-sm"><option value="Stay">{{ stayLabel }}</option><option value="Release">Release to Pool</option></select>
+          <select v-model="destinations[m.key]" class="w-44 rounded-4 border-outline-gray-2 py-1.5 text-sm"><option value="Stay">{{ stayLabel }}</option><option v-if="canRelease([m.key])" value="Release">Release to Pool</option></select>
         </div>
       </div>
     </div>

@@ -1,7 +1,7 @@
-// Notes, Tasks, Events, Deals. Source: DMS_05 (NOTE-*, TASK-*, EVT-*, DEAL-*), DMS_X07 N-04..N-13.
+// Notes, Tasks, Events. Source: DMS_05 (NOTE-*, TASK-*, EVT-*), DMS_X07 N-04..N-11.
 import { useDb } from '@/stores/db'
 import { LIMITS } from '@/data/masters'
-import { now, inr } from '@/utils/format'
+import { now } from '@/utils/format'
 import { notify } from './notify'
 import { RuleError, clientName, convertFromPool, assertRoom } from './lifecycle'
 
@@ -13,7 +13,7 @@ export function createEvent(ev) {
   if (!ev.type) throw new RuleError('Event type is mandatory.')
   if (!ev.title?.trim()) throw new RuleError('Title is mandatory.')
   if (!ev.allDay && ev.end < ev.start) throw new RuleError('End time cannot be before start time.')
-  if (ev.type !== 'Internal Meeting' && !ev.clientId) throw new RuleError('Link the event to a Prospect, Lead or Investor.') // D05 §4.5
+  if (ev.type !== 'Internal Meeting' && !ev.clientId) throw new RuleError('Link the event to a Prospect, Lead or Investor Family.') // D05 §4.5
   const c = ev.clientId ? db().clientById(ev.clientId) : null
   if (c?.stage === 'Pool') assertRoom(db().sessionUserId) // D05 §4.5 - 1500 check before converting
   const e = { id: db().nextId('EV'), createdBy: db().sessionUserId, createdAt: now(), attendees: [db().sessionUserId], clientNames: [], description: '', reminders: [...(db().settings?.eventReminders || [10])], ...ev }
@@ -90,48 +90,4 @@ export function updateTask(task, patch) {
   }
 }
 
-// ---------------- Deals (DEAL-001..014) ----------------
-export function rowComplete(r) {
-  if (!r.product || !(Number(r.amount) > 0)) return false
-  if (r.product.startsWith('MF')) return !!(r.amc && r.scheme)
-  if (r.product === 'FD') return !!(r.company && r.tenure)
-  if (r.product === 'NCD') return !!r.issuer
-  return true
-}
-export function dealSchemeText(d) { return d.rows.map((r) => r.scheme || r.company || r.issuer || '—').join(', ') }
-export function dealProductsText(d) { return [...new Set(d.rows.map((r) => r.product))].join(', ') }
-function checkSpacing(clientId, start, exceptId) { // DEAL-011
-  const clash = db().deals.find((d) => d.clientId === clientId && d.id !== exceptId && Math.abs(d.start - start) < 60000)
-  if (clash) throw new RuleError('Another deal for this investor already exists at this time. Deals must be at least 1 minute apart. [wording TBD]')
-}
-export function createDeal(clientId, d) {
-  const c = db().clientById(clientId)
-  if (c.stage !== 'Investor') throw new RuleError('Deals can only be created on an Investor record (DEAL-001).')
-  if (!d.rows.length || !d.rows.every(rowComplete)) throw new RuleError('Complete every product row before creating the deal.')
-  checkSpacing(clientId, d.start)
-  const deal = { id: db().nextId('DL'), clientId, status: 'Scheduled', finalAmount: null, remark: '', createdBy: db().sessionUserId, updatedAt: now(), ...d, total: d.rows.reduce((s, r) => s + Number(r.amount), 0) }
-  db().deals.push(deal)
-  db().addActivity(clientId, 'deal', `has created the deal (${inr(deal.total)})`, { dealId: deal.id })
-  return deal
-}
-export function updateDeal(deal, d) {
-  if (!d.rows.length || !d.rows.every(rowComplete)) throw new RuleError('Complete every product row.')
-  if (d.status === 'Completed') {
-    if (!(Number(d.finalAmount) > 0)) throw new RuleError('Final Investment Amount is mandatory for completed deals.')
-    if (!d.remark?.trim()) throw new RuleError('This field is mandatory for completed deals.') // DEAL-008
-  }
-  checkSpacing(deal.clientId, d.start, deal.id)
-  const old = deal.status
-  Object.assign(deal, d, { total: d.rows.reduce((s, r) => s + Number(r.amount), 0), updatedAt: now() })
-  db().addActivity(deal.clientId, 'deal', old !== deal.status ? `updated the deal: ${old} → ${deal.status}` : 'updated the deal', { dealId: deal.id })
-  if (deal.status === 'Rejected' && old !== 'Rejected') { // DEAL-010 / N-13
-    const owner = db().clientById(deal.clientId).assignedTo
-    const tl = db().userById(owner)?.reportsTo
-    notify(tl, 'N-13', `${uname(db().sessionUserId)} marked a deal for ${clientName(db().clientById(deal.clientId))} as Rejected.`, { path: `/record/${deal.clientId}`, query: { tab: 'deals' } })
-  }
-}
-const ORDER = { Scheduled: 0, Completed: 1, Rejected: 1, Expired: 1 }
-/** DEAL-012: Scheduled first (nearest date first), then finished most recent first. */
-export function sortDeals(list) {
-  return [...list].sort((a, b) => ORDER[a.status] - ORDER[b.status] || (a.status === 'Scheduled' ? a.start - b.start : b.updatedAt - a.updatedAt))
-}
+// Deals live in Investor DMS only (split prompt §6.8).

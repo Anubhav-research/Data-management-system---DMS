@@ -11,11 +11,10 @@ const routes = [
   { path: '/pool', name: 'Pool', component: () => import('@/pages/Pool.vue') },
   { path: '/prospects', name: 'Prospects', component: () => import('@/pages/ClientList.vue'), props: { stage: 'Prospect' } },
   { path: '/leads', name: 'Leads', component: () => import('@/pages/ClientList.vue'), props: { stage: 'Lead' } },
-  { path: '/investors', name: 'Investors', component: () => import('@/pages/ClientList.vue'), props: { stage: 'Investor' } },
+  { path: '/investor-family', name: 'InvestorFamily', component: () => import('@/pages/ClientList.vue'), props: { stage: 'Investor Family' } },
   { path: '/record/:id', name: 'Record', component: () => import('@/pages/ClientRecord.vue'), props: true },
-  { path: '/unassigned', name: 'Unassigned', component: () => import('@/pages/Unassigned.vue') },
+  { path: '/unassigned-family', name: 'UnassignedFamily', component: () => import('@/pages/UnassignedFamily.vue') },
   { path: '/junk', name: 'Junk', component: () => import('@/pages/Junk.vue') },
-  { path: '/deals', name: 'Deals', component: () => import('@/pages/Deals.vue') },
   { path: '/notes', name: 'Notes', component: () => import('@/pages/Notes.vue') },
   { path: '/tasks', name: 'Tasks', component: () => import('@/pages/Tasks.vue') },
   { path: '/events', name: 'Events', component: () => import('@/pages/Events.vue') },
@@ -23,7 +22,7 @@ const routes = [
   { path: '/call-logs', name: 'CallLogs', component: () => import('@/pages/CallLogs.vue') },
   { path: '/whatsapp-logs', name: 'WhatsAppLogs', component: () => import('@/pages/MessageLogs.vue'), props: { channel: 'wa' } },
   { path: '/email-logs', name: 'EmailLogs', component: () => import('@/pages/MessageLogs.vue'), props: { channel: 'email' } },
-  { path: '/portfolio/:id?', name: 'Portfolio', component: () => import('@/pages/Portfolio.vue'), props: true },
+  // Investor DMS addresses (/investors, /deals, /unassigned, /portfolio) don't exist here: they fall to the Invalid page (split prompt §6.1)
   // /settings/<page> opens the Settings modal (Frappe CRM style) over the current page; see the guard below.
   { path: '/settings/:page?', name: 'Settings', component: () => import('@/pages/Invalid.vue') },
   { path: '/:pathMatch(.*)*', name: 'Invalid', component: () => import('@/pages/Invalid.vue') },

@@ -29,7 +29,7 @@ const uname = (id) => db.userById(id)?.name || ''
   <div class="p-5">
     <div class="mb-4 flex items-center justify-between">
       <h3 class="text-lg font-semibold text-ink-gray-9">Events</h3>
-      <Button v-if="!readonly && !['Junk', 'Unassigned'].includes(client.stage)" variant="solid" icon-left="lucide-plus" label="Schedule an Event" @click="createOpen = true" />
+      <Button v-if="!readonly && !['Junk', 'Unassigned Family'].includes(client.stage)" variant="solid" icon-left="lucide-plus" label="Schedule an Event" @click="createOpen = true" />
     </div>
     <p v-if="client.stage === 'Pool' && !readonly" class="mb-4 rounded-4 bg-surface-blue-1 px-3 py-2 text-sm text-ink-blue-7">Creating an event on a Pool record converts it to your Prospect (POOL-012).</p>
     <div v-if="!list.length" class="flex flex-col items-center gap-2 py-16 text-center">

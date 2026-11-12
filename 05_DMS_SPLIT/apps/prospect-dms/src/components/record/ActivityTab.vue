@@ -6,7 +6,6 @@ import { Button, Tooltip } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { isAdmin } from '@/services/access'
 import { timeAgo, fmtDateTime, fmtDuration, initials, inr } from '@/utils/format'
-import OwnershipHistoryModal from '@/components/modals/OwnershipHistoryModal.vue'
 import PersonTip from '@/components/PersonTip.vue'
 
 const props = defineProps({ client: Object, readonly: Boolean, since: Number })
@@ -37,7 +36,7 @@ const icon = { call: 'lucide-phone', event: 'lucide-calendar', note: 'lucide-fil
   <div class="p-5">
     <div class="mb-4 flex items-center justify-between">
       <h3 class="text-lg font-semibold text-ink-gray-9">Activity</h3>
-      <Tooltip v-if="client.stage === 'Investor' && isAdmin()" text="Ownership History (Admin only)">
+      <Tooltip v-if="false" text="Ownership History (Admin only)">
         <Button icon="lucide-layout-grid" @click="ownOpen = true" />
       </Tooltip>
     </div>
@@ -75,6 +74,6 @@ const icon = { call: 'lucide-phone', event: 'lucide-calendar', note: 'lucide-fil
         </div>
       </li>
     </ol>
-    <OwnershipHistoryModal v-if="client.stage === 'Investor'" v-model:open="ownOpen" :client-id="client.id" />
+    
   </div>
 </template>

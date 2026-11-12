@@ -15,7 +15,6 @@ const rows = computed(() => [
   ['Money Honey ID', u.value.mhf_id],
   ['Role', ROLE_LABEL[u.value.role]],
   ['Reports to', boss.value ? `${boss.value.name} (${boss.value.mhf_id})` : '—'],
-  ['Data Codes', u.value.dataCodes?.length ? u.value.dataCodes.join(', ') : '—'],
   ['Availability', u.value.availability || '—'],
 ])
 </script>

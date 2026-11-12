@@ -1,9 +1,12 @@
-// Client lifecycle engine. Source: DMS_02 (POOL-*, PL-*, INV-*, UN-*), DMS_X05 STAGE_TRANSITIONS T-01..T-24,
-// DMS_06 §3 (Admin Pool), §5 (Unassigned), §6 (Junk), §7 (IS Mapping).
+// Client lifecycle engine - PROSPECT DMS. Source: DMS_02 (POOL-*, PL-*), DMS_X05 STAGE_TRANSITIONS, DMS_06 §3 (Admin Pool),
+// §6 (Junk), §7 (IS Mapping); split prompt §6. Investor clocks and Unassigned Investors live in Investor DMS.
+// Investor Family / Unassigned Family records have no timers, never go to the Pool and are not junked here
+// (split prompt §6.4, DECISION-16); their owner changes only through the family log (services/familyLog.js).
 import { useDb } from '@/stores/db'
-import { LIMITS } from '@/data/masters'
+import { LIMITS, FAMILY_STAGES } from '@/data/masters'
 import { DAY, now } from '@/utils/format'
 import { notify } from './notify'
+import { isDnd, raiseException, isInvestorMember, workableMembers } from './family'
 
 export class RuleError extends Error {}
 const db = () => useDb()
@@ -11,7 +14,7 @@ const db = () => useDb()
 export const primary = (c) => c.members[0]
 export const fullName = (m) => [m?.first_name, m?.middle_name, m?.last_name].filter(Boolean).join(' ')
 export const clientName = (c) => (c ? fullName(primary(c)) : '')
-export const primaryMobile = (c) => primary(c)?.contacts?.[0]?.mobile || ''
+export const primaryMobile = (c) => (isInvestorMember(primary(c)) ? '' : primary(c)?.contacts?.[0]?.mobile || '')
 export const cityState = (c) => { const a = primary(c)?.addresses?.[0]; return a ? [a.city, a.state].filter(Boolean).join(', ') : '-' }
 export const productShort = (c, short) => (primary(c)?.product || []).map((k) => short[k]).filter(Boolean).join(', ')
 const daysSince = (t) => (t ? Math.floor((now() - t) / DAY) : 0)
@@ -34,12 +37,7 @@ export function remDays(c) {
     const cap = LIMITS.PL_CAP_DAYS - daysSince(c.takeoverDate)
     return Math.max(0, Math.min(inactivity, cap))
   }
-  if (c.stage === 'Investor') {
-    if (c.invStatus === 'Prospect') return Math.max(0, LIMITS.PROSPECT_INVESTOR_DAYS - daysSince(c.invClockStart))
-    const end = c.reassignedUntil || addMonths(c.lastInvDate || c.invClockStart, LIMITS.INACTIVE_TO_UNASSIGNED_MONTHS)
-    return Math.max(0, Math.ceil((end - now()) / DAY))
-  }
-  return null
+  return null // Investor Family / Unassigned Family: no 90 / 730-day timer (split prompt §6.4)
 }
 
 function stageChange(c, to, text) {
@@ -64,7 +62,7 @@ export function myBatch(userId) {
 export function drawBatch(userId) {
   if (plCount(userId) >= LIMITS.PL_LIMIT) return { count: 0, full: true } // POOL-015
   const sources = visibleSourceNames()
-  const free = db().clients.filter((c) => c.stage === 'Pool' && c.poolState === 'Active' && !c.batchOf && sources.includes(c.source))
+  const free = db().clients.filter((c) => c.stage === 'Pool' && c.poolState === 'Active' && !c.batchOf && !c.poolHold && sources.includes(c.source) && !holdsFamilyNumber(c))
   // random pick (POOL-002 fairness)
   for (let i = free.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [free[i], free[j]] = [free[j], free[i]] }
   const take = free.slice(0, LIMITS.POOL_BATCH)
@@ -75,6 +73,17 @@ export function drawBatch(userId) {
 export function nextBatch(userId) {
   db().clients.filter((c) => c.stage === 'Pool' && c.batchOf === userId).forEach((c) => { c.batchOf = null })
   return drawBatch(userId)
+}
+/** True when any number or PAN on the record belongs to an Investor Family / Unassigned Family (do not distribute). */
+export function holdsFamilyNumber(c) {
+  return c.members.some((m) => (m.contacts || []).some((x) => isDnd(x.mobile, c.id)) || (m.pan && isDnd(m.pan, c.id)))
+}
+/** Pull a Pool record out of distribution into the Admin exception list "Matches an existing family" (§6.7.4). */
+export function holdPoolRecord(c, why = 'family') {
+  if (c.poolHold) return
+  c.poolHold = why; c.batchOf = null
+  raiseException('Matches an existing family', `${clientName(c)} (${c.id}) holds a number or PAN of an existing client family. Taken out of the Pool. [wording TBD]`, { clientId: c.id })
+  db().addActivity(c.id, 'stage', 'Taken out of the Pool: matches an existing client family [wording TBD]')
 }
 function toInactivePool(c) {
   c.stage = 'Pool'; c.poolState = 'Inactive'; c.inactiveUntil = now() + LIMITS.INACTIVE_POOL_DAYS * DAY; c.batchOf = null
@@ -92,6 +101,7 @@ export function convertFromPool(c, to, ownerId) {
 /** Release to Pool from any stage (T-05, T-11; PL-009, PL-012). Returns 'Junk' if A5 fires. */
 export function releaseToPool(c, reason = 'Release to Pool') {
   const was = c.stage
+  if (FAMILY_STAGES.includes(was)) throw new RuleError('An Investor Family never goes to the Pool.') // split prompt §6.4
   if (was === 'Pool') {
     // The record stays in the Pool, so the system Junk rules apply "in place of the Inactive Pool" (D06 §6.2.3)
     const rule = poolJunkRule(c)
@@ -114,22 +124,7 @@ export function releaseToPool(c, reason = 'Release to Pool') {
 export function moveToLead(c) { stageChange(c, 'Lead', 'Moved from Prospect to Lead') } // T-09 (clocks unchanged, PL-008)
 export function moveToProspect(c) { stageChange(c, 'Prospect', 'Moved from Lead to Prospect') }
 
-/** Prospect/Lead -> Investor after PAN/CID verification (T-10, INV-001, D02 §5.2). */
-export function convertToInvestor(c, verified) {
-  if (!verified.length) throw new RuleError('At least one person must be verified on the Transaction Platform to continue.')
-  const owner = db().userById(c.assignedTo)
-  const dc = owner?.dataCodes?.[0]
-  c.dataCode = dc || null; c.sourceIs = c.assignedTo; c.invStatus = 'Prospect'; c.invClockStart = now()
-  c.cid = c.cid || newCid()
-  c.verifiedKeys = verified
-  // For an investor the Client ID is the Transaction Platform CID (product owner): every verified person carries one
-  c.members.forEach((m, i) => { if (verified.includes(m.key)) m.cid = i === 0 ? c.cid : m.cid || newCid() })
-  c.ownershipHistory = [{ userId: c.assignedTo, dataCode: dc, from: now(), to: null }]
-  stageChange(c, 'Investor', 'Converted to Investor (PAN/CID verified)')
-}
-
-/** Simulated Transaction Platform CID (Client ID on the platform). */
-export const newCid = () => 'CID' + Math.floor(10000 + Math.random() * 89999)
+// Prospect/Lead -> Investor: replaced by the conversion wizard and the F1 handover (services/handover.js).
 
 // ---------------- PAN verification (simulated Transaction Platform; D02 §5.2, INV-001) ----------------
 export const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/
@@ -141,7 +136,7 @@ export function checkPan(value) {
   return v.startsWith('X') ? 'nomatch' : 'ok'
 }
 /** Verify one person's PAN from the Data tab, at any stage (product-owner decision 06 Nov 2026).
- *  On an Investor, a verified group member joins the verified (investor) members of the group. */
+ */
 export function verifyMemberPan(c, memberKey, value) {
   const m = c.members.find((x) => x.key === memberKey)
   const state = checkPan(value)
@@ -150,11 +145,7 @@ export function verifyMemberPan(c, memberKey, value) {
   if (state === 'nomatch') { m.panVerified = false; db().addActivity(c.id, 'data', `PAN verification for ${fullName(m)}: no match found`); return 'nomatch' }
   const v = String(value).trim().toUpperCase()
   m.pan = v; m.extra = { ...(m.extra || {}), pan: v }; m.panVerified = true; m.panVerifiedAt = now()
-  if (c.stage === 'Investor' && !(c.verifiedKeys || []).includes(m.key)) {
-    c.verifiedKeys = [...(c.verifiedKeys || []), m.key]
-    m.cid = m.cid || newCid() // registered on the Transaction Platform: CID = Client ID
-    db().addActivity(c.id, 'stage', `${fullName(m)} verified on the Transaction Platform and registered as an Investor in this group`)
-  } else db().addActivity(c.id, 'data', `PAN verified on the Transaction Platform for ${fullName(m)}`)
+  db().addActivity(c.id, 'data', `PAN format checked for ${fullName(m)}. Platform registration is checked in Convert to Investor.`)
   return 'ok'
 }
 
@@ -162,6 +153,7 @@ export function verifyMemberPan(c, memberKey, value) {
 /** All-or-nothing 1500 check (D02 §3.11). */
 export function adminConvert(ids, to, advisorId) {
   const list = ids.map((id) => db().clientById(id))
+  if (list.some((c) => c.poolHold)) throw new RuleError('A selected record matches an existing client family and cannot be given out. [wording TBD]') // §6.7.4
   assertRoom(advisorId, list.length)
   for (const c of list) {
     if (c.batchOf && c.batchOf !== advisorId) c.takenByAdminFrom = c.batchOf // D02 §3.12
@@ -178,7 +170,7 @@ const RULE_TEXT = {
   A4: '30 Pool calls without a conversion', A5: 'released to Pool five times',
 }
 /** Every mobile on the record (all persons). */
-export const allNumbers = (c) => c.members.flatMap((m) => (m.contacts || []).filter((x) => x.mobile && !x.pendingAdd).map((x) => x.mobile))
+export const allNumbers = (c) => workableMembers(c).flatMap((m) => (m.contacts || []).filter((x) => x.mobile && !x.pendingAdd).map((x) => x.mobile))
 /** A number reported as Invalid Number (phone system) or Wrong Number (specialist) counts toward A3 (D06 §6.2.2). */
 export function reportNumber(c, mobile) {
   c.numberReports = c.numberReports || {}
@@ -227,7 +219,8 @@ export function adminJunk(ids, comment = '') {
   const owners = {}
   for (const id of ids) {
     const c = db().clientById(id)
-    if (c.stage === 'Investor') throw new RuleError("Investors held by a specialist can't be junked.")
+    // DECISION-16 (default, confirm): no Junk from Investor Family / Unassigned Family
+    if (FAMILY_STAGES.includes(c.stage)) throw new RuleError('Investor Family and Unassigned Family records cannot be moved to Junk. [wording TBD]')
   }
   for (const id of ids) { const c = db().clientById(id); const o = moveToJunk(c, 'Admin', null, comment); if (o) owners[o] = (owners[o] || 0) + 1 }
   for (const [u, n] of Object.entries(owners)) notify(u, 'JUNK', `Admin moved ${n} of your records to Junk.`) // D06 §6.3
@@ -235,7 +228,7 @@ export function adminJunk(ids, comment = '') {
 /** Restore to Pool (D06 §6.5). Blocked if a number or PAN now matches an owned record. Bulk is all-or-nothing,
  *  like the other Admin bulk actions (how a partial block behaves is not specified: OPEN_QUESTIONS F7). */
 export function restoreBlockers(ids) {
-  const owned = db().clients.filter((o) => o.assignedTo && !ids.includes(o.id))
+  const owned = db().clients.filter((o) => (o.assignedTo || FAMILY_STAGES.includes(o.stage)) && !ids.includes(o.id))
   const ownedNums = new Set(owned.flatMap(allNumbers))
   const ownedPans = new Set(owned.flatMap((o) => o.members.map((m) => m.pan).filter(Boolean)))
   return ids.map((id) => db().clientById(id)).filter((c) => allNumbers(c).some((n) => ownedNums.has(n)) || c.members.some((m) => m.pan && ownedPans.has(m.pan)))
@@ -247,50 +240,32 @@ export function restoreFromJunk(ids) {
     const c = db().clientById(id)
     junkLogEntry(c, 'Restored', c.movedFrom || '-')
     c.junkRule = null; c.numberReports = {}
-    const back = c.movedFrom === 'Unassigned' ? 'Unassigned' : 'Pool'
+    const back = 'Pool'
     c.counters = { notConnected: 0, notInterested: 0, releases: 0, poolCalls: 0 }
     c.poolState = 'Active'; c.inactiveUntil = null
-    if (back === 'Unassigned') c.unassignedSince = now()
-    stageChange(c, back, `Restored from Junk to ${back === 'Pool' ? 'Pool' : 'Unassigned Investors'}`)
+    stageChange(c, back, 'Restored from Junk to Pool')
   }
 }
 
-/** Admin bulk "Assign to" on Prospect / Lead / Investor lists: record stays at the same stage (X04 BULK_ACTIONS).
- *  P/L: new takeover date, clocks restart, 1500 all-or-nothing (D02 §4.12). Investor: Data Code stays on the
- *  investor and the new specialist handles it as a delegated book (D02 §5.11). */
+/** Admin bulk "Assign to" on Prospect / Lead lists: record stays at the same stage (X04 BULK_ACTIONS).
+ *  New takeover date, clocks restart, 1500 all-or-nothing (D02 §4.12). */
 export function adminAssign(ids, userId) {
   const list = ids.map((id) => db().clientById(id))
+  if (list.some((c) => FAMILY_STAGES.includes(c.stage))) throw new RuleError('An Investor Family follows the investor\'s advisor. It cannot be assigned here. [wording TBD]') // split prompt §6.4
   const pl = list.filter((c) => ['Prospect', 'Lead'].includes(c.stage)).length
   if (pl) assertRoom(userId, pl)
   for (const c of list) {
     c.assignedTo = userId
-    if (c.stage === 'Investor') c.ownershipHistory = [...(c.ownershipHistory || []).map((h) => ({ ...h, to: h.to || now() })), { userId, dataCode: c.dataCode, from: now(), to: null }]
-    else { c.takeoverDate = now(); c.lastCallAt = now() }
+    c.takeoverDate = now(); c.lastCallAt = now()
     db().addActivity(c.id, 'owner', `Admin assigned to ${db().userById(userId).name}`)
   }
 }
-/** Admin bulk Release to Pool (X04 BULK_ACTIONS: Prospect, Lead, Investor). */
+/** Admin bulk Release to Pool (X04 BULK_ACTIONS: Prospect, Lead). */
 export function adminRelease(ids) {
   for (const id of ids) {
     const c = db().clientById(id)
-    if (c.stage === 'Investor') { c.prevDataCode = c.dataCode; c.dataCode = null } // Data Code is Investor-only (X02 CLIENT_CORE)
     releaseToPool(c, 'Admin release')
   }
-}
-
-// ---------------- Unassigned (D02 §6, UN-*, INV-009) ----------------
-export function assignUnassigned(ids, userId, dataCode) {
-  for (const id of ids) {
-    const c = db().clientById(id)
-    c.prevDataCode = c.dataCode || c.prevDataCode
-    c.assignedTo = userId; c.dataCode = dataCode; c.unassignedSince = null
-    if (c.invStatus === 'Prospect') c.invClockStart = now() // fresh 90 days
-    else { c.invStatus = 'Inactive'; c.reassignedUntil = addMonths(now(), LIMITS.REASSIGNED_INACTIVE_MONTHS) } // fresh 12 months
-    c.ownershipHistory = [...(c.ownershipHistory || []).map((h) => ({ ...h, to: h.to || now() })), { userId, dataCode, from: now(), to: null }]
-    stageChange(c, 'Investor', `Assigned from Unassigned Investors to ${db().userById(userId)?.name} (${dataCode})`)
-  }
-  const n = ids.length
-  notify(userId, 'N-14', n === 1 ? 'You have been assigned 1 new Bonus Investor. Click to view.' : `You have been assigned ${n} new Bonus Investors. Click to view.`, { path: '/investors' }, ids)
 }
 
 // ---------------- IS Mapping transfer (D06 §7, MAP-*) ----------------
@@ -299,11 +274,10 @@ export function holdings(userId) {
   return {
     prospects: cs.filter((c) => c.stage === 'Prospect').length,
     leads: cs.filter((c) => c.stage === 'Lead').length,
-    investors: cs.filter((c) => c.stage === 'Investor').length,
-    codes: [...new Set(cs.filter((c) => c.stage === 'Investor' && c.dataCode).map((c) => c.dataCode))],
+    // Investor Family records follow the investor's advisor (F2); IS Mapping never moves them (split prompt §6.8)
   }
 }
-/** plan: { prospects:[{userId,count}], leads:[{userId,count}], codes:{ [code]: userId } } */
+/** plan: { prospects:[{userId,count}], leads:[{userId,count}] } */
 export function validateTransfer(fromId, plan) {
   const add = {}
   for (const k of ['prospects', 'leads']) for (const a of plan[k]) if (a.userId && a.count) add[a.userId] = (add[a.userId] || 0) + Number(a.count)
@@ -312,7 +286,7 @@ export function validateTransfer(fromId, plan) {
 export function executeTransfer(fromId, plan) {
   validateTransfer(fromId, plan)
   const summary = {}
-  const bump = (u, k, n = 1) => { summary[u] = summary[u] || { prospects: 0, leads: 0, investors: 0, codes: [] }; summary[u][k] += n }
+  const bump = (u, k, n = 1) => { summary[u] = summary[u] || { prospects: 0, leads: 0 }; summary[u][k] += n }
   for (const [k, stage] of [['prospects', 'Prospect'], ['leads', 'Lead']]) {
     const pool = db().clients.filter((c) => c.assignedTo === fromId && c.stage === stage).sort(() => Math.random() - 0.5) // random (MAP-006)
     for (const a of plan[k]) {
@@ -323,21 +297,10 @@ export function executeTransfer(fromId, plan) {
       }
     }
   }
-  for (const [code, userId] of Object.entries(plan.codes)) {
-    if (!userId) continue
-    const list = db().clients.filter((c) => c.assignedTo === fromId && c.stage === 'Investor' && c.dataCode === code)
-    list.forEach((c) => {
-      c.assignedTo = userId
-      c.ownershipHistory = [...(c.ownershipHistory || []).map((h) => ({ ...h, to: h.to || now() })), { userId, dataCode: code, from: now(), to: null }]
-      db().addActivity(c.id, 'owner', `Data Code ${code} transferred via IS Mapping to ${db().userById(userId).name}`)
-    })
-    const from = db().userById(fromId); const to = db().userById(userId)
-    from.dataCodes = from.dataCodes.filter((d) => d !== code); if (!to.dataCodes.includes(code)) to.dataCodes.push(code)
-    bump(userId, 'investors', list.length); summary[userId].codes.push(code)
-  }
   db().transfers.unshift({ id: db().nextId('TR'), at: now(), from: fromId, to: Object.entries(summary).map(([userId, s]) => ({ userId, ...s })), movedBy: db().sessionUserId })
   const src = db().userById(fromId).name
-  for (const [u, s] of Object.entries(summary)) notify(u, 'N-27', `You have received ${s.prospects} Prospects, ${s.leads} Leads and ${s.investors} Investors from ${src}. Click to view.`, { path: '/prospects' })
+  // N-27 without Investors (split prompt §6.8)
+  for (const [u, s] of Object.entries(summary)) notify(u, 'N-27', `You have received ${s.prospects} Prospects and ${s.leads} Leads from ${src}. Click to view.`, { path: '/prospects' })
   return summary
 }
 
@@ -345,14 +308,8 @@ export function executeTransfer(fromId, plan) {
 export function runClocks() {
   for (const c of db().clients) {
     if (['Prospect', 'Lead'].includes(c.stage) && remDays(c) <= 0) releaseToPool(c, 'Timer expiry') // PL-004 / PL-005
-    if (c.stage === 'Investor') {
-      if (c.invStatus === 'Active' && c.lastInvDate && now() > addMonths(c.lastInvDate, LIMITS.ACTIVE_MONTHS)) c.invStatus = 'Inactive' // T-17
-      if (c.invStatus !== 'Active' && remDays(c) <= 0) { // T-19 / T-20
-        c.prevDataCode = c.dataCode; c.assignedTo = null; c.unassignedSince = now(); stageChange(c, 'Unassigned', 'Moved to Unassigned Investors (system)')
-      }
-    }
+    if (c.stage === 'Pool' && !c.poolHold && holdsFamilyNumber(c)) holdPoolRecord(c) // §6.7.4
   }
-  for (const d of db().deals) if (d.status === 'Scheduled' && d.end < now()) d.status = 'Expired' // DEAL-009
   for (const t of db().tasks) if (['To-Do', 'In Progress'].includes(t.status) && t.due && t.due < now()) t.status = 'Expired' // TASK-005
   refreshInactivePool()
 }
@@ -368,11 +325,22 @@ export function generateWarnings(userId) {
     ['N-16', near('Prospect', cap), (n) => `You have ${n} Prospects approaching their 730-day limit. They will move to Pool in 7 days. Click to view.`, '/prospects'],
     ['N-17', near('Lead', inact), (n) => `You have ${n} Leads with no call in the last 83 days. They will move to Pool in 7 days if no call is made. Click to view.`, '/leads'],
     ['N-18', near('Lead', cap), (n) => `You have ${n} Leads approaching their 730-day limit. They will move to Pool in 7 days. Click to view.`, '/leads'],
-    ['N-20', mine.filter((c) => c.stage === 'Investor' && c.invStatus === 'Prospect' && remDays(c) <= 7), (n) => `You have ${n} Prospect Investors with no investment in the last 83 days. Click to view.`, '/investors'],
   ]
   for (const [code, list, text, path] of groups) {
     if (!list.length) continue
     if (db().notifications.some((n) => n.to === userId && n.code === code)) continue
     notify(userId, code, text(list.length), { path }, list.map((c) => c.id))
+  }
+  familyReminders(userId)
+}
+
+/** DECISION-18 (default, confirm): Investor Family with no call to any non-investor member for 12 months ->
+ *  notify the advisor and their TL. Nothing moves. Sent once per record per 12-month period. */
+export function familyReminders(userId) {
+  const due = db().clients.filter((c) => c.stage === 'Investor Family' && c.assignedTo === userId && workableMembers(c).length && daysSince(c.lastCallAt || c.convertedAt) >= LIMITS.FAMILY_REMINDER_DAYS && !(c.familyReminderAt && daysSince(c.familyReminderAt) < LIMITS.FAMILY_REMINDER_DAYS))
+  for (const c of due) {
+    c.familyReminderAt = now()
+    const tl = db().userById(userId)?.reportsTo
+    notify([userId, tl], 'FAM-REM', `No call to the family of ${clientName(c)} (${c.familyId}) for 12 months. [wording TBD]`, { path: `/record/${c.id}` })
   }
 }

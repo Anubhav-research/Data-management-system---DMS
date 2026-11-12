@@ -5,6 +5,10 @@ import { now } from '@/utils/format'
 import { approvalChain } from './access'
 import { notify } from './notify'
 import { RuleError, assertRoom, clientName, fullName, releaseToPool } from './lifecycle'
+import { newFamilyId } from './family'
+
+/** DECISION-17 (default, confirm): from an Investor Family, "Release to Pool" only for non-family relationships. */
+export const NON_FAMILY_RELATIONSHIPS = ['Reference', 'Other', 'Others']
 
 const db = () => useDb()
 const uname = (id) => db().userById(id)?.name || ''
@@ -127,8 +131,10 @@ function applyRequest(req) {
 
 /** Remove group members (D03 §21). payload: { op:'remove', memberKeys, mode:'together'|'separate', primaryKey, destination, destinations } */
 function applyRemoval(c, p) {
-  const leaving = c.members.filter((m) => p.memberKeys.includes(m.key))
+  const leaving = c.members.filter((m) => p.memberKeys.includes(m.key) && !m.investor) // investors are never removed here
+  // DECISION-17 (default, confirm): a member removed from an Investor Family becomes a normal Prospect with the same advisor
   const stayStage = c.stage === 'Lead' ? 'Lead' : 'Prospect'
+  if (c.stage === 'Investor Family' && leaving.some((m) => (p.mode === 'together' ? p.destination : p.destinations?.[m.key]) === 'Release' && !NON_FAMILY_RELATIONSHIPS.includes(m.relationship))) throw new RuleError('From an Investor Family, only a Reference or Other can be released to the Pool. [wording TBD]')
   const groups = p.mode === 'together' || leaving.length === 1
     ? [{ members: [...leaving].sort((a) => (a.key === p.primaryKey ? -1 : 1)), dest: p.destination || p.destinations?.[leaving[0].key] }]
     : leaving.map((m) => ({ members: [m], dest: p.destinations[m.key] }))
@@ -139,6 +145,8 @@ function applyRemoval(c, p) {
     const members = g.members.map((m, i) => ({ ...m, key: i === 0 ? 'p' : 'm' + i, relationship: i === 0 ? 'Primary' : m.relationship }))
     // The person who becomes primary keeps their own Client ID, which becomes the new record ID
     const nc = JSON.parse(JSON.stringify({ ...c, members, id: members[0].clientId || db().newClientId(), ownershipHistory: [], documents: [] }))
+    // the removed people form a new family with a new Family ID; nothing of the investor family's status is copied
+    nc.familyId = newFamilyId(); delete nc.convertedAt; delete nc.convertedFromStage; delete nc.platformFamilyId; delete nc.investorActive; delete nc.selfRegistration; delete nc.familyReminderAt
     nc.members[0].clientId = nc.id
     nc.counters = { notConnected: 0, notInterested: 0, releases: 0, poolCalls: 0 }
     db().clients.unshift(nc)

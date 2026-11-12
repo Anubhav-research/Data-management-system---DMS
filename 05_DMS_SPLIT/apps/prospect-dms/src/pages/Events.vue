@@ -26,7 +26,7 @@ const source = () => {
     .map((e) => ({ e, c: e.clientId ? db.clientById(e.clientId) : null }))
     .filter(({ e, c }) => isAdmin() || e.createdBy === me || e.attendees?.includes(me) || (c && ids.includes(c.assignedTo)) || ids.includes(e.createdBy))
     .map(({ e, c }) => ({
-      id: e.id, e, clientId: c?.cid || c?.id || '-', clientName: c ? clientName(c) : '—', stage: c?.stage || '-', dataCode: c?.dataCode || '-',
+      id: e.id, e, clientId: c?.id || '-', clientName: c ? clientName(c) : '—', stage: c?.stage || '-',
       type: e.type, title: e.title, start: e.start, attendees: e.attendees || [], createdBy: e.createdBy, createdByName: db.userById(e.createdBy)?.name,
       createdAt: e.createdAt, assignedTo: c?.assignedTo || null,
     }))
@@ -50,7 +50,7 @@ const quick = [
   { key: 'when', label: 'Event Date', options: [{ label: 'Upcoming', value: 'upcoming' }, { label: 'Next 7 days', value: 'week' }, { label: 'Past', value: 'past' }] },
 ]
 const columns = computed(() => [
-  { key: 'clientId', label: 'Client ID' }, ...(isSupervisor() ? [{ key: 'dataCode', label: 'Data Code' }] : []),
+  { key: 'clientId', label: 'Client ID' },
   { key: 'clientName', label: 'Client Name' }, { key: 'stage', label: 'Client Stage' }, { key: 'type', label: 'Event Type' }, { key: 'title', label: 'Title' },
   { key: 'start', label: 'Date & Time' }, { key: 'attendees', label: 'Attendees' }, { key: 'createdBy', label: 'Created By' }, { key: 'createdAt', label: 'Created Date' },
   ...(isSupervisor() ? [{ key: 'assignedTo', label: 'Assigned To' }] : []),

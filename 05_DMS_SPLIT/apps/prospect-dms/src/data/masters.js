@@ -10,9 +10,13 @@ export const ROLE_LABEL = {
   Admin: 'Admin',
 }
 
-export const STAGES = ['Pool', 'Prospect', 'Lead', 'Investor']
-export const STAGE_MODULE = { Pool: 'Pool', Prospect: 'Prospects', Lead: 'Leads', Investor: 'Investors', Unassigned: 'Unassigned Investors', Junk: 'Junk' }
-export const STAGE_ROUTE = { Pool: '/pool', Prospect: '/prospects', Lead: '/leads', Investor: '/investors', Unassigned: '/unassigned', Junk: '/junk' }
+// Prospect DMS stages (split prompt §6.2). Investors live in Investor DMS; a converted family stays here as
+// "Investor Family" (owner follows the investor's advisor via the family log F2) or "Unassigned Family".
+export const STAGES = ['Pool', 'Prospect', 'Lead', 'Investor Family']
+export const STAGE_MODULE = { Pool: 'Pool', Prospect: 'Prospects', Lead: 'Leads', 'Investor Family': 'Investor Family', 'Unassigned Family': 'Unassigned Family', Junk: 'Junk' }
+export const STAGE_ROUTE = { Pool: '/pool', Prospect: '/prospects', Lead: '/leads', 'Investor Family': '/investor-family', 'Unassigned Family': '/unassigned-family', Junk: '/junk' }
+/** Stages whose members are protected as "do not distribute" (split prompt §6.7). */
+export const FAMILY_STAGES = ['Investor Family', 'Unassigned Family']
 
 // X01 TIMERS_LIMITS / X05 TIMERS
 export const LIMITS = {
@@ -21,10 +25,7 @@ export const LIMITS = {
   PL_INACTIVITY_DAYS: 90, // PL-004
   PL_CAP_DAYS: 730, // PL-005
   PL_LIMIT: 1500, // PL-003
-  PROSPECT_INVESTOR_DAYS: 90, // INV-002
-  ACTIVE_MONTHS: 6, // INV-003
-  INACTIVE_TO_UNASSIGNED_MONTHS: 18, // INV-004
-  REASSIGNED_INACTIVE_MONTHS: 12, // INV-009
+  FAMILY_REMINDER_DAYS: 365, // DECISION-18 (default, confirm): soft reminder after 12 months without a call to the family
   MSG_WINDOW_HOURS: 12, // MSG-001
   CUSTOM_REPLY_HOURS: 24, // MSG-007
   WARNING_DAYS: 7,
@@ -46,16 +47,18 @@ export const CALL_OUTCOMES = {
   Pool: ['Disconnected', 'Followup', 'Wrong Number', 'Not Interested'],
   Prospect: ['Disconnected', 'Followup', 'Wrong Number', 'Not Interested'],
   Lead: ['Disconnected', 'Followup', 'Wrong Number', 'Not Interested'],
-  Investor: ['Disconnected', 'Followup', 'Not Interested', 'Passive Communication', 'Interested'],
+  // non-investor members of an Investor Family use the Prospect/Lead list ("Interested" / "Passive Communication" don't exist here)
+  'Investor Family': ['Disconnected', 'Followup', 'Wrong Number', 'Not Interested'],
 }
-export const EVENT_REQUIRED_OUTCOMES = ['Followup', 'Interested'] // CALL-013
-export const WINDOW_OUTCOMES = { Pool: ['Followup'], Prospect: ['Followup'], Lead: ['Followup'], Investor: ['Followup', 'Passive Communication', 'Interested'] } // MSG-001
+export const EVENT_REQUIRED_OUTCOMES = ['Followup'] // CALL-013 ("Interested" is an Investor DMS outcome)
+export const WINDOW_OUTCOMES = { Pool: ['Followup'], Prospect: ['Followup'], Lead: ['Followup'], 'Investor Family': ['Followup'] } // MSG-001
 
 // Convert options: DMS_02 §4.8 (Lead has Move to Prospect - confirmed by product owner 06 Nov 2026)
 export const CONVERT_OPTIONS = {
   Pool: ['Move to Prospect', 'Move to Lead', 'Release to Pool'],
   Prospect: ['Move to Lead', 'Convert to Investor', 'Release to Pool'],
   Lead: ['Move to Prospect', 'Convert to Investor', 'Release to Pool'],
+  'Investor Family': ['Convert to Investor'], // non-investor members only (split prompt §6.3); Unassigned Family: no Convert button
 }
 
 export const INV_STATUS = ['Prospect', 'Active', 'Inactive']

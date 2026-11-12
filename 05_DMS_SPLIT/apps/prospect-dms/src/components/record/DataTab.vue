@@ -2,10 +2,12 @@
 // Data tab (D03 §11-§22; DT-001..018; APP-001/002; X02 DATA_TAB_*; Fig 5234, 26227, 26733, 13881, 29779).
 // - Person tabs: Personal + Group Member-n; ⋮ menu Add / Remove group member (one group request at a time).
 // - Name / mobile / email add-edit-delete need approval -> button reads "Send for Approval"; all other fields save at once.
-// - Is WhatsApp Number tick saves without approval (APP-002). Investors get Unverified (DMS) / Verified (Transaction).
+// - Is WhatsApp Number tick saves without approval (APP-002).
+// - Prospect DMS: a member tagged INVESTOR shows name + tag only; nothing can be edited (split prompt §5.3 step 4).
 import { ref, computed, watch } from 'vue'
 import { Button, Dropdown, TabButtons, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
+import { fmtDate } from '@/utils/format'
 import { DATA_SECTIONS, IDENTITY_FIELDS, VERIFIED_FIELDS } from '@/data/dataTabSchema'
 import { PRODUCT_INTEREST, CONTACT_TYPES, ADDRESS_TYPES, RELATIONSHIPS, LIMITS } from '@/data/masters'
 import { pendingFor, pendingChangeIndex, submitRequest } from '@/services/approvals'
@@ -46,9 +48,10 @@ const groupReq = computed(() => pending.value.find((r) => r.category === 'Group 
 const removalKeys = computed(() => (groupReq.value?.payload?.op === 'remove' ? groupReq.value.payload.memberKeys : []))
 const isPendingField = (field) => !!pendIdx.value[`${member.value.key}:identity:${field}`]
 const rowPending = (section, rowId) => pendIdx.value[`${member.value.key}:${section}:${rowId}`]
-const verifiedView = computed(() => c.value.stage === 'Investor' && side.value === 'verified')
+const verifiedView = computed(() => false) // the Verified (Transaction) side exists only in Investor DMS
+const isInvestorPerson = computed(() => !!member.value.investor)
 const isVerifiedMember = computed(() => !c.value.verifiedKeys || c.value.verifiedKeys.includes(member.value.key) || member.value.key === 'p')
-const disabled = computed(() => props.readonly || verifiedView.value)
+const disabled = computed(() => props.readonly || verifiedView.value || isInvestorPerson.value)
 
 // ---------- diff ----------
 const NAME_FIELDS = ['first_name', 'middle_name', 'last_name']
@@ -147,7 +150,7 @@ function verifiedValue(key) { return isVerifiedMember.value && VERIFIED_FIELDS.i
 // ---------- Client ID per person + PAN verification (product-owner decisions 06 Nov 2026) ----------
 // Each person shows their own Client ID; the primary's is the record ID (D03 §2.1: system-set, never reused).
 // For an Investor the Client ID is the Transaction Platform CID (product owner, 06 Nov 2026); unverified members keep their DMS ID.
-const isInvestorStage = computed(() => ['Investor', 'Unassigned'].includes(c.value.stage))
+const isInvestorStage = computed(() => false)
 const personClientId = computed(() => {
   if (isInvestorStage.value) { const cid = personIdx.value === 0 ? c.value.cid : member.value.cid; if (cid) return cid }
   return personIdx.value === 0 ? c.value.id : member.value.clientId || '—'
@@ -162,7 +165,7 @@ function verifyPan() {
       // keep the draft in step with the verified person so unrelated edits stay intact
       Object.assign(draft.value, { pan: member.value.pan, panVerified: true, panVerifiedAt: member.value.panVerifiedAt })
       draft.value.extra.pan = member.value.pan
-      toast.success(c.value.stage === 'Investor' && personIdx.value > 0 ? `${fullName(member.value)} verified and registered as an Investor in this group.` : 'PAN verified on the Transaction Platform.')
+      toast.success('PAN format checked. Platform registration is checked in Convert to Investor. [wording TBD]')
     } else toast.error('No match found on the Transaction Platform.')
   } catch (e) { toast.error(e instanceof RuleError ? e.message : String(e.message)) }
 }
@@ -172,9 +175,9 @@ const addOpen = ref(false)
 const removeOpen = ref(false)
 const memberMenu = computed(() => [
   { label: 'Add group member', icon: 'lucide-user-plus', disabled: !!groupReq.value, onClick: () => (addOpen.value = true) },
-  { label: 'Remove group member', icon: 'lucide-user-minus', disabled: !!groupReq.value || c.value.members.length < 2, onClick: () => (removeOpen.value = true) },
+  { label: 'Remove group member', icon: 'lucide-user-minus', disabled: !!groupReq.value || c.value.members.filter((m, i) => i > 0 && !m.investor).length < 1, onClick: () => (removeOpen.value = true) },
 ])
-const personTabs = computed(() => c.value.members.map((m, i) => ({ i, key: m.key, label: i === 0 ? 'Personal' : `Group Member-${i}`, red: removalKeys.value.includes(m.key) })))
+const personTabs = computed(() => c.value.members.map((m, i) => ({ i, key: m.key, label: i === 0 ? 'Personal' : `Group Member-${i}`, red: removalKeys.value.includes(m.key), investor: !!m.investor })))
 const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals) : f.showIf ? !!vals[f.showIf] : true)
 </script>
 <template>
@@ -182,7 +185,7 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
     <div class="text-xs font-medium uppercase tracking-wider text-ink-gray-5">Data</div>
     <ApprovalBar v-for="r in pending" :key="r.id" :request="r" :client="c" />
 
-    <div v-if="c.stage === 'Investor'" class="flex items-center gap-3">
+    <div v-if="false" class="flex items-center gap-3">
       <span class="text-sm font-medium text-ink-gray-7">{{ side === 'verified' ? 'Verified Data' : 'Unverified Data' }}</span>
       <TabButtons v-model="side" :options="[{ label: 'Unverified (DMS)', value: 'unverified' }, { label: 'Verified (Transaction)', value: 'verified' }]" />
       <span v-if="verifiedView" class="text-xs text-ink-gray-5">Read-only – from the Transaction Platform (simulated). Only platform fields are filled.</span>
@@ -193,18 +196,30 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
       <div class="flex gap-5 overflow-x-auto">
         <button v-for="t in personTabs" :key="t.key" class="-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 pb-2 text-base"
           :class="personIdx === t.i ? 'border-ink-gray-9 font-medium text-ink-gray-9' : 'border-transparent text-ink-gray-6'" @click="personIdx = t.i">
-          {{ t.label }}<span v-if="t.red" class="size-1.5 rounded-full bg-surface-red-7" title="Part of a pending removal" />
+          {{ t.label }}<span v-if="t.investor" class="rounded-4 border border-outline-green-3 px-1 text-2xs font-semibold text-ink-green-7">INVESTOR</span><span v-if="t.red" class="size-1.5 rounded-full bg-surface-red-7" title="Part of a pending removal" />
         </button>
       </div>
       <div class="flex items-center gap-2 pb-1.5">
         <Dropdown v-if="!readonly && !verifiedView" :options="memberMenu" align="end"><Button icon="lucide-ellipsis-vertical" /></Dropdown>
-        <Button v-if="!readonly && !verifiedView" variant="solid" :disabled="!dirty" :label="needsApproval ? 'Send for Approval' : 'Save'" @click="save" />
+        <Button v-if="!readonly && !verifiedView && !isInvestorPerson" variant="solid" :disabled="!dirty" :label="needsApproval ? 'Send for Approval' : 'Save'" @click="save" />
         <Button v-if="dirty" variant="ghost" label="Discard" @click="resetDraft" />
       </div>
     </div>
 
+    <!-- investor member: name + Investor tag only (DECISION-13) -->
+    <div v-if="isInvestorPerson" class="rounded-6 border p-4" data-testid="investor-masked">
+      <div class="flex items-center gap-2 text-lg text-ink-gray-9">{{ fullName(member) }}<span class="rounded-4 border border-outline-green-3 bg-surface-green-1 px-1.5 text-xs font-semibold text-ink-green-7">INVESTOR</span></div>
+      <dl class="mt-3 grid grid-cols-[160px_1fr] gap-y-1.5 text-sm">
+        <dt class="text-ink-gray-6">Family ID</dt><dd class="text-ink-gray-8 tabular">{{ c.familyId }}</dd>
+        <dt class="text-ink-gray-6">Handover ID</dt><dd class="text-ink-gray-8 tabular">{{ member.investor.handoverId }}</dd>
+        <dt class="text-ink-gray-6">Conversion date</dt><dd class="text-ink-gray-8">{{ fmtDate(member.investor.convertedAt) }}</dd>
+        <dt class="text-ink-gray-6">Handover status</dt><dd class="text-ink-gray-8">{{ member.investor.status === 'Accepted' ? 'Accepted by Investor DMS' : member.investor.status === 'Rejected' ? 'Rejected – contact Admin' : 'Pending' }}</dd>
+        <dt class="text-ink-gray-6">Other details</dt><dd class="text-ink-gray-5">{{ member.investor.dataRemoved ? 'Removed from Prospect DMS' : '••••' }}</dd>
+      </dl>
+      <p class="mt-3 text-xs text-ink-gray-5">This person is an investor, handled in Investor DMS. Prospect DMS shows only the name and the Investor tag. Their earlier history stays read-only in the other tabs. [wording TBD]</p>
+    </div>
     <!-- sections -->
-    <section v-for="s in DATA_SECTIONS" :key="s.key" class="rounded-6 border">
+    <section v-for="s in isInvestorPerson ? [] : DATA_SECTIONS" :key="s.key" class="rounded-6 border">
       <button class="flex w-full items-center justify-between rounded-t-6 bg-surface-gray-1 px-4 py-2.5 text-left" @click="toggleSection(s.key)">
         <span class="text-base font-medium text-ink-gray-8">{{ s.label }}<span v-if="s.kind === 'address'" class="block text-xs font-normal text-ink-gray-5">Repeatable row component</span></span>
         <span class="flex items-center gap-3 text-xs text-ink-gray-5"><span v-if="s.kind === 'identity'" class="text-sm text-ink-gray-6" data-testid="person-client-id">{{ clientIdLabel }}: <span class="font-medium text-ink-gray-8">{{ personClientId }}</span></span><span v-if="s.kind === 'address' && openSections.has(s.key)">Expanded</span><span :class="openSections.has(s.key) ? 'lucide-chevron-up' : 'lucide-chevron-down'" class="size-4" /></span>

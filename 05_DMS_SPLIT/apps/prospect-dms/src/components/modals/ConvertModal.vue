@@ -7,9 +7,9 @@ import { Dialog, Button, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { CONVERT_OPTIONS } from '@/data/masters'
 import { convertFromPool, releaseToPool, moveToLead, moveToProspect, RuleError } from '@/services/lifecycle'
-import ConvertToInvestorModal from './ConvertToInvestorModal.vue'
+import ConversionWizard from './ConversionWizard.vue'
 
-const props = defineProps({ clientId: String, mandatory: Boolean })
+const props = defineProps({ clientId: String, mandatory: Boolean, preverify: { type: String, default: null } })
 const open = defineModel('open', { default: false })
 const emit = defineEmits(['done'])
 const db = useDb(); const router = useRouter()
@@ -18,7 +18,10 @@ const options = computed(() => CONVERT_OPTIONS[client.value?.stage] || [])
 const choice = ref('')
 const error = ref('')
 const invOpen = ref(false)
-watch(open, (v) => { if (v) { choice.value = ''; error.value = '' } })
+watch(open, (v) => { if (v) { choice.value = options.value.length === 1 ? options.value[0] : ''; error.value = '' } })
+/** Open the wizard straight away (self-registration banner, DECISION-21). */
+function openWizard() { invOpen.value = true }
+defineExpose({ openWizard })
 
 function submit() {
   error.value = ''
@@ -63,5 +66,5 @@ function onInvestor() { invOpen.value = false; open.value = false; if (db.pendin
       <div class="flex justify-end"><Button variant="solid" label="SUBMIT" @click="submit" /></div>
     </template>
   </Dialog>
-  <ConvertToInvestorModal v-if="client" v-model:open="invOpen" :client-id="client.id" @done="onInvestor" />
+  <ConversionWizard v-if="client" v-model:open="invOpen" :client-id="client.id" :preverify="preverify" @done="onInvestor" />
 </template>

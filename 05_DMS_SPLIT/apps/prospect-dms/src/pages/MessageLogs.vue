@@ -37,7 +37,7 @@ const L = useList(source, {
 })
 const quick = computed(() => [
   { key: 'when', label: 'Date and time', options: [{ label: 'Today', value: 1 }, { label: 'Last 7 days', value: 7 }, { label: 'Last 30 days', value: 30 }] },
-  { key: 'stage', label: 'Client Stage', options: ['Prospect', 'Lead', 'Investor'] },
+  { key: 'stage', label: 'Client Stage', options: ['Prospect', 'Lead', 'Investor Family'] },
   { key: 'status', label: 'Status', options: isWa.value ? [...WA_STATUSES, 'Received'] : [...EMAIL_STATUSES, 'Received'] },
   ...(isSupervisor() ? [{ key: 'sentBy', label: 'Sent By', options: db.users.filter((u) => isAdmin() || visibleUserIds().includes(u.id)).map((u) => ({ label: u.name, value: u.id })) }] : []),
   ...(isSupervisor() ? [{ key: 'team', label: 'Team', options: db.users.filter((u) => ['TL', 'VP', 'President'].includes(u.role) && (isAdmin() || [db.sessionUserId, ...downline(db.sessionUserId)].includes(u.id))).map((u) => ({ label: `${u.name} (${u.role})`, value: u.id })) }] : []),

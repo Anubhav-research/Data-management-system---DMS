@@ -1,6 +1,6 @@
 <script setup>
 // Junk folder (Admin only; D06 §6.4-6.5; Fig 22599). Records are never deleted (D06 §1.3).
-// Bulk: Restore to Pool (counters reset; from Unassigned returns to Unassigned), Convert to Prospect / Lead
+// Bulk: Restore to Pool (counters reset), Convert to Prospect / Lead. Unassigned Investors live in Investor DMS.
 // (advisor pick, 1500 all-or-nothing).
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
@@ -26,7 +26,7 @@ const { search, quickValues, advanced, sort, rows, loading, refresh } = useList(
   quickMatch: { movedOn: (r, v) => r.movedOn && Date.now() - r.movedOn <= Number(v) * DAY },
 })
 const quick = computed(() => [
-  { key: 'movedFrom', label: 'Moved From', options: ['Pool', 'Prospect', 'Lead', 'Unassigned'] },
+  { key: 'movedFrom', label: 'Moved From', options: ['Pool', 'Prospect', 'Lead'] },
   { key: 'source', label: 'Source', options: db.poolSources.map((s) => s.name) },
   { key: 'movedOn', label: 'Moved On', options: [{ label: 'Last 7 Days', value: 7 }, { label: 'Last 30 Days', value: 30 }, { label: 'Last 90 Days', value: 90 }] },
 ])
@@ -51,7 +51,7 @@ function convert(advisorId) {
   } catch (e) { toast.error(e.message) }
 }
 const bulkMenu = computed(() => [
-  { label: 'Restore to Pool', icon: 'lucide-undo-2', onClick: () => dialog.confirm({ title: 'Restore records?', message: `${selection.value.length} record(s) will be restored. Pool records return to the Active Pool under the same Source with counters reset; records junked from Unassigned Investors return there. Restore is blocked if a number or PAN now matches an owned record.`, confirmLabel: 'Restore', onConfirm: () => { try { restoreFromJunk(selection.value); toast.success('Records restored'); selection.value = [] } catch (e) { toast.error(e.message) } } }) },
+  { label: 'Restore to Pool', icon: 'lucide-undo-2', onClick: () => dialog.confirm({ title: 'Restore records?', message: `${selection.value.length} record(s) will be restored. Records return to the Active Pool under the same Source with counters reset. Restore is blocked if a number or PAN now matches an owned record or an existing client family.`, confirmLabel: 'Restore', onConfirm: () => { try { restoreFromJunk(selection.value); toast.success('Records restored'); selection.value = [] } catch (e) { toast.error(e.message) } } }) },
   { label: 'Convert to Prospect', icon: 'lucide-user-plus', onClick: () => (pick.value = { open: true, to: 'Prospect' }) },
   { label: 'Convert to Lead', icon: 'lucide-user-check', onClick: () => (pick.value = { open: true, to: 'Lead' }) },
 ])

@@ -41,9 +41,7 @@ export const NAV = [
   { key: 'pool', label: 'Pool', icon: 'lucide-users-round', to: '/pool' },
   { key: 'prospects', label: 'Prospects', icon: 'lucide-users', to: '/prospects' },
   { key: 'leads', label: 'Leads', icon: 'lucide-user', to: '/leads' },
-  { key: 'investors', label: 'Investors', icon: 'lucide-banknote', to: '/investors' },
-  { key: 'unassigned', label: 'Unassigned Investors', icon: 'lucide-user-x', to: '/unassigned', admin: true },
-  { key: 'deals', label: 'Deals', icon: 'lucide-handshake', to: '/deals' },
+  { key: 'investor-family', label: 'Investor Family', icon: 'lucide-house', to: '/investor-family' },
   { key: 'notes', label: 'Notes', icon: 'lucide-file-text', to: '/notes' },
   { key: 'tasks', label: 'Tasks', icon: 'lucide-circle-check', to: '/tasks' },
   { key: 'events', label: 'Events', icon: 'lucide-calendar-clock', to: '/events' },
@@ -51,6 +49,7 @@ export const NAV = [
   { key: 'call-logs', label: 'Call Logs', icon: 'lucide-phone', to: '/call-logs' },
   { key: 'whatsapp-logs', label: 'WhatsApp Logs', icon: 'icon-whatsapp', to: '/whatsapp-logs' },
   { key: 'email-logs', label: 'Email Logs', icon: 'lucide-mail', to: '/email-logs' },
+  { key: 'unassigned-family', label: 'Unassigned Family', icon: 'lucide-house-plus', to: '/unassigned-family', admin: true },
   { key: 'junk', label: 'Junk', icon: 'lucide-trash-2', to: '/junk', admin: true },
 ]
 // Settings modal, grouped as in Frappe CRM Settings.vue (product owner, 06 Nov 2026).
@@ -74,6 +73,9 @@ export const SETTINGS_TABS = [
     { key: 'is-mapping', label: 'IS Mapping', icon: 'lucide-arrow-left-right' },
     { key: 'pool-sources', label: 'Pool Source Visibility', icon: 'lucide-eye' },
     { key: 'import', label: 'Data Import', icon: 'lucide-upload' },
+    { key: 'data-boundary', label: 'Data Boundary', icon: 'lucide-shield-check' },
+    // manual fallback, shown only while the family log (F2) is switched off (split prompt §6.6)
+    { key: 'family-advisor', label: 'Update family advisor', icon: 'lucide-user-round-cog', onlyWhenF2Off: true },
   ] },
 ]
 export const SETTINGS_PAGES = SETTINGS_TABS.flatMap((t) => t.items.map((i) => ({ ...i, admin: !!t.admin })))
@@ -88,7 +90,7 @@ export function canAccessPath(path) {
     const page = SETTINGS_PAGES.find((p) => p.key === key)
     return !!page && (!page.admin || u.role === 'Admin')
   }
-  if (path.startsWith('/unassigned') || path.startsWith('/junk')) return u.role === 'Admin'
+  if (path.startsWith('/unassigned-family') || path.startsWith('/junk')) return u.role === 'Admin'
   return true
 }
 
@@ -99,7 +101,10 @@ export function hasSwitch(key) { const u = me(); return !!(u?.switches?.dms && u
 export function canActOn(client) {
   const u = me(); if (!u || !client) return false
   if (u.role === 'Admin') return true
-  if (client.stage === 'Pool') return client.batchOf === u.id
-  if (['Unassigned', 'Junk'].includes(client.stage)) return false
+  if (client.stage === 'Pool') return client.batchOf === u.id && !client.poolHold
+  // Unassigned Family: nobody calls or messages; a family whose ownership update is pending is locked (split prompt §6.5, §6.6)
+  if (['Unassigned Family', 'Junk'].includes(client.stage)) return false
+  if (client.ownershipPending) return false
+  if (client.stage === 'Investor Family' && client.members.every((m) => m.investor)) return false // fully converted: read-only
   return visibleUserIds().includes(client.assignedTo)
 }

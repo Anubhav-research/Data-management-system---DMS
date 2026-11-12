@@ -24,7 +24,7 @@ const plain = (h) => String(h || '').replace(/<[^>]+>/g, ' ')
   <div class="p-5">
     <div class="mb-4 flex items-center justify-between">
       <h3 class="text-lg font-semibold text-ink-gray-9">Notes</h3>
-      <Button v-if="!readonly && !['Junk', 'Unassigned'].includes(client.stage)" variant="solid" icon-left="lucide-plus" label="New Note" @click="create" />
+      <Button v-if="!readonly && !['Junk', 'Unassigned Family'].includes(client.stage)" variant="solid" icon-left="lucide-plus" label="New Note" @click="create" />
     </div>
     <div v-if="!list.length" class="flex flex-col items-center gap-2 py-16 text-center">
       <div class="rounded-full bg-surface-gray-2 p-3 text-ink-gray-5"><span class="lucide-file-text size-6" /></div>

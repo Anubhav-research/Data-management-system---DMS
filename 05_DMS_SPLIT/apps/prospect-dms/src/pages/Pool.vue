@@ -2,7 +2,7 @@
 // Pool. IS/TL/VP/President: personal random batch of 20, no search/filters, NEXT (POOL-002..005, 013..015; Fig 4921).
 // Supervisors may also view team batches read-only (X04 MODULE_ACCESS "Own + Team batches").
 // Admin: whole Pool with search, filters, Total rows and bulk Junk / Convert (D02 §3.10-3.11, D06 §3; Fig 22955, 23433).
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Button, Dropdown, TabButtons, dialog, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
@@ -10,6 +10,7 @@ import { useList } from '@/composables/useList'
 import { isAdmin, isSupervisor, downline } from '@/services/access'
 import { myBatch, nextBatch, clientName, primaryMobile, cityState, adminConvert, adminJunk, plCount } from '@/services/lifecycle'
 import { LIMITS } from '@/data/masters'
+import { screenBatch } from '@/services/numberCheck'
 import { openSettings } from '@/composables/settings'
 import { fmtDate, fmtMobile } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
@@ -21,13 +22,16 @@ import JunkDialog from '@/components/modals/JunkDialog.vue'
 
 const db = useDb(); const router = useRouter()
 const view = ref('mine')
-const row = (c) => ({ id: c.id, c, name: clientName(c), mobile: primaryMobile(c), cityState: cityState(c), email: c.members[0].emails?.[0]?.email || '--', source: c.source, importDate: c.importDate, state: c.poolState || 'Active', batchOf: c.batchOf })
+const row = (c) => ({ id: c.id, c, name: clientName(c), mobile: primaryMobile(c), cityState: cityState(c), email: c.members[0].emails?.[0]?.email || '--', source: c.source, importDate: c.importDate, state: c.poolHold ? 'Held – matches an existing family [wording TBD]' : c.poolState || 'Active', batchOf: c.batchOf })
 
 // ---- Specialist batch ----
 const full = computed(() => plCount(db.sessionUserId) >= LIMITS.PL_LIMIT)
 const batch = computed(() => (isAdmin() ? [] : myBatch(db.sessionUserId).map(row)))
+// F3: a drawn batch is checked against Investor DMS and the platform; matches leave the Pool (split prompt §6.7.4)
+onMounted(() => { if (!isAdmin()) screenBatch(db.sessionUserId).then((n) => n && toast.info(`${n} record(s) matched an existing client family and were taken out of the Pool. [wording TBD]`)) })
 function next() {
   const r = nextBatch(db.sessionUserId)
+  screenBatch(db.sessionUserId)
   if (r.full) return
   if (r.count === 0) dialog.confirm({ title: 'No records available', message: 'No records available right now. Please wait and click Next in a few minutes.', actions: [] }) // POOL-014
   else if (r.count < LIMITS.POOL_BATCH) toast.info(`Showing ${r.count} available records. More records will become available shortly.`) // POOL-013

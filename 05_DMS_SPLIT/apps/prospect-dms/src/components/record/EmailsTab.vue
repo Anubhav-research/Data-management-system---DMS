@@ -12,7 +12,7 @@ import PersonTip from '@/components/PersonTip.vue'
 const props = defineProps({ client: Object, readonly: Boolean, since: Number })
 const db = useDb()
 const list = computed(() => db.emails.filter((m) => m.clientId === props.client.id && m.at >= (props.since || 0)).sort((a, b) => b.at - a.at))
-const addresses = computed(() => props.client.members.flatMap((m) => m.emails.filter((e) => !e.pendingAdd && e.email).map((e) => e.email)))
+const addresses = computed(() => props.client.members.filter((m) => !m.investor).flatMap((m) => m.emails.filter((e) => !e.pendingAdd && e.email).map((e) => e.email)))
 const tplBlock = computed(() => messagingBlockReason(props.client, 'email', 'template'))
 const customBlock = computed(() => messagingBlockReason(props.client, 'email', 'custom'))
 const canCompose = computed(() => !props.readonly && (!tplBlock.value || !customBlock.value))

@@ -1,11 +1,11 @@
 <script setup>
 // Settings → Defaults (Frappe CRM "System Defaults" layout). Values fixed by the DMS documents, shown read-only:
-// rupees with Indian digit grouping (D01 §1.4), whole-rupee amounts (D05 deals), dates and times as the lists show them.
+// rupees with Indian digit grouping (D01 §1.4), whole-rupee amounts, dates and times as the lists show them.
 import SettingsShell from '@/components/settings/SettingsShell.vue'
 
 const rows = [
   { label: 'Currency', desc: 'Every amount in DMS is in rupees (₹).', value: 'INR', src: 'D01 §1.4' },
-  { label: 'Currency Precision', desc: 'Amounts are whole rupees above zero.', value: '0', src: 'D05, Deals' },
+  { label: 'Currency Precision', desc: 'Amounts are whole rupees above zero.', value: '0', src: 'D01 §1.4' },
   { divider: true },
   { label: 'Number Format', desc: 'Indian digit grouping, as in ₹1,00,000.', value: '#,##,###', src: 'D01 §1.4' },
   { label: 'Date Format', desc: 'How dates appear across the lists and records.', value: 'dd MMM yyyy', src: 'Figma lists' },

@@ -3,3 +3,4 @@ services/*/data/
 .run/
 .env
 qa/shots/
+qa/_*.mjs

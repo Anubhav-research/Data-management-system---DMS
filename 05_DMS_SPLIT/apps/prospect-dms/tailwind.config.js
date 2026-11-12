@@ -2,7 +2,7 @@ import preset, { content } from 'frappe-ui/tailwind'
 
 export default {
   presets: [preset],
-  content: [...content, './index.html', './src/**/*.{vue,js,ts}'],
+  content: [...content, './index.html', './src/**/*.{vue,js,ts}', '../../packages/core-ui/src/**/*.{vue,js}'],
   theme: {
     extend: {
       colors: {
