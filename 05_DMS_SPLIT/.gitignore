@@ -1,0 +1,5 @@
+# runtime data: every demo database is recreated from its seed (npm run reset:all)
+services/*/data/
+.run/
+.env
+qa/shots/

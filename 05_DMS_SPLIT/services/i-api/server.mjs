@@ -1,0 +1,33 @@
+// i-api: the Investor DMS back end and its own JSON database (data/idms-db.json).
+// Accepts only the Investor DMS key, plus ONE route for the bridge: the Yes/No number check (flow F3).
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { loadEnv, send, readBody } from '../lib/common.mjs'
+import { startStateServer } from '../lib/state-server.mjs'
+
+const env = loadEnv()
+const digits = (v) => String(v || '').replace(/\D/g, '').slice(-10)
+
+/** F3 answer: for each mobile / PAN, does it exist anywhere in Investor DMS? Yes/No only, nothing else. */
+async function lookup(req, res, m, url, { getState }) {
+  const body = await readBody(req)
+  const s = getState()
+  const mobiles = new Set(), pans = new Set()
+  for (const c of s?.clients || []) for (const p of c.members || []) {
+    for (const x of p.contacts || []) if (x.mobile) mobiles.add(digits(x.mobile))
+    if (p.pan) pans.add(String(p.pan).toUpperCase())
+  }
+  const answers = (body.items || []).map((v) => {
+    const t = String(v || '').trim().toUpperCase()
+    const hit = /^[A-Z]{5}\d{4}[A-Z]$/.test(t) ? pans.has(t) : mobiles.has(digits(t))
+    return { item: v, exists: hit ? 'Yes' : 'No' }
+  })
+  send(res, 200, { answers })
+}
+
+startStateServer({
+  name: 'i-api', port: env.I_API_PORT, host: env.HOST, key: env.I_API_KEY,
+  dataDir: path.join(path.dirname(fileURLToPath(import.meta.url)), 'data'), dbFile: 'idms-db.json',
+  extraKeys: { [env.BRIDGE_LOOKUP_KEY]: [/^\/lookup$/] },
+  extraRoutes: [['POST', /^\/lookup$/, lookup]],
+})
