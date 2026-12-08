@@ -7,9 +7,9 @@ import { bridge, flowOn } from './bridge'
 import { normalize, isDnd } from './family'
 
 const db = () => useDb()
-export const FAMILY_BLOCK_MSG = 'This number belongs to an existing client family. Contact your senior. [wording TBD]'
+export const FAMILY_BLOCK_MSG = 'This number belongs to an existing client family. Contact your senior.'
 // DECISION-22 (default, confirm): when the check can't be answered (bridge, Investor DMS or platform down), fail closed.
-export const CHECK_DOWN_MSG = 'The number check is not available right now. Nothing was created or imported. Try again later. [wording TBD]'
+export const CHECK_DOWN_MSG = 'The number check is not available right now. Nothing was created or imported. Try again later.'
 
 /** Ask F3. Returns { ok, yes:Set<normalized>, off } - off = Admin switched F3 off (only the internal check applies). */
 export async function numberCheck(values, context) {

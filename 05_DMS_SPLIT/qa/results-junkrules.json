@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-12T13:14:10.531Z",
+  "at": "2026-12-08T05:38:54.069Z",
   "suite": "junkrules",
   "results": [
     {
@@ -88,7 +88,17 @@
       "detail": ""
     },
     {
-      "id": "Investor Family cannot be junked (DECISION-16)",
+      "id": "Investor Family can be junked by Admin; family advisor remembered",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "Investor Family is never restored to the Pool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "Investor Family restored only to its family advisor",
       "ok": true,
       "detail": ""
     },

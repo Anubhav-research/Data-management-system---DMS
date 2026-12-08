@@ -1,6 +1,6 @@
 <script setup>
 // Hover tooltip for any avatar / initials circle in DMS: the person's full name, and for an employee
-// (userId) also the Money Honey ID - "Anubhav Mehta (MHF500007)". Wrap the avatar markup in it.
+// (userId) also the Money Honey ID - "John Smith (MHF500007)". Wrap the avatar markup in it.
 import { computed } from 'vue'
 import { Tooltip } from 'frappe-ui'
 import { useDb } from '@/stores/db'

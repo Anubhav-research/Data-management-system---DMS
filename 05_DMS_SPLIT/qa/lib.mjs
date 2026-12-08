@@ -33,6 +33,8 @@ export async function openAs(browser, base, mhf, problems, label = '') {
   // 409 / 502 / 503 / 504 network lines are expected (conflict test, bridge deliberately stopped, flow switched off)
   page.on('console', (m) => { if (m.type() === 'error' && !/favicon|Failed to load resource: the server responded with a status of (409|502|503|504)/.test(m.text())) problems?.push(`[${label} ${page._where}] console.error: ${m.text().slice(0, 300)}`) })
   page.on('pageerror', (e) => problems?.push(`[${label} ${page._where}] PAGEERROR: ${e.message.slice(0, 300)}`))
+  // which request a "404 (Not Found)" console line was (the console line itself has no URL)
+  page.on('response', (r) => { if (r.status() === 404 && !/favicon/.test(r.url())) problems?.push(`[${label} ${page._where}] 404 ${r.request().method()} ${r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 160)}`) })
   await login(page, base, mhf)
   return page
 }

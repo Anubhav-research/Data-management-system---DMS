@@ -9,50 +9,67 @@ import { useDb } from '@/stores/db'
 import { useList } from '@/composables/useList'
 import { PRODUCT_INTEREST } from '@/data/masters'
 import { clientName, primaryMobile, cityState, assignUnassigned, adminJunk } from '@/services/lifecycle'
+import { investmentSignals, shownInLists, signalMatch, signalQuick, SIGNAL_FIELDS, ADVISORS_FIELD } from '@/services/investorSignals'
 import JunkDialog from '@/components/modals/JunkDialog.vue'
 import { inr, inrShort, fmtDate, fmtMobile, DAY } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import ListToolbar from '@/components/ListToolbar.vue'
+import SilentFilterBar from '@/components/SilentFilterBar.vue'
 import DataTable from '@/components/DataTable.vue'
 import UserChip from '@/components/UserChip.vue'
 import StatusDot from '@/components/StatusDot.vue'
+import AumCell from '@/components/cells/AumCell.vue'
+import LastInvestmentCell from '@/components/cells/LastInvestmentCell.vue'
 
 const db = useDb(); const router = useRouter()
 const short = Object.fromEntries(PRODUCT_INTEREST.map((p) => [p.key, p.short]))
-const source = () => db.clients.filter((c) => c.stage === 'Unassigned').map((c) => ({
-  id: c.id, cid: c.cid, prevDataCode: c.prevDataCode || c.dataCode, name: clientName(c), mobile: primaryMobile(c),
+// Same style as Junk (product owner, 14 Nov 2026): the Admin decides whom to assign by value (AUM, total invested,
+// how much is still invested), recency (last investment) and effort so far (advisors tried, calls).
+const source = () => db.clients.filter((c) => c.stage === 'Unassigned' && shownInLists(c)).map((c) => ({
+  id: c.id, cid: c.cid, name: clientName(c), mobile: primaryMobile(c),
   language: c.members[0].language || '-', product: (c.members[0].product || []).map((k) => short[k]).join(', '), productKeys: c.members[0].product || [],
-  invStatus: c.invStatus, sourceIs: c.sourceIs, sourceName: db.userById(c.sourceIs)?.name, lastInvProduct: c.lastInvProduct, lastInvAmount: c.lastInvAmount,
-  lastInvDate: c.lastInvDate, totalCalls: c.totalCalls || 0, lastCallAt: c.lastCallAt,
-  days: c.unassignedSince ? Math.max(0, Math.floor((Date.now() - c.unassignedSince) / DAY)) : 0, aum: c.aum || 0, cityState: cityState(c),
+  invStatus: c.invStatus, sourceIs: c.sourceIs, sourceName: db.userById(c.sourceIs)?.name, ...investmentSignals(c),
+  totalCalls: c.totalCalls || 0, lastCallAt: c.lastCallAt || null,
+  days: c.unassignedSince ? Math.max(0, Math.floor((Date.now() - c.unassignedSince) / DAY)) : 0, cityState: cityState(c),
 }))
-// AUM range slider: from ₹0 to the highest AUM held by any client in DMS
-const aumMax = computed(() => db.clients.reduce((m, c) => Math.max(m, Number(c.aum) || 0), 0))
-const fmtAum = (n) => (n ? inrShort(n) : '₹0')
-const { search, quickValues, advanced, sort, rows, loading, refresh } = useList(source, {
+const DAYS = [{ label: 'Under 7 days', value: '0-7' }, { label: '7 – 30 days', value: '7-30' }, { label: '30 – 90 days', value: '30-90' }, { label: '90 days or more', value: '90+' }]
+const inDays = (d, v) => { const [a, b] = v.split('-').map(Number); return v === '90+' ? d >= 90 : d >= a && d < b }
+const { search, quickValues, advanced, sort, rows, silentIds, clearSilent, loading, refresh } = useList(source, {
   searchKeys: ['cid', 'name', 'mobile'],
   defaultSort: { key: 'days', dir: 'desc' }, // UN-004: longest waiting first
   quickMatch: {
+    ...signalMatch,
     cityState: (r, v) => r.cityState.includes(v),
     product: (r, v) => r.productKeys.includes(v),
-    aum: (r, v) => r.aum >= v.min && r.aum <= v.max,
+    days: (r, v) => inDays(r.days, v),
   },
 })
-const quick = computed(() => [
-  { key: 'cityState', label: 'City and State', multiple: true, searchable: true, options: [...new Set(source().map((r) => r.cityState.split(', ')[1]).filter(Boolean))].sort() },
-  { key: 'product', label: 'Product Preference', multiple: true, options: PRODUCT_INTEREST.map((p) => ({ label: p.label, value: p.key })) },
-  { key: 'sourceIs', label: 'Source IS', multiple: true, searchable: true, options: [...new Set(source().map((r) => r.sourceIs).filter(Boolean))].map((id) => ({ label: db.userById(id)?.name || id, sub: db.userById(id)?.mhf_id, value: id })) },
-  { key: 'aum', label: 'AUM', range: { min: 0, max: aumMax.value, step: 1000, format: fmtAum } },
-  { key: 'invStatus', label: 'Inv Status', options: ['Prospect', 'Inactive'] },
-])
+const quick = computed(() => {
+  const list = source()
+  return [
+    { key: 'invStatus', label: 'Inv Status', options: ['Prospect', 'Inactive'] },
+    ...signalQuick(list, inrShort),
+    { key: 'sourceIs', label: 'Source IS', multiple: true, searchable: true, options: [...new Set(list.map((r) => r.sourceIs).filter(Boolean))].map((id) => ({ label: db.userById(id)?.name || id, sub: db.userById(id)?.mhf_id, value: id })) },
+    { key: 'days', label: 'Days Unassigned', multiple: true, options: DAYS },
+    { key: 'cityState', label: 'City and State', multiple: true, searchable: true, options: [...new Set(list.map((r) => r.cityState.split(', ')[1]).filter(Boolean))].sort() },
+    { key: 'product', label: 'Product Preference', multiple: true, options: PRODUCT_INTEREST.map((p) => ({ label: p.label, value: p.key })) },
+  ]
+})
 const columns = [
-  { key: 'cid', label: 'Client ID' }, { key: 'prevDataCode', label: 'Prev Data Code' }, { key: 'name', label: 'Client Name', width: '180px' },
+  { key: 'cid', label: 'Client ID' }, { key: 'name', label: 'Client Name', width: '170px' },
   { key: 'mobile', label: 'Mobile Number' }, { key: 'language', label: 'Language' }, { key: 'invStatus', label: 'Inv Status' },
-  { key: 'sourceIs', label: 'Source IS' }, { key: 'lastInvProduct', label: 'Last Txn Product' }, { key: 'lastInvAmount', label: 'Last Txn Amount', align: 'right' },
-  { key: 'lastInvDate', label: 'Last Txn Date' }, { key: 'totalCalls', label: 'Total Calls', align: 'right' }, { key: 'lastCallAt', label: 'Last Called Date' },
-  { key: 'days', label: 'Days Unassigned', align: 'right' }, { key: 'aum', label: 'AUM', align: 'right' },
+  { key: 'aum', label: 'AUM', align: 'right' },
+  { key: 'lastInvAmount', label: 'Last Investment', width: '200px' }, { key: 'advisorsTried', label: 'Past IS', align: 'right' },
+  { key: 'sourceIs', label: 'Source IS', width: '160px' }, { key: 'totalCalls', label: 'Calls' }, { key: 'days', label: 'Days Unassigned', align: 'right' },
 ]
-const filterFields = [...columns.map((c) => ({ key: c.key === 'sourceIs' ? 'sourceName' : c.key, label: c.label }))]
+// Filter and Sort: every part of a column is a field of its own (Calls / Last Called; Last Investment).
+// No Data Code: an Unassigned investor is not in any Data Code (product owner, 17 Nov 2026).
+const filterFields = [
+  { key: 'cid', label: 'Client ID' }, { key: 'name', label: 'Client Name' }, { key: 'mobile', label: 'Mobile Number' },
+  { key: 'language', label: 'Language' }, { key: 'cityState', label: 'City & State' }, { key: 'invStatus', label: 'Inv Status' }, ...SIGNAL_FIELDS, ADVISORS_FIELD,
+  { key: 'sourceName', label: 'Source IS' }, { key: 'totalCalls', label: 'Total Calls' }, { key: 'lastCallAt', label: 'Last Called Date' }, { key: 'days', label: 'Days Unassigned' },
+]
+const sortFields = filterFields
 
 // ---- Assign To (UN-005 / UN-006; Fig 22202) ----
 const selection = ref([])
@@ -82,21 +99,24 @@ function doAssign() {
     <PageHeader :crumbs="[{ label: 'Unassigned Investors', to: '/unassigned' }, { label: 'List', chevron: true }]" />
     <JunkDialog v-model:open="junkOpen" :count="selection.length" @confirm="doJunk" />
     <ListToolbar v-model:search="search" v-model:quick-values="quickValues" v-model:advanced="advanced" v-model:sort="sort"
-      placeholder="Client ID/Name/Mobile" :quick="quick" :filter-fields="filterFields" :sort-fields="columns.map((c) => ({ key: c.key, label: c.label }))" @refresh="refresh" />
+      placeholder="Client ID/Name/Mobile" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="refresh" />
+    <SilentFilterBar v-if="silentIds" :count="rows.length" @clear="clearSilent" />
     <DataTable :bulk-options="[{ label: 'Assign to', icon: 'lucide-user-plus', onClick: openAssign }, { label: 'Junk', icon: 'lucide-trash-2', onClick: () => (junkOpen = true) }]" v-model:selection="selection" :columns="columns" :rows="rows" :loading="loading" selectable
       empty-text="No unassigned investors" empty-hint="Investors arrive here only through the system timers (UN-002)." @row-click="(r) => router.push(`/record/${r.id}`)">
-      <template #cell-cid="{ row }"><span class="tabular text-ink-gray-6">{{ row.cid || '-' }}</span></template>
-      <template #cell-prevDataCode="{ row }"><span class="tabular text-ink-gray-6">{{ row.prevDataCode || '-' }}</span></template>
-      <template #cell-name="{ row }"><UserChip :name="row.name" /></template>
+      <template #cell-cid="{ row }">
+        <span class="tabular text-ink-gray-7">{{ row.cid || '-' }}</span>
+      </template>
+      <template #cell-name="{ row }"><UserChip :name="row.name" full /></template>
       <template #cell-mobile="{ row }"><span class="tabular">{{ fmtMobile(row.mobile) }}</span></template>
       <template #cell-invStatus="{ row }"><StatusDot :label="row.invStatus" :theme="row.invStatus === 'Prospect' ? 'blue' : 'gray'" hollow /></template>
-      <template #cell-sourceIs="{ row }"><UserChip :user-id="row.sourceIs" /></template>
-      <template #cell-lastInvProduct="{ row }">{{ row.lastInvProduct || '-' }}</template>
-      <template #cell-lastInvAmount="{ row }"><span class="tabular">{{ row.lastInvAmount ? inr(row.lastInvAmount) : '-' }}</span></template>
-      <template #cell-lastInvDate="{ row }">{{ row.lastInvDate ? fmtDate(row.lastInvDate) : '-' }}</template>
-      <template #cell-lastCallAt="{ row }">{{ row.lastCallAt ? fmtDate(row.lastCallAt) : '-' }}</template>
+      <template #cell-aum="{ row }"><AumCell :row="row" /></template>
+      <template #cell-lastInvAmount="{ row }"><LastInvestmentCell :row="row" /></template>
+      <template #cell-advisorsTried="{ row }"><span class="tabular">{{ row.advisorsTried || '-' }}</span></template>
+      <template #cell-sourceIs="{ row }"><UserChip v-if="row.sourceIs" :user-id="row.sourceIs" /><span v-else class="text-ink-gray-5">-</span></template>
+      <template #cell-totalCalls="{ row }">
+        <div class="leading-tight"><div class="tabular">{{ row.totalCalls }} call{{ row.totalCalls === 1 ? '' : 's' }}</div><div class="text-xs text-ink-gray-5">{{ row.lastCallAt ? `last ${fmtDate(row.lastCallAt)}` : row.totalCalls ? '' : 'never called' }}</div></div>
+      </template>
       <template #cell-days="{ row }"><span class="tabular">{{ row.days }}</span></template>
-      <template #cell-aum="{ row }"><span class="tabular">{{ inrShort(row.aum) }}</span></template>
     </DataTable>
 
     <Dialog v-model:open="assignOpen" size="md">

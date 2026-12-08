@@ -116,9 +116,11 @@ function applyRequest(req) {
     return
   }
   if (req.category === 'Group Member' && req.payload.op === 'remove') return applyRemoval(c, req.payload)
+  const emailed = new Set()
   for (const ch of req.changes) {
     const m = c.members.find((x) => x.key === ch.memberKey); if (!m) continue
     if (ch.section === 'identity') m[ch.field] = ch.new
+    if (ch.section === 'email' && ch.kind !== 'delete') emailed.add(ch.memberKey)
     if (ch.section === 'contact' || ch.section === 'email') {
       const rows = ch.section === 'contact' ? m.contacts : m.emails
       const row = rows.find((x) => x.id === ch.rowId)
@@ -127,6 +129,7 @@ function applyRequest(req) {
       if (ch.kind === 'delete') { const i = rows.findIndex((x) => x.id === ch.rowId); if (i > -1) rows.splice(i, 1) }
     }
   }
+  if (emailed.size) import('./meetings').then((M) => { for (const k of emailed) M.onEmailApproved(c.id, k) })
 }
 
 /** Remove group members (D03 §21). payload: { op:'remove', memberKeys, mode:'together'|'separate', primaryKey, destination, destinations } */
@@ -134,7 +137,7 @@ function applyRemoval(c, p) {
   const leaving = c.members.filter((m) => p.memberKeys.includes(m.key) && !m.investor) // investors are never removed here
   // DECISION-17 (default, confirm): a member removed from an Investor Family becomes a normal Prospect with the same advisor
   const stayStage = c.stage === 'Lead' ? 'Lead' : 'Prospect'
-  if (c.stage === 'Investor Family' && leaving.some((m) => (p.mode === 'together' ? p.destination : p.destinations?.[m.key]) === 'Release' && !NON_FAMILY_RELATIONSHIPS.includes(m.relationship))) throw new RuleError('From an Investor Family, only a Reference or Other can be released to the Pool. [wording TBD]')
+  if (c.stage === 'Investor Family' && leaving.some((m) => (p.mode === 'together' ? p.destination : p.destinations?.[m.key]) === 'Release' && !NON_FAMILY_RELATIONSHIPS.includes(m.relationship))) throw new RuleError('From an Investor Family, only a Reference or Other can be released to the Pool.')
   const groups = p.mode === 'together' || leaving.length === 1
     ? [{ members: [...leaving].sort((a) => (a.key === p.primaryKey ? -1 : 1)), dest: p.destination || p.destinations?.[leaving[0].key] }]
     : leaving.map((m) => ({ members: [m], dest: p.destinations[m.key] }))

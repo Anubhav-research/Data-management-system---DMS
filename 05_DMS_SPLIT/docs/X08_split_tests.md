@@ -15,10 +15,10 @@ Automated in `qa/split.mjs`; the results are in `qa/REPORT.md`. Every test start
 | TS-04 | Third member registers later | Priya registers on the simulator in the same platform family | Convert from Investor Family | Priya joins the same IDMS group (Family ID FAM-00021) | HND-005 |
 | TS-05 | F1 content | TS-01 | Read the audit log; send a handover with extra fields | F1 entry with SHA-256 hash; extra fields stripped and listed; the field list on Step 2 matches the contract | HND-004, FLOW-003 |
 | TS-06 | IDMS after F1 | TS-01 | Open the new investor | One Activity line; Calls, Notes, Events, WhatsApp, Emails and Documents empty | HND-007 |
-| TS-07 | Admin reassigns in IDMS | TS-01 | Admin assigns the group to Priya Nair | The PDMS family moves to Priya Nair; both advisors notified; Anubhav no longer sees it | FAM-006, FLOW-004 |
+| TS-07 | Admin reassigns in IDMS | TS-01 | Admin assigns the group to Emily Davis | The PDMS family moves to Emily Davis; both advisors notified; Anubhav no longer sees it | FAM-006, FLOW-004 |
 | TS-08 | Investor moves to Unassigned | Deepak at 18 months | Run daily jobs in IDMS | Deepak goes to Unassigned; FAM-00901 goes to Unassigned Family; no Assign button; old advisor loses access | FAM-007, DECISION-29 |
 | TS-09 | Assigned from Unassigned | TS-08 | Admin assigns Deepak in IDMS | The family returns to Investor Family under the new advisor | FAM-007 |
-| TS-10 | IS Mapping of a Data Code | TS-09 | Transfer Data Code INS500038 to Sai Kulkarni | Families FAM-00901 and FAM-00902 move to Sai Kulkarni | FLOW-004, DECISION-20 |
+| TS-10 | IS Mapping of a Data Code | TS-09 | Transfer Data Code INS500038 to Mark Taylor | Families FAM-00901 and FAM-00902 move to Mark Taylor | FLOW-004, DECISION-20 |
 | TS-11 | F2 switched off | F2 off | Admin reassigns in IDMS | PDMS unchanged; "Update family advisor" appears and works; the page hides when F2 is back on and the queued change is delivered | FAM-006 |
 | TS-12 | Import with existing numbers | Family, IDMS and platform numbers in a CSV (+ 2 new, 1 duplicate, 1 invalid) | Admin imports | 3 rows counted as "Existing client or family – skipped"; Imported + Duplicates + Invalid + Existing = Total | FAM-009 |
 | TS-13 | Manual Prospect with a family number | Family number / platform number | Create Prospect | Blocked: "This number belongs to an existing client family. Contact your senior." | FAM-009 |
@@ -30,5 +30,5 @@ Automated in `qa/split.mjs`; the results are in `qa/REPORT.md`. Every test start
 | TS-19 | Cross-address access | – | `/investors` in PDMS, `/pool` in IDMS; wrong service keys | Invalid page; p-api refuses the IDMS key and vice versa; the PDMS key cannot read the inbox | FLOW-001 |
 | TS-20 | IDMS bulk menu | Investor list | Select a row → Bulk actions | "Assign to" only – no Release to Pool, no Junk | §7.2.2 |
 | TS-21 | Dashboards | After the flows above | Read both dashboards and the lists | Every count equals its list; handovers and acks equal the audit log | FLOW-007 |
-| TS-22 | Two admins on one website | Two Admin tabs | Both save | The second reloads with "Data changed by another user. Reloaded."; the first change is kept and nothing is silently overwritten | §3.3 |
+| TS-22 | Two admins on one website | Two Admin tabs | Both save | Changes to different records are both kept (V3: the second save merges). The same record changed in both: the second reloads with "Data changed by another user. Reloaded."; the first change is kept and nothing is silently overwritten | §3.3 |
 | TS-23 | Audit log | After the flows above | Read the log; try PUT / DELETE on it | Every flow F1–F4 listed with hash and result; hash chain intact; changes refused (403) | FLOW-003 |

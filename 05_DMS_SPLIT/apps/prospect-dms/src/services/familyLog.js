@@ -11,34 +11,66 @@ import { raiseException, isFamilyStage } from './family'
 const db = () => useDb()
 const state = () => { const s = db(); if (!s.familyLog) s.familyLog = { cursor: 0, applied: [], corrections: [] }; return s.familyLog }
 
+// A pull can bring thousands of entries at once (the daily snapshot names every family). While they are applied, the
+// families are looked up in an index built once, and the log lines and the cursor are written once at the end;
+// one entry at a time, each lookup read every record and each write saved the whole log again (the page froze).
+let bulk = null
+function familyIndex() {
+  const families = new Map(); const junked = new Map()
+  for (const c of db().clients) {
+    if (!c.familyId) continue
+    if (isFamilyStage(c)) { if (!families.has(c.familyId)) families.set(c.familyId, c) } else if (c.stage === 'Junk' && c.movedFrom === 'Investor Family' && !junked.has(c.familyId)) junked.set(c.familyId, c)
+  }
+  return { families, junked }
+}
+// (applying an entry only moves a family between the two family stages, so the index stays right for the whole pull)
+const familyOf = (id) => (bulk ? bulk.families.get(id) : db().clients.find((x) => x.familyId === id && isFamilyStage(x))) || null
+const junkedFamilyOf = (id) => (bulk ? bulk.junked.get(id) : db().clients.find((x) => x.familyId === id && x.stage === 'Junk' && x.movedFrom === 'Investor Family')) || null
+
 /** Pull new F2 entries from the bridge and apply them in order. */
 export async function pullFamilyLog() {
   if (!flowOn('F2')) return { off: true }
   const r = await bridge('GET', `/family-log?since=${state().cursor || 0}`)
   if (!r.ok) return { error: r.data?.error || r.status }
-  let n = 0
-  for (const e of r.data.items.sort((a, b) => a.seq - b.seq)) {
-    if (e.seq <= (state().cursor || 0)) continue // another tab already applied it
-    applyFamilyEntry(e, 'Family log from Investor DMS')
-    state().cursor = e.seq; n++
+  const items = r.data.items.filter((e) => e.seq > (state().cursor || 0)).sort((a, b) => a.seq - b.seq) // another tab may have applied some
+  if (!items.length) return { applied: 0 }
+  bulk = { ...familyIndex(), applied: [], corrections: [] }
+  let last = null
+  try {
+    for (const e of items) { applyFamilyEntry(e, 'Family log from Investor DMS'); last = e.seq }
+  } finally {
+    const b = bulk; bulk = null; const L = state()
+    if (b.applied.length) L.applied = [...b.applied.reverse(), ...L.applied].slice(0, 1000)
+    if (b.corrections.length) L.corrections = [...b.corrections.reverse(), ...L.corrections]
+    if (last != null) L.cursor = last
   }
-  return { applied: n }
+  return { applied: items.length }
 }
 
 function logEntry(e, action, result, source) {
+  const line = { seq: e.seq ?? null, receivedAt: now(), mode: e.mode || 'manual', snapshotId: e.snapshotId || null, familyId: e.familyId, status: e.status, advisorMhfId: e.advisorMhfId || null, investedLast18Months: e.investedLast18Months ?? null, action, result, source }
+  const correction = e.mode === 'snapshot' && action !== 'none' && action !== 'ignored' ? { at: now(), familyId: e.familyId, snapshotId: e.snapshotId, action, result } : null
+  if (bulk) { bulk.applied.push(line); if (correction) bulk.corrections.push(correction); return }
   const L = state()
-  L.applied.unshift({ seq: e.seq ?? null, receivedAt: now(), mode: e.mode || 'manual', snapshotId: e.snapshotId || null, familyId: e.familyId, status: e.status, advisorMhfId: e.advisorMhfId || null, investedLast18Months: e.investedLast18Months ?? null, action, result, source })
+  L.applied.unshift(line)
   if (L.applied.length > 1000) L.applied.length = 1000
-  if (e.mode === 'snapshot' && action !== 'none' && action !== 'ignored') L.corrections.unshift({ at: now(), familyId: e.familyId, snapshotId: e.snapshotId, action, result })
+  if (correction) L.corrections.unshift(correction)
 }
 
 /** Apply one F2 message (or a manual fallback change). Returns the action taken. */
 export function applyFamilyEntry(e, source = 'Family log from Investor DMS') {
-  const c = db().clients.find((x) => x.familyId === e.familyId && isFamilyStage(x))
+  const c = familyOf(e.familyId)
+  // a family Admin moved to Junk: only remember who its advisor is now (it is restored to them)
+  const junked = !c && junkedFamilyOf(e.familyId)
+  if (junked) {
+    const u = e.status === 'Assigned' ? db().users.find((x) => x.mhf_id === e.advisorMhfId) : null
+    if (u && junked.familyAdvisor !== u.id) { junked.familyAdvisor = u.id; logEntry(e, 'family IS updated (in Junk)', 'applied', source); return 'family IS updated (in Junk)' }
+    logEntry(e, 'none', 'family in Junk', source); return 'none'
+  }
   if (!c) {
     // Migrated investors have Family IDs that never existed here (split prompt §7.2.3): logged only.
     const migrated = /^FAM-M/.test(String(e.familyId))
-    if (!migrated) raiseException('Unknown Family ID', `Family log for ${e.familyId}: no Investor Family with this ID in Prospect DMS. [wording TBD]`, { ref: e.familyId })
+    if (!migrated) raiseException('Unknown Family ID', `Family log for ${e.familyId}: no Investor Family with this ID in Prospect DMS.`, { ref: e.familyId })
     logEntry(e, 'ignored', migrated ? 'no family in Prospect DMS' : 'unknown Family ID – Admin exception', source)
     return 'ignored'
   }
@@ -47,36 +79,36 @@ export function applyFamilyEntry(e, source = 'Family log from Investor DMS') {
   if (e.investedLast18Months && c.investorActive !== e.investedLast18Months) { c.investorActive = e.investedLast18Months; actions.push(`investor active: ${e.investedLast18Months}`) }
 
   if (e.status === 'Unassigned') {
-    if (c.stage === 'Investor Family') {
-      const old = c.assignedTo
-      c.prevOwner = old; c.assignedTo = null; c.unassignedSince = now(); c.stage = 'Unassigned Family'; c.callLockBy = null; c.ownershipPending = null
-      c.ownershipHistory = [...(c.ownershipHistory || []).map((h) => ({ ...h, to: h.to || now() }))]
-      db().addActivity(c.id, 'owner', `${source}: the investor moved to Unassigned. Family moved to Unassigned Family. [wording TBD]`)
-      if (old) notify(old, 'FAM-UNASSIGNED', `The family of ${name} has moved to Unassigned. [wording TBD]`, null)
-      actions.push('to Unassigned')
+    // No Unassigned Family in Prospect DMS (product owner, 13 Nov 2026): the family stays with its advisor until Admin
+    // reassigns the investor in Investor DMS; that reassignment arrives here as "Assigned" and moves the family.
+    if (c.stage === 'Investor Family' && !c.investorUnassigned) {
+      c.investorUnassigned = now()
+      db().addActivity(c.id, 'owner', `${source}: the investor moved to Unassigned Investors in Investor DMS. The family stays with ${db().userById(c.assignedTo)?.name || 'its IS'} until Admin assigns a new IS there.`, { actor: null })
+      actions.push('investor unassigned; family unchanged')
     }
   } else if (e.status === 'Assigned') {
+    c.investorUnassigned = null
     const u = db().users.find((x) => x.mhf_id === e.advisorMhfId)
     if (!u || !u.active || !u.switches?.dms) {
       // the named advisor has no access to Prospect DMS: keep the old owner, lock the family, raise an exception
       c.ownershipPending = { advisorMhfId: e.advisorMhfId, at: now() }
-      raiseException('Ownership update pending', `Family ${c.familyId} (${name}) should move to ${e.advisorMhfId}, who has no access to Prospect DMS. Family locked. [wording TBD]`, { clientId: c.id })
-      db().addActivity(c.id, 'owner', `${source}: advisor ${e.advisorMhfId} has no access to Prospect DMS. Ownership update pending. [wording TBD]`)
-      actions.push('locked: advisor has no access')
+      raiseException('Ownership update pending', `Family ${c.familyId} (${name}) should move to ${e.advisorMhfId}, who has no access to Prospect DMS. Family locked.`, { clientId: c.id })
+      db().addActivity(c.id, 'owner', `${source}: IS ${e.advisorMhfId} has no access to Prospect DMS. Ownership update pending.`, { actor: null })
+      actions.push('locked: IS has no access')
     } else if (c.stage === 'Unassigned Family') {
       c.stage = 'Investor Family'; c.assignedTo = u.id; c.unassignedSince = null; c.ownershipPending = null
       c.ownershipHistory = [...(c.ownershipHistory || []), { userId: u.id, from: now(), to: null }]
-      db().addActivity(c.id, 'owner', `${source}: family assigned to ${u.name}. Moved back to Investor Family. [wording TBD]`)
-      notify(u.id, 'FAM-ASSIGNED', `You have been assigned the family of ${name} (${c.familyId}). Click to view. [wording TBD]`, { path: '/investor-family' }, [c.id])
+      db().addActivity(c.id, 'owner', `${source}: family assigned to ${u.name}. Moved back to Investor Family.`, { actor: null })
+      notify(u.id, 'FAM-ASSIGNED', `You have been assigned the family of ${name} (${c.familyId}). Click to view.`, { path: '/investor-family' }, [c.id])
       actions.push('back to assigned')
     } else if (c.assignedTo !== u.id) {
       const old = c.assignedTo
       c.assignedTo = u.id; c.ownershipPending = null; c.callLockBy = null
       c.ownershipHistory = [...(c.ownershipHistory || []).map((h) => ({ ...h, to: h.to || now() })), { userId: u.id, from: now(), to: null }]
-      db().addActivity(c.id, 'owner', `${source}: advisor changed from ${db().userById(old)?.name || '-'} to ${u.name}. [wording TBD]`)
-      notify(u.id, 'FAM-ASSIGNED', `You have been assigned the family of ${name} (${c.familyId}). Click to view. [wording TBD]`, { path: '/investor-family' }, [c.id])
-      if (old) notify(old, 'FAM-MOVED', `The family of ${name} (${c.familyId}) has moved to another advisor. [wording TBD]`, null)
-      actions.push('advisor change')
+      db().addActivity(c.id, 'owner', `${source}: IS changed from ${db().userById(old)?.name || '-'} to ${u.name}.`, { actor: null })
+      notify(u.id, 'FAM-ASSIGNED', `You have been assigned the family of ${name} (${c.familyId}). Click to view.`, { path: '/investor-family' }, [c.id])
+      if (old) notify(old, 'FAM-MOVED', `The family of ${name} (${c.familyId}) has moved to another IS.`, null)
+      actions.push('IS change')
     } else if (c.ownershipPending) { c.ownershipPending = null; actions.push('lock cleared') }
   }
   const action = actions.length ? actions.join('; ') : 'none'

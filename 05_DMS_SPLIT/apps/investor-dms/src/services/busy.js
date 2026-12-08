@@ -15,7 +15,7 @@ export function ownBlocks() {
   const from = now(), to = now() + 30 * DAY
   const out = []
   for (const e of db().events) {
-    if (e.cancelled || e.end < from || e.start > to) continue
+    if (e.cancelled || e.type === 'Bulk Meet' || e.end < from || e.start > to) continue // DECISION-MEET-24 (default, confirm): the IS doesn't attend the meet
     const people = new Set([...(e.attendees || []), e.createdBy].filter(Boolean))
     for (const uid of people) { const u = db().userById(uid); if (u) out.push({ userMhfId: u.mhf_id, start: e.start, end: e.end, allDay: !!e.allDay }) }
   }
@@ -46,9 +46,20 @@ export async function loadOtherBusy(userId, from = now() - 7 * DAY, to = now() +
   otherBusy.value = r.ok ? r.data.blocks : []
   return otherBusy.value
 }
+/** The other website's busy blocks of several people (PROMPT_MEETINGS_V3 §6.2 availability check): { userId: blocks[] }. */
+export async function otherBusyOf(userIds, from, to) {
+  const out = {}
+  if (!flowOn('F4')) return out
+  for (const id of userIds) {
+    const u = db().userById(id); if (!u) continue
+    const r = await bridge('GET', `/busy/${OTHER}?user=${encodeURIComponent(u.mhf_id)}&from=${from}&to=${to}`)
+    out[id] = r.ok ? r.data.blocks : []
+  }
+  return out
+}
 /** Soft warning only: never blocks (split prompt §8). */
 export function overlapsBusy(start, end) {
   return otherBusy.value.some((b) => start < b.end && end > b.start)
 }
-export const BUSY_LABEL = 'Busy (other DMS) [wording TBD]'
-export const OVERLAP_WARNING = 'This time overlaps an appointment in the other DMS. You can still save. [wording TBD]'
+export const BUSY_LABEL = 'Busy (other DMS)'
+export const OVERLAP_WARNING = 'This time overlaps an appointment in the other DMS. You can still save.'

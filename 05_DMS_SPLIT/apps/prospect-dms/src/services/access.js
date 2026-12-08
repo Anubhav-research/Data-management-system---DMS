@@ -10,10 +10,21 @@ export const isIS = () => role() === 'IS'
 export const isSupervisor = () => ['TL', 'VP', 'President', 'Admin'].includes(role())
 
 /** All users below `userId` in the reports-to tree (downline). */
+// people grouped by who they report to, built once per run (with 200+ people the old walk re-read the whole user
+// list for every person in the tree, on every check); same answer, same order
+let reportsCache = null
+function reportsTo() {
+  if (!reportsCache) {
+    reportsCache = new Map()
+    for (const u of useDb().users) (reportsCache.get(u.reportsTo) || reportsCache.set(u.reportsTo, []).get(u.reportsTo)).push(u.id)
+    queueMicrotask(() => { reportsCache = null })
+  }
+  return reportsCache
+}
 export function downline(userId) {
-  const db = useDb()
+  const by = reportsTo()
   const out = []
-  const walk = (id) => db.users.filter((u) => u.reportsTo === id).forEach((u) => { out.push(u.id); walk(u.id) })
+  const walk = (id) => (by.get(id) || []).forEach((u) => { out.push(u); walk(u) })
   walk(userId)
   return out
 }
@@ -49,8 +60,8 @@ export const NAV = [
   { key: 'call-logs', label: 'Call Logs', icon: 'lucide-phone', to: '/call-logs' },
   { key: 'whatsapp-logs', label: 'WhatsApp Logs', icon: 'icon-whatsapp', to: '/whatsapp-logs' },
   { key: 'email-logs', label: 'Email Logs', icon: 'lucide-mail', to: '/email-logs' },
-  { key: 'unassigned-family', label: 'Unassigned Family', icon: 'lucide-house-plus', to: '/unassigned-family', admin: true },
-  { key: 'junk', label: 'Junk', icon: 'lucide-trash-2', to: '/junk', admin: true },
+  // Document Repository and Circulars are not here: they are the icons at the top right of every page (HeaderTools)
+  { key: 'junk', label: 'Junk', icon: 'lucide-trash-2', to: '/junk', admin: true, bottom: true }, // pinned above Collapse, red icon
 ]
 // Settings modal, grouped as in Frappe CRM Settings.vue (product owner, 06 Nov 2026).
 // User Configuration is for everyone; the rest is Admin-only (ROLE-004; D06 admin screens have no switch, §9).
@@ -62,6 +73,9 @@ export const SETTINGS_TABS = [
   { label: 'System Configuration', admin: true, items: [
     { key: 'defaults', label: 'Defaults', icon: 'lucide-monitor-cog' },
     { key: 'calendar', label: 'Calendar', icon: 'lucide-calendar' },
+    { key: 'meetings', label: 'Meetings', icon: 'lucide-video' },
+    // PROMPT_MEETINGS_V2 §4: opens the Bulk Meets page (Admin; in Investor DMS read-only, while a meet reaches investors)
+    { key: 'bulk-meets', label: 'Bulk Meets', icon: 'lucide-presentation', to: '/bulk-meets', when: 'bulkMeets' },
   ] },
   { label: 'User Management', admin: true, items: [
     { key: 'users', label: 'User Access', icon: 'lucide-user-cog' },
@@ -73,9 +87,8 @@ export const SETTINGS_TABS = [
     { key: 'is-mapping', label: 'IS Mapping', icon: 'lucide-arrow-left-right' },
     { key: 'pool-sources', label: 'Pool Source Visibility', icon: 'lucide-eye' },
     { key: 'import', label: 'Data Import', icon: 'lucide-upload' },
-    { key: 'data-boundary', label: 'Data Boundary', icon: 'lucide-shield-check' },
     // manual fallback, shown only while the family log (F2) is switched off (split prompt §6.6)
-    { key: 'family-advisor', label: 'Update family advisor', icon: 'lucide-user-round-cog', onlyWhenF2Off: true },
+    { key: 'family-advisor', label: 'Update family IS', icon: 'lucide-user-round-cog', onlyWhenF2Off: true },
   ] },
 ]
 export const SETTINGS_PAGES = SETTINGS_TABS.flatMap((t) => t.items.map((i) => ({ ...i, admin: !!t.admin })))
@@ -91,6 +104,9 @@ export function canAccessPath(path) {
     return !!page && (!page.admin || u.role === 'Admin')
   }
   if (path.startsWith('/unassigned-family') || path.startsWith('/junk')) return u.role === 'Admin'
+  if (path.startsWith('/dashboard-lab')) return u.role === 'Admin' // design review page
+  if (path === '/bulk-meets' || path.startsWith('/bulk-meets?')) return u.role === 'Admin' // Settings → Bulk Meets (PROMPT_MEETINGS_V2 §4)
+  if (path.startsWith('/exceptions')) return u.role === 'Admin' // Dashboard drill-down, Admin operations
   return true
 }
 

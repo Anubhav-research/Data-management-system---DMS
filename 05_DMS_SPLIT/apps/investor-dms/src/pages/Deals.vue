@@ -14,6 +14,7 @@ import { sortDeals, dealProductsText, dealSchemeText } from '@/services/work'
 import { fmtDateTime, fmtDate, inr, DAY } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import ListToolbar from '@/components/ListToolbar.vue'
+import SilentFilterBar from '@/components/SilentFilterBar.vue'
 import DataTable from '@/components/DataTable.vue'
 import UserChip from '@/components/UserChip.vue'
 
@@ -56,6 +57,7 @@ const sortFields = [{ key: 'start', label: 'Deal Date' }, { key: 'total', label:
     <PageHeader :crumbs="[{ label: 'Deals', to: '/deals' }, { label: 'List', chevron: true }]" />
     <ListToolbar v-model:search="L.search.value" v-model:quick-values="L.quickValues.value" v-model:advanced="L.advanced.value" v-model:sort="L.sort.value"
       placeholder="Client ID/ Name" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="L.refresh" />
+    <SilentFilterBar v-if="L.silentIds.value" :count="L.rows.value.length" @clear="L.clearSilent" />
     <DataTable :columns="columns" :rows="L.rows.value" :loading="L.loading.value" uppercase empty-text="No deals found"
       :row-class="(r) => (r.status !== 'Scheduled' ? 'text-ink-gray-5' : '')" @row-click="(r) => router.push(`/record/${r.clientId}?tab=deals`)">
       <template #cell-cid="{ row }"><span class="tabular text-ink-gray-6">{{ row.cid }}</span></template>

@@ -4,6 +4,7 @@
 // All names, numbers, emails and PANs are generated. Dates are relative to "now".
 import { DAY, now } from '@/utils/format'
 import { CITIES, LANGUAGES, DEFAULT_SWITCHES, PRODUCT_INTEREST } from './masters'
+import { workEmail } from '@mh/core-ui/meet/settings.js'
 
 function rng(seed) { return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
 const r = rng(20261105)
@@ -22,22 +23,22 @@ function pan(letter = 'P') { const L = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; return `${pic
 
 // ---------------- Users / hierarchy (D01 §4.1) ----------------
 const U = (id, name, mhf, role, reportsTo, extra = {}) => ({
-  id, name, mhf_id: mhf, role, reportsTo,
+  id, name, mhf_id: mhf, role, reportsTo, email: workEmail(name), // DECISION-MEET-V1-25 (default, confirm): fictional work email
   active: true, availability: 'Present', dataCodes: [], switches: { ...DEFAULT_SWITCHES[role] }, ...extra,
 })
 export const seedUsers = () => [
-  U('u_admin', 'Swapnil Singh', 'MHF500001', 'Admin', null),
+  U('u_admin', 'James Wilson', 'MHF500001', 'Admin', null),
   // President, VP and TL also keep a personal book and work as an Investment Specialist, so each has a Data Code
-  U('u_pres', 'Vikram Malhotra', 'MHF500002', 'President', 'u_admin', { dataCodes: ['INS500002'] }),
-  U('u_vp', 'Pranali Rana', 'MHF500003', 'VP', 'u_pres', { dataCodes: ['INS500003'] }),
-  U('u_tl1', 'Rohit Sharma', 'MHF500004', 'TL', 'u_vp', { dataCodes: ['INS500004'] }),
-  U('u_tl2', 'Namita Joshi', 'MHF500005', 'TL', 'u_vp', { dataCodes: ['INS500005'] }),
-  U('u_is1', 'Anubhav Mehta', 'MHF500007', 'IS', 'u_tl1', { dataCodes: ['INS500001', 'INS500010'] }),
-  U('u_is2', 'Priya Nair', 'MHF500011', 'IS', 'u_tl1', { dataCodes: ['INS500038'] }),
-  U('u_is3', 'Sai Kulkarni', 'MHF500077', 'IS', 'u_tl1', { dataCodes: ['INS500077'] }),
-  U('u_is4', 'Rahul Verma', 'MHF500031', 'IS', 'u_tl2', { dataCodes: ['INS500031'] }),
-  U('u_is5', 'Neha Iyer', 'MHF500051', 'IS', 'u_tl2', { dataCodes: ['INS500051', 'INS500022'] }),
-  U('u_is6', 'Aditya Rao', 'MHF500090', 'IS', 'u_tl2', { dataCodes: [], active: false }),
+  U('u_pres', 'Robert Brown', 'MHF500002', 'President', 'u_admin', { dataCodes: ['INS500002'] }),
+  U('u_vp', 'Emma Clark', 'MHF500003', 'VP', 'u_pres', { dataCodes: ['INS500003'] }),
+  U('u_tl1', 'David Miller', 'MHF500004', 'TL', 'u_vp', { dataCodes: ['INS500004'] }),
+  U('u_tl2', 'Sarah Lee', 'MHF500005', 'TL', 'u_vp', { dataCodes: ['INS500005'] }),
+  U('u_is1', 'John Smith', 'MHF500007', 'IS', 'u_tl1', { dataCodes: ['INS500001', 'INS500010'] }),
+  U('u_is2', 'Emily Davis', 'MHF500011', 'IS', 'u_tl1', { dataCodes: ['INS500038'] }),
+  U('u_is3', 'Mark Taylor', 'MHF500077', 'IS', 'u_tl1', { dataCodes: ['INS500077'] }),
+  U('u_is4', 'Tom Harris', 'MHF500031', 'IS', 'u_tl2', { dataCodes: ['INS500031'] }),
+  U('u_is5', 'Anna White', 'MHF500051', 'IS', 'u_tl2', { dataCodes: ['INS500051', 'INS500022'] }),
+  U('u_is6', 'Kevin Moore', 'MHF500090', 'IS', 'u_tl2', { dataCodes: [], active: false }),
 ]
 
 // ---------------- Clients ----------------
@@ -123,7 +124,9 @@ export function seedClients() {
   }
   // Junk
   // Junk: only from Unassigned Investors (split prompt §7.2.2)
-  for (let i = 0; i < 3; i++) list.push(client('Junk', { movedFrom: 'Unassigned', movedOn: ago(int(1, 60)), movedBy: 'Admin', totalCalls: int(0, 30), cid: 'CID' + ++cid, prevDataCode: pick(['INS500038', 'INS500031']), invStatus: 'Inactive' }))
+  // junked from Unassigned, so they invested once (Inactive) and had a specialist before
+  for (let i = 0; i < 3; i++) list.push(client('Junk', { movedFrom: 'Unassigned', movedOn: ago(int(1, 60)), movedBy: 'Admin', totalCalls: int(0, 30), cid: 'CID' + ++cid, ...pick([{ sourceIs: 'u_is2', prevDataCode: 'INS500038' }, { sourceIs: 'u_is4', prevDataCode: 'INS500031' }]), invStatus: 'Inactive',
+    lastInvDate: ago(int(560, 900)), lastInvProduct: pick(['MF Equity', 'MF Debt', 'FD']), lastInvAmount: int(2, 20) * 25000, aum: int(6, 25) * 100000 })) // AUM above the last investment (max ₹5L)
 
   // Every person in an investor group is registered on the platform: own PAN and CID, verified (D03 §25.3)
   for (const c of list) {
@@ -148,7 +151,7 @@ function fixedGroup(cidv, familyId, stage, member, extra) {
     id: cidv, cid: cidv, familyId, stage, members: [member], verifiedKeys: ['p'],
     poolState: null, inactiveUntil: null, batchOf: null, assignedTo: null, sourceIs: null, dataCode: null, prevDataCode: null,
     takeoverDate: ago(500), lastCallAt: ago(20), callStatus: 'Followup', invStatus: 'Inactive', invClockStart: null, lastInvDate: null, lastInvProduct: null, lastInvAmount: null, aum: 0,
-    unassignedSince: null, totalCalls: 3, source: 'Prospect DMS handover', importDate: ago(500), movedFrom: null, movedOn: null, movedBy: null,
+    unassignedSince: null, totalCalls: 3, source: 'Prospect DMS', importDate: ago(500), movedFrom: null, movedOn: null, movedBy: null,
     msgWindowUntil: null, replyWindowUntil: null, counters: { notConnected: 0, notInterested: 0, releases: 0, poolCalls: 0 }, ownershipHistory: [], documents: [], createdAt: ago(500),
     ...extra,
   }
@@ -240,7 +243,7 @@ export function seedApprovals() { return [] }
 
 export function seedNotifications() {
   return [
-    { id: 'N-s2', to: 'u_is1', code: 'N-05', text: 'Rohit Sharma assigned you a task: Check all renewals for this month. Due in 3 days.', link: { path: '/tasks' }, filterIds: null, at: ago(1), read: false, tab: 'All' },
+    { id: 'N-s2', to: 'u_is1', code: 'N-05', text: 'David Miller assigned you a task: Check all renewals for this month. Due in 3 days.', link: { path: '/tasks' }, filterIds: null, at: ago(1), read: false, tab: 'All' },
   ]
 }
 

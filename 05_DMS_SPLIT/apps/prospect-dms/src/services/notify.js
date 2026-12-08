@@ -3,12 +3,12 @@
 import { useDb } from '@/stores/db'
 import { now } from '@/utils/format'
 
-export function notify(to, code, text, link = null, filterIds = null) {
+export function notify(to, code, text, link = null, filterIds = null, extra = {}) {
   const db = useDb()
   const list = Array.isArray(to) ? to : [to]
   for (const uid of list) {
     if (!uid) continue
-    db.notifications.push({ id: db.nextId('N'), to: uid, code, text, link, filterIds, at: now(), read: false, tab: code === 'N-04' ? 'Events' : 'All' })
+    db.notifications.push({ id: db.nextId('N'), to: uid, code, text, link, filterIds, at: now(), read: false, tab: code === 'N-04' ? 'Events' : 'All', ...extra })
   }
 }
 export function myNotifications() {

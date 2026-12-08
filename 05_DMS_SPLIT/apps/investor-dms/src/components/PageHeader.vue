@@ -1,6 +1,10 @@
 <script setup>
 // Header line (GEN-012): "Module / List" on lists, "Module > List > Name" on records. Each crumb clickable except last.
+// Right side: the page's own actions, then the Document Repository and Circulars icons (on every page).
+import { useSlots } from 'vue'
+import HeaderTools from '@mh/core-ui/content/HeaderTools.vue'
 defineProps({ crumbs: { type: Array, default: () => [] }, separator: { type: String, default: '/' } })
+const slots = useSlots()
 </script>
 <template>
   <header class="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b bg-surface-base px-5">
@@ -13,6 +17,6 @@ defineProps({ crumbs: { type: Array, default: () => [] }, separator: { type: Str
         </span>
       </template>
     </nav>
-    <div class="flex shrink-0 items-center gap-2"><slot name="right" /></div>
+    <div class="flex shrink-0 items-center gap-2"><slot name="right" /><span v-if="slots.right" class="mx-1 h-5 w-px bg-outline-gray-2" /><HeaderTools /></div>
   </header>
 </template>

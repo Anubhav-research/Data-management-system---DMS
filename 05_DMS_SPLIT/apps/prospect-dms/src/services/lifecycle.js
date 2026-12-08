@@ -26,7 +26,7 @@ export function assertRoom(userId, adding = 1) {
   if (plCount(userId) + adding > LIMITS.PL_LIMIT) {
     const u = db().userById(userId)
     // Exact wording not in sources (OPEN_QUESTIONS E7) - placeholder
-    throw new RuleError(`${u?.name || 'This specialist'} has reached the Prospect and Lead limit of ${LIMITS.PL_LIMIT}. Please free space first. [wording TBD]`)
+    throw new RuleError(`${u?.name || 'This specialist'} has reached the Prospect and Lead limit of ${LIMITS.PL_LIMIT}. Please free space first.`)
   }
 }
 
@@ -82,8 +82,8 @@ export function holdsFamilyNumber(c) {
 export function holdPoolRecord(c, why = 'family') {
   if (c.poolHold) return
   c.poolHold = why; c.batchOf = null
-  raiseException('Matches an existing family', `${clientName(c)} (${c.id}) holds a number or PAN of an existing client family. Taken out of the Pool. [wording TBD]`, { clientId: c.id })
-  db().addActivity(c.id, 'stage', 'Taken out of the Pool: matches an existing client family [wording TBD]')
+  raiseException('Matches an existing family', `${clientName(c)} (${c.id}) holds a number or PAN of an existing client family. Taken out of the Pool.`, { clientId: c.id })
+  db().addActivity(c.id, 'stage', 'Taken out of the Pool: matches an existing client family')
 }
 function toInactivePool(c) {
   c.stage = 'Pool'; c.poolState = 'Inactive'; c.inactiveUntil = now() + LIMITS.INACTIVE_POOL_DAYS * DAY; c.batchOf = null
@@ -95,7 +95,7 @@ export function convertFromPool(c, to, ownerId) {
   c.everConverted = true // A4 applies only to records never converted (D06 §6.2.2)
   c.assignedTo = ownerId; c.takeoverDate = now(); c.batchOf = null; c.poolState = null
   c.lastCallAt = c.lastCallAt || now()
-  stageChange(c, to, `Moved to ${to}`)
+  stageChange(c, to, `moved it from Pool to ${to}`)
 }
 
 /** Release to Pool from any stage (T-05, T-11; PL-009, PL-012). Returns 'Junk' if A5 fires. */
@@ -112,17 +112,20 @@ export function releaseToPool(c, reason = 'Release to Pool') {
   const prevOwner = c.assignedTo
   c.everConverted = true // it was a Prospect / Lead / Investor
   c.assignedTo = null; c.takeoverDate = null; c.msgWindowUntil = null; c.replyWindowUntil = null
-  c.freshViewAfter = now() // POOL-016 fresh view
   if (reason === 'Release to Pool') c.counters.releases++
-  stageChange(c, 'Pool', `${reason} from ${was}`)
+  stageChange(c, 'Pool', `${reason} from ${was}`) // seen by Admin only (fresh view below)
+  // POOL-016 fresh view: the next specialist starts from a clean history. Everything up to and including the
+  // release is hidden from non-Admin users; they see one neutral "Returned to the Pool" entry.
+  c.freshViewAfter = now() + 1
+  db().activities.push({ id: db().nextId('A'), clientId: c.id, at: c.freshViewAfter, actor: null, type: 'stage', text: 'Returned to the Pool' })
   if (c.counters.releases >= LIMITS.JUNK_RELEASES) { moveToJunk(c, 'System', 'Pool', '', 'A5'); return 'Junk' } // D06 §6.2.2 A5: returns to the Pool, then the Pool rule junks it
   if (recentCall) toInactivePool(c); else { c.poolState = 'Active'; c.inactiveUntil = null }
   c.prevOwner = prevOwner
   return c.poolState
 }
 
-export function moveToLead(c) { stageChange(c, 'Lead', 'Moved from Prospect to Lead') } // T-09 (clocks unchanged, PL-008)
-export function moveToProspect(c) { stageChange(c, 'Prospect', 'Moved from Lead to Prospect') }
+export function moveToLead(c) { stageChange(c, 'Lead', 'moved it from Prospect to Lead') } // T-09 (clocks unchanged, PL-008)
+export function moveToProspect(c) { stageChange(c, 'Prospect', 'moved it from Lead to Prospect') }
 
 // Prospect/Lead -> Investor: replaced by the conversion wizard and the F1 handover (services/handover.js).
 
@@ -153,7 +156,7 @@ export function verifyMemberPan(c, memberKey, value) {
 /** All-or-nothing 1500 check (D02 §3.11). */
 export function adminConvert(ids, to, advisorId) {
   const list = ids.map((id) => db().clientById(id))
-  if (list.some((c) => c.poolHold)) throw new RuleError('A selected record matches an existing client family and cannot be given out. [wording TBD]') // §6.7.4
+  if (list.some((c) => c.poolHold)) throw new RuleError('A selected record matches an existing client family and cannot be given out.') // §6.7.4
   assertRoom(advisorId, list.length)
   for (const c of list) {
     if (c.batchOf && c.batchOf !== advisorId) c.takenByAdminFrom = c.batchOf // D02 §3.12
@@ -202,6 +205,8 @@ export function poolJunkRule(c) {
  *  Calendar, pending approvals are cancelled and the requester is told [CONFIRM in D06], Activity records who did it. */
 export function moveToJunk(c, by = 'Admin', from = null, comment = '', rule = null) {
   const wasOwner = c.assignedTo
+  // an Investor Family remembers its family advisor: it can only be restored to them (product owner, 13 Nov 2026)
+  if (c.stage === 'Investor Family') c.familyAdvisor = wasOwner
   // GEN-010 / D02 §3.11: the full record is written to the CSV log first, with time and Admin's identity
   if (by === 'Admin') junkLogEntry(c, 'Moved to Junk', from || c.stage, comment)
   c.movedFrom = from || c.stage; c.movedOn = now(); c.movedBy = by; c.junkComment = comment; c.junkRule = rule
@@ -219,8 +224,9 @@ export function adminJunk(ids, comment = '') {
   const owners = {}
   for (const id of ids) {
     const c = db().clientById(id)
-    // DECISION-16 (default, confirm): no Junk from Investor Family / Unassigned Family
-    if (FAMILY_STAGES.includes(c.stage)) throw new RuleError('Investor Family and Unassigned Family records cannot be moved to Junk. [wording TBD]')
+    // Admin may junk an Investor Family (product owner, 13 Nov 2026); not while a conversion is still pending
+    if (c.stage === 'Unassigned Family') throw new RuleError('Unassigned Family records cannot be moved to Junk.')
+    if (c.stage === 'Investor Family' && c.members.some((m) => m.investor?.status === 'Pending')) throw new RuleError(`${clientName(c)}: a conversion to Investor is still pending. Try again once it is confirmed.`)
   }
   for (const id of ids) { const c = db().clientById(id); const o = moveToJunk(c, 'Admin', null, comment); if (o) owners[o] = (owners[o] || 0) + 1 }
   for (const [u, n] of Object.entries(owners)) notify(u, 'JUNK', `Admin moved ${n} of your records to Junk.`) // D06 §6.3
@@ -234,6 +240,8 @@ export function restoreBlockers(ids) {
   return ids.map((id) => db().clientById(id)).filter((c) => allNumbers(c).some((n) => ownedNums.has(n)) || c.members.some((m) => m.pan && ownedPans.has(m.pan)))
 }
 export function restoreFromJunk(ids) {
+  const fam = ids.map((id) => db().clientById(id)).filter((c) => c.movedFrom === 'Investor Family')
+  if (fam.length) throw new RuleError(`${fam.map(clientName).join(', ')}: an Investor Family goes back only to Investor Family, with its family IS. Nothing was restored.`)
   const blocked = restoreBlockers(ids)
   if (blocked.length) throw new RuleError(`Restore is blocked: ${blocked.map(clientName).join(', ')} now match${blocked.length === 1 ? 'es' : ''} a record owned by a specialist (number or PAN). Nothing was restored.`)
   for (const id of ids) {
@@ -247,11 +255,31 @@ export function restoreFromJunk(ids) {
   }
 }
 
+/** Restore an Investor Family from Junk: only to its family advisor (the investor's advisor; kept up to date by the
+ *  family log while in Junk). Nobody else can be chosen (product owner, 13 Nov 2026). */
+export function familyRestoreTargets(ids) {
+  return ids.map((id) => db().clientById(id)).map((c) => ({ c, advisor: db().userById(c.familyAdvisor) }))
+}
+export function restoreFamiliesFromJunk(ids) {
+  const list = familyRestoreTargets(ids)
+  const bad = list.find((x) => x.c.movedFrom !== 'Investor Family')
+  if (bad) throw new RuleError(`${clientName(bad.c)} was not an Investor Family. Use Restore to Pool.`)
+  const noAdv = list.filter((x) => !x.advisor || !x.advisor.active || !x.advisor.switches?.dms)
+  if (noAdv.length) throw new RuleError(`No active family IS for ${noAdv.map((x) => clientName(x.c)).join(', ')}. Nothing was restored.`)
+  for (const { c, advisor } of list) {
+    junkLogEntry(c, 'Restored', 'Investor Family')
+    c.junkRule = null; c.junkComment = ''; c.movedFrom = null; c.assignedTo = advisor.id
+    c.ownershipHistory = [...(c.ownershipHistory || []).map((h) => ({ ...h, to: h.to || now() })), { userId: advisor.id, from: now(), to: null }]
+    stageChange(c, 'Investor Family', `Restored from Junk to Investor Family, with the family IS ${advisor.name}`)
+    notify(advisor.id, 'FAM-ASSIGNED', `The family of ${clientName(c)} (${c.familyId}) was restored from Junk to your Investor Family list.`, { path: `/record/${c.id}` }, [c.id])
+  }
+}
+
 /** Admin bulk "Assign to" on Prospect / Lead lists: record stays at the same stage (X04 BULK_ACTIONS).
  *  New takeover date, clocks restart, 1500 all-or-nothing (D02 §4.12). */
 export function adminAssign(ids, userId) {
   const list = ids.map((id) => db().clientById(id))
-  if (list.some((c) => FAMILY_STAGES.includes(c.stage))) throw new RuleError('An Investor Family follows the investor\'s advisor. It cannot be assigned here. [wording TBD]') // split prompt §6.4
+  if (list.some((c) => FAMILY_STAGES.includes(c.stage))) throw new RuleError('An Investor Family follows the investor\'s IS. It cannot be assigned here.') // split prompt §6.4
   const pl = list.filter((c) => ['Prospect', 'Lead'].includes(c.stage)).length
   if (pl) assertRoom(userId, pl)
   for (const c of list) {
@@ -341,6 +369,6 @@ export function familyReminders(userId) {
   for (const c of due) {
     c.familyReminderAt = now()
     const tl = db().userById(userId)?.reportsTo
-    notify([userId, tl], 'FAM-REM', `No call to the family of ${clientName(c)} (${c.familyId}) for 12 months. [wording TBD]`, { path: `/record/${c.id}` })
+    notify([userId, tl], 'FAM-REM', `No call to the family of ${clientName(c)} (${c.familyId}) for 12 months.`, { path: `/record/${c.id}` })
   }
 }

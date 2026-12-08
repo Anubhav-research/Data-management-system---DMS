@@ -112,9 +112,11 @@ function applyRequest(req) {
     return
   }
   if (req.category === 'Group Member' && req.payload.op === 'remove') return applyRemoval(c, req.payload)
+  const emailed = new Set()
   for (const ch of req.changes) {
     const m = c.members.find((x) => x.key === ch.memberKey); if (!m) continue
     if (ch.section === 'identity') m[ch.field] = ch.new
+    if (ch.section === 'email' && ch.kind !== 'delete') emailed.add(ch.memberKey)
     if (ch.section === 'contact' || ch.section === 'email') {
       const rows = ch.section === 'contact' ? m.contacts : m.emails
       const row = rows.find((x) => x.id === ch.rowId)
@@ -123,6 +125,7 @@ function applyRequest(req) {
       if (ch.kind === 'delete') { const i = rows.findIndex((x) => x.id === ch.rowId); if (i > -1) rows.splice(i, 1) }
     }
   }
+  if (emailed.size) import('./meetings').then((M) => { for (const k of emailed) M.onEmailApproved(c.id, k) })
 }
 
 /** Remove group members (D03 §21). payload: { op:'remove', memberKeys, mode:'together'|'separate', primaryKey, destination, destinations } */

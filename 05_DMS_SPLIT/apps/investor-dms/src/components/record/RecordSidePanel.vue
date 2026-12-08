@@ -11,6 +11,7 @@ import { phoneBook, startCall, windowOpen } from '@/services/calls'
 import { clientName, fullName, remDays } from '@/services/lifecycle'
 import { isSupervisor, isAdmin } from '@/services/access'
 import { fmtPanelDate, now } from '@/utils/format'
+import { clientMeetingsLine } from '@/services/meetings'
 
 const props = defineProps({ client: Object, readonly: Boolean })
 const emit = defineEmits(['open-tab'])
@@ -20,7 +21,8 @@ const p = computed(() => c.value.members[0])
 const openSec = ref({ primary: true, group: true, owner: true })
 const customerType = computed(() => { const pan = p.value.pan || p.value.extra?.pan; return pan && pan.length >= 4 ? CUSTOMER_TYPE_BY_PAN[pan[3].toUpperCase()] || '-' : '-' })
 const mobiles = computed(() => p.value.contacts.filter((x) => x.mobile && !x.pendingAdd))
-const nextEvent = computed(() => db.events.filter((e) => e.clientId === c.value.id && !e.cancelled && e.start > now()).sort((a, b) => a.start - b.start)[0])
+const nextEvent = computed(() => db.events.filter((e) => e.clientId === c.value.id && !e.cancelled && !e.meeting?.tba && e.start > now()).sort((a, b) => a.start - b.start)[0])
+const meetingsLine = computed(() => clientMeetingsLine(c.value)) // DECISION-MEET-V1-12 (default, confirm)
 const canCall = computed(() => !props.readonly && ['Pool', 'Prospect', 'Lead', 'Investor'].includes(c.value.stage))
 const book = computed(() => phoneBook(c.value))
 const showPool = computed(() => c.value.stage === 'Pool')
@@ -34,7 +36,7 @@ const tagClass = (t) => (t === 'PRIMARY' ? 'border-outline-blue-3 bg-surface-blu
 </script>
 <template>
   <aside class="dms-scroll hidden w-[310px] shrink-0 overflow-y-auto border-l bg-surface-base md:block">
-    <div class="flex h-[46px] items-center border-b px-5 text-base font-medium text-ink-gray-8 tabular">{{ c.stage === 'Investor' || c.stage === 'Unassigned' ? c.cid : c.id }}</div>
+    <div class="flex h-[46px] items-center border-b px-5 text-base font-medium text-ink-gray-8 tabular" title="Family ID" data-testid="panel-family-id">{{ c.familyId || c.cid || c.id }}</div>
     <div class="flex gap-3 border-b px-5 py-4">
       <div class="flex size-12 shrink-0 items-center justify-center rounded-6 bg-surface-gray-3 text-xl text-ink-gray-6">{{ (p.first_name || '?')[0] }}</div>
       <div class="min-w-0">
@@ -82,6 +84,7 @@ const tagClass = (t) => (t === 'PRIMARY' ? 'border-outline-blue-3 bg-surface-blu
           <dt class="text-ink-gray-6">Call Status</dt><dd class="text-right text-ink-gray-7">{{ c.callStatus || '-' }}</dd>
           <dt class="text-ink-gray-6">Last Called</dt><dd class="text-right text-ink-gray-7">{{ fmtPanelDate(c.lastCallAt) }}</dd>
           <dt class="text-ink-gray-6">Event</dt><dd class="text-right text-ink-gray-7">{{ nextEvent ? fmtPanelDate(nextEvent.start) : '-' }}</dd>
+          <template v-if="meetingsLine"><dt class="text-ink-gray-6">Meetings</dt><dd class="text-right text-ink-gray-7" data-testid="panel-meetings">{{ meetingsLine }}</dd></template>
         </template>
         <template v-if="c.stage === 'Investor' || c.stage === 'Unassigned'">
           <dt class="text-ink-gray-6">Inv. Status</dt><dd class="text-right text-ink-gray-7">{{ c.invStatus || '-' }}</dd>
@@ -102,16 +105,14 @@ const tagClass = (t) => (t === 'PRIMARY' ? 'border-outline-blue-3 bg-surface-blu
         <p v-if="c.members.length < 2" class="text-ink-gray-5">No group members.</p>
       </div>
     </div>
-    <!-- Ownership (supervisor-only fields, GEN-006) -->
-    <div v-if="isSupervisor() && c.stage !== 'Pool'" class="border-t px-5 py-3">
+    <!-- Ownership (supervisors and Admin, GEN-006; Original Source is Admin only): Assigned To is in the record header; Data Code and Source IS stay here -->
+    <div v-if="(isSupervisor() || isAdmin()) && c.stage === 'Investor'" class="border-t px-5 py-3">
       <button class="flex w-full items-center gap-1.5 py-1 text-lg text-ink-gray-8" @click="openSec.owner = !openSec.owner"><span :class="openSec.owner ? 'lucide-chevron-down' : 'lucide-chevron-right'" class="size-4" />Ownership</button>
       <dl v-if="openSec.owner" class="mt-1 grid grid-cols-[110px_1fr] gap-y-2 pl-5 text-sm">
-        <dt class="text-ink-gray-6">Assigned To</dt><dd class="text-right text-ink-gray-7">{{ db.userById(c.assignedTo)?.name || '-' }}<div v-if="isAdmin() && db.userById(c.assignedTo)" class="text-xs tabular text-ink-gray-5">{{ db.userById(c.assignedTo).mhf_id }}</div></dd>
-        <template v-if="c.stage === 'Investor'"><dt class="text-ink-gray-6">Data Code</dt><dd class="text-right text-ink-gray-7">{{ c.dataCode || '-' }}</dd>
-          <dt class="text-ink-gray-6">Source IS</dt><dd class="text-right text-ink-gray-7">{{ db.userById(c.sourceIs)?.name || '-' }}<div v-if="isAdmin() && db.userById(c.sourceIs)" class="text-xs tabular text-ink-gray-5">{{ db.userById(c.sourceIs).mhf_id }}</div></dd></template>
-        <dt class="text-ink-gray-6">Rem. Days</dt><dd class="text-right text-ink-gray-7">{{ remDays(c) ?? '-' }}</dd>
+        <dt class="text-ink-gray-6">Data Code</dt><dd class="text-right text-ink-gray-7">{{ c.dataCode || '-' }}</dd>
+        <dt class="text-ink-gray-6">Source IS</dt><dd class="text-right text-ink-gray-7">{{ db.userById(c.sourceIs)?.name || '-' }}<div v-if="db.userById(c.sourceIs)" class="text-xs tabular text-ink-gray-5">{{ db.userById(c.sourceIs).mhf_id }}</div></dd>
+        <template v-if="isAdmin()"><dt class="text-ink-gray-6">Original Source</dt><dd class="text-right text-ink-gray-7" data-testid="original-source">{{ c.originalSource || 'Not available' }}</dd></template>
       </dl>
-      <p class="mt-2 pl-5 text-xs text-ink-gray-4">Supervisor-only section (not in Figma panel; GEN-006 columns).</p>
     </div>
   </aside>
 </template>

@@ -12,7 +12,9 @@ const targets = [
   ['p-api', `http://127.0.0.1:${env.P_API_PORT}/api/reset`, env.P_API_KEY, ['services/p-api/data']],
   ['i-api', `http://127.0.0.1:${env.I_API_PORT}/api/reset`, env.I_API_KEY, ['services/i-api/data']],
   ['bridge', `http://127.0.0.1:${env.BRIDGE_PORT}/reset`, null, []],
+  ['content', `http://127.0.0.1:${env.CONTENT_PORT}/content/reset`, env.P_API_KEY, ['services/content/data']],
   ['tp-sim', `http://127.0.0.1:${env.TP_SIM_PORT}/console/reset`, null, ['services/tp-sim/data']],
+  ['meet-sim', `http://127.0.0.1:${env.MEET_SIM_PORT}/console/reset`, null, ['services/meet-sim/data']],
 ]
 for (const [name, url, key, dirs] of targets) {
   if (await call(url, key)) { console.log(`${name}: reset through its API`); continue }

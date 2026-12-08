@@ -52,10 +52,33 @@ export function send(res, status, body, headers = {}) {
 export function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = []; let size = 0
-    req.on('data', (c) => { size += c.length; if (size > 20e6) { reject(new Error('too large')); req.destroy() } else chunks.push(c) })
+    req.on('data', (c) => { size += c.length; if (size > 150e6) { reject(new Error('too large')); req.destroy() } else chunks.push(c) })
     req.on('end', () => { const s = Buffer.concat(chunks).toString('utf8'); try { resolve(s ? JSON.parse(s) : {}) } catch { reject(new Error('bad json')) } })
     req.on('error', reject)
   })
+}
+
+/** Raw request body (an upload chunk), refused above `limit` bytes. */
+export function readRaw(req, limit = 16e6) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let size = 0
+    req.on('data', (c) => { size += c.length; if (size > limit) { reject(Object.assign(new Error('chunk too large'), { status: 413 })); req.destroy() } else chunks.push(c) })
+    req.on('end', () => resolve(Buffer.concat(chunks)))
+    req.on('error', reject)
+  })
+}
+
+/** Streams a stored media file, honouring a Range header so a player can seek inside long recordings. */
+export function serveFile(req, res, file, mime, extra = {}) {
+  const size = fs.statSync(file).size
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || '').trim())
+  const base = { 'content-type': mime, 'accept-ranges': 'bytes', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', ...extra }
+  if (!m || (m[1] === '' && m[2] === '')) { res.writeHead(200, { ...base, 'content-length': size }); return fs.createReadStream(file).pipe(res) }
+  let start = m[1] === '' ? Math.max(0, size - Number(m[2])) : Number(m[1])
+  let end = m[1] !== '' && m[2] !== '' ? Math.min(Number(m[2]), size - 1) : size - 1
+  if (start >= size || start > end) { res.writeHead(416, { 'content-range': `bytes */${size}` }); return res.end() }
+  res.writeHead(206, { ...base, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 })
+  fs.createReadStream(file, { start, end }).pipe(res)
 }
 
 /** Tiny router: routes = [[method, /regex/, handler(req,res,match,url)]] */

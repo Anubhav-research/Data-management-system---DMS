@@ -2,30 +2,35 @@
 // Settings modal, as Frappe CRM Settings.vue: grouped left navigation, page on the right.
 // Opened from the user dropdown (Settings) or a /settings/<page> link.
 import { computed, defineAsyncComponent, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { canSeeBulkMeets } from '@/services/meetings'
 import { Dialog } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { SETTINGS_TABS } from '@/services/access'
 import { showSettings, activeSettingsPage } from '@/composables/settings'
 import { flowOn } from '@/services/bridge'
 
-const db = useDb()
+const db = useDb(); const router = useRouter()
 const PAGES = {
   profile: defineAsyncComponent(() => import('@/pages/settings/Profile.vue')),
   preferences: defineAsyncComponent(() => import('@/pages/settings/Preferences.vue')),
   defaults: defineAsyncComponent(() => import('@/pages/settings/Defaults.vue')),
   calendar: defineAsyncComponent(() => import('@/pages/settings/CalendarSettings.vue')),
+  meetings: defineAsyncComponent(() => import('@/pages/settings/MeetingSettings.vue')),
   users: defineAsyncComponent(() => import('@/pages/settings/Users.vue')),
   templates: defineAsyncComponent(() => import('@/pages/settings/Templates.vue')),
   'is-mapping': defineAsyncComponent(() => import('@/pages/settings/ISMapping.vue')),
   'pool-sources': defineAsyncComponent(() => import('@/pages/settings/PoolSources.vue')),
   import: defineAsyncComponent(() => import('@/pages/settings/Import.vue')),
-  'data-boundary': defineAsyncComponent(() => import('@/pages/settings/DataBoundary.vue')),
   'family-advisor': defineAsyncComponent(() => import('@/pages/settings/FamilyAdvisor.vue')),
 }
 // 'Update family advisor' shows only while the family log (F2) is switched off (split prompt §6.6)
-const tabs = computed(() => SETTINGS_TABS.filter((t) => !t.admin || db.me?.role === 'Admin').map((t) => ({ ...t, items: t.items.filter((i) => !i.onlyWhenF2Off || !flowOn('F2')) })))
+const tabs = computed(() => SETTINGS_TABS.filter((t) => !t.admin || db.me?.role === 'Admin').map((t) => ({ ...t, items: t.items.filter((i) => (!i.onlyWhenF2Off || !flowOn('F2')) && (i.when !== 'bulkMeets' || canSeeBulkMeets())) })))
 const allowed = computed(() => tabs.value.flatMap((t) => t.items.map((i) => i.key)))
 const active = computed(() => (allowed.value.includes(activeSettingsPage.value) ? activeSettingsPage.value : 'profile'))
+function pick(item) { if (item.to) { showSettings.value = false; router.push(item.to) } else activeSettingsPage.value = item.key }
+// a /settings/<page> link to a page that has its own address goes there
+watch(activeSettingsPage, (k) => { const it = tabs.value.flatMap((t) => t.items).find((i) => i.key === k); if (it?.to && showSettings.value) pick(it) })
 // switching to a non-Admin user while open falls back to Profile
 watch(() => db.sessionUserId, () => { if (!allowed.value.includes(activeSettingsPage.value)) activeSettingsPage.value = 'profile' })
 </script>
@@ -43,7 +48,7 @@ watch(() => db.sessionUserId, () => { if (!allowed.value.includes(activeSettings
               <button v-for="item in tab.items" :key="item.key" type="button" :data-page="item.key"
                 class="flex h-7 shrink-0 items-center gap-2 whitespace-nowrap rounded-4 px-2 text-left text-base text-ink-gray-8 transition-colors"
                 :class="active === item.key ? 'bg-surface-base shadow-sm' : 'hover:bg-surface-gray-3'"
-                @click="activeSettingsPage = item.key">
+                @click="pick(item)">
                 <span :class="item.icon" class="size-4 shrink-0 text-ink-gray-7" />{{ item.label }}
               </button>
             </nav>

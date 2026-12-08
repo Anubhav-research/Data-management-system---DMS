@@ -53,7 +53,7 @@ export function togglePin(n, where) {
   if (list.includes(me)) { n.pins[where] = list.filter((u) => u !== me); return false }
   const limit = where === 'home' ? LIMITS.PIN_HOME : LIMITS.PIN_CLIENT
   const mine = db().notes.filter((x) => (where === 'client' ? x.clientId === n.clientId : true) && isPinned(x, where))
-  if (mine.length >= limit) throw new RuleError(`You can pin up to ${limit} notes ${where === 'home' ? 'on the Notes screen' : 'in this client'}. Please unpin one first. [wording TBD]`)
+  if (mine.length >= limit) throw new RuleError(`You can pin up to ${limit} notes ${where === 'home' ? 'on the Notes screen' : 'in this client'}. Please unpin one first.`)
   n.pins[where] = [...list, me]
   return true
 }

@@ -50,12 +50,12 @@ function control(f) {
       </div>
     </template>
     <template #default="{ close }">
-      <div class="min-w-72 p-2 sm:min-w-[400px]">
+      <div class="min-w-72 p-2 sm:min-w-[460px]">
         <template v-if="filters.length">
           <div v-for="(f, i) in filters" :key="i" class="mb-3 flex items-center justify-between gap-2">
             <div class="flex items-center gap-2">
               <div class="w-12 pl-2 text-end text-base text-ink-gray-5">{{ i === 0 ? 'Where' : 'And' }}</div>
-              <div class="w-[140px] [&_[data-slot=trigger]]:w-full">
+              <div class="w-[200px] [&_[data-slot=trigger]]:w-full">
                 <Combobox trigger="button" :model-value="f.field" :options="fieldOptions" placeholder="Field" @update:selected-option="(o) => changeField(i, o)" />
               </div>
               <div class="w-[120px] [&_[data-slot=trigger]]:w-full">

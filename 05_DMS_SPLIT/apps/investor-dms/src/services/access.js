@@ -10,10 +10,21 @@ export const isIS = () => role() === 'IS'
 export const isSupervisor = () => ['TL', 'VP', 'President', 'Admin'].includes(role())
 
 /** All users below `userId` in the reports-to tree (downline). */
+// people grouped by who they report to, built once per run (with 200+ people the old walk re-read the whole user
+// list for every person in the tree, on every check); same answer, same order
+let reportsCache = null
+function reportsTo() {
+  if (!reportsCache) {
+    reportsCache = new Map()
+    for (const u of useDb().users) (reportsCache.get(u.reportsTo) || reportsCache.set(u.reportsTo, []).get(u.reportsTo)).push(u.id)
+    queueMicrotask(() => { reportsCache = null })
+  }
+  return reportsCache
+}
 export function downline(userId) {
-  const db = useDb()
+  const by = reportsTo()
   const out = []
-  const walk = (id) => db.users.filter((u) => u.reportsTo === id).forEach((u) => { out.push(u.id); walk(u.id) })
+  const walk = (id) => (by.get(id) || []).forEach((u) => { out.push(u); walk(u) })
   walk(userId)
   return out
 }
@@ -39,7 +50,6 @@ export const NAV = [
   { key: 'notifications', label: 'Notifications', icon: 'lucide-bell', action: 'notifications' },
   { key: 'dashboard', label: 'Dashboard', icon: 'lucide-layout-dashboard', to: '/dashboard' },
   { key: 'investors', label: 'Investors', icon: 'lucide-banknote', to: '/investors' },
-  { key: 'unassigned', label: 'Unassigned Investors', icon: 'lucide-user-x', to: '/unassigned', admin: true },
   { key: 'deals', label: 'Deals', icon: 'lucide-handshake', to: '/deals' },
   { key: 'notes', label: 'Notes', icon: 'lucide-file-text', to: '/notes' },
   { key: 'tasks', label: 'Tasks', icon: 'lucide-circle-check', to: '/tasks' },
@@ -48,7 +58,8 @@ export const NAV = [
   { key: 'call-logs', label: 'Call Logs', icon: 'lucide-phone', to: '/call-logs' },
   { key: 'whatsapp-logs', label: 'WhatsApp Logs', icon: 'icon-whatsapp', to: '/whatsapp-logs' },
   { key: 'email-logs', label: 'Email Logs', icon: 'lucide-mail', to: '/email-logs' },
-  { key: 'junk', label: 'Junk', icon: 'lucide-trash-2', to: '/junk', admin: true },
+  { key: 'unassigned', label: 'Unassigned Investors', icon: 'lucide-user-x', to: '/unassigned', admin: true },
+  { key: 'junk', label: 'Junk', icon: 'lucide-trash-2', to: '/junk', admin: true, bottom: true }, // pinned above Collapse, red icon
 ]
 // Settings modal, grouped as in Frappe CRM Settings.vue (product owner, 06 Nov 2026).
 // User Configuration is for everyone; the rest is Admin-only (ROLE-004; D06 admin screens have no switch, §9).
@@ -60,6 +71,9 @@ export const SETTINGS_TABS = [
   { label: 'System Configuration', admin: true, items: [
     { key: 'defaults', label: 'Defaults', icon: 'lucide-monitor-cog' },
     { key: 'calendar', label: 'Calendar', icon: 'lucide-calendar' },
+    { key: 'meetings', label: 'Meetings', icon: 'lucide-video' },
+    // PROMPT_MEETINGS_V2 §4: opens the Bulk Meets page (Admin; in Investor DMS read-only, while a meet reaches investors)
+    { key: 'bulk-meets', label: 'Bulk Meets', icon: 'lucide-presentation', to: '/bulk-meets', when: 'bulkMeets' },
   ] },
   { label: 'User Management', admin: true, items: [
     { key: 'users', label: 'User Access', icon: 'lucide-user-cog' },
@@ -69,7 +83,6 @@ export const SETTINGS_TABS = [
   ] },
   { label: 'DMS Operations', admin: true, items: [
     { key: 'is-mapping', label: 'IS Mapping', icon: 'lucide-arrow-left-right' },
-    { key: 'data-boundary', label: 'Data Boundary', icon: 'lucide-shield-check' },
   ] },
 ]
 export const SETTINGS_PAGES = SETTINGS_TABS.flatMap((t) => t.items.map((i) => ({ ...i, admin: !!t.admin })))
@@ -85,6 +98,9 @@ export function canAccessPath(path) {
     return !!page && (!page.admin || u.role === 'Admin')
   }
   if (path.startsWith('/unassigned') || path.startsWith('/junk')) return u.role === 'Admin'
+  if (path.startsWith('/dashboard-lab')) return u.role === 'Admin' // design review page
+  if (path === '/bulk-meets' || path.startsWith('/bulk-meets?')) return u.role === 'Admin' // Settings → Bulk Meets (PROMPT_MEETINGS_V2 §4)
+  if (path.startsWith('/exceptions')) return u.role === 'Admin' // Dashboard drill-down, Admin operations
   return true
 }
 

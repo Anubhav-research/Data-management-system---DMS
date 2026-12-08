@@ -17,7 +17,7 @@ export function raiseException(type, text, refs = {}) {
   if (refs.ref && s.exceptions.some((e) => !e.resolved && e.type === type && e.ref === refs.ref)) return null
   const e = { id: s.nextId('EXC'), type, text, at: now(), resolved: false, ...refs }
   s.exceptions.unshift(e)
-  notify(admins(), 'EXC', `${type}: ${text}`, { path: '/settings/data-boundary' })
+  notify(admins(), 'EXC', `${type}: ${text}`)
   return e
 }
 export function resolveException(id, note = '') {
@@ -53,23 +53,24 @@ function toMember(p, key) {
 
 /** Inv Status from the platform (D02 §5.2.4): Prospect Investor if no investment, else Active / Inactive by date. */
 async function platformStatus(cids) {
-  let last = null; let aum = 0
+  let last = null; let aum = 0; let total = 0 // total: the lifetime amount invested on the platform
   for (const cid of cids) {
     const r = await tp('GET', `/tp/profile/${encodeURIComponent(cid)}`)
     if (!r.ok) continue
     aum += r.data.aum || 0
+    total += (r.data.investments || []).reduce((t, i) => t + (i.amount || 0), 0)
     if (r.data.lastInvestment && (!last || r.data.lastInvestment.date > last.date)) last = r.data.lastInvestment
   }
-  if (!last) return { invStatus: 'Prospect', invClockStart: now(), lastInvDate: null, lastInvProduct: null, lastInvAmount: null, aum }
+  if (!last) return { invStatus: 'Prospect', invClockStart: now(), lastInvDate: null, lastInvProduct: null, lastInvAmount: null, aum, totalInvested: total || null, invested: aum ? Math.min(total || aum, aum) : null }
   const active = now() - last.date < LIMITS.ACTIVE_MONTHS * 30.44 * DAY
-  return { invStatus: active ? 'Active' : 'Inactive', invClockStart: last.date, lastInvDate: last.date, lastInvProduct: last.product, lastInvAmount: last.amount, aum }
+  return { invStatus: active ? 'Active' : 'Inactive', invClockStart: last.date, lastInvDate: last.date, lastInvProduct: last.product, lastInvAmount: last.amount, aum, totalInvested: total || null, invested: aum ? Math.min(total || aum, aum) : null }
 }
 
 function blankGroup(id, familyId, platformFamilyId) {
   return {
     id, cid: id, familyId, platformFamilyId, stage: 'Investor', members: [], verifiedKeys: [],
     poolState: null, inactiveUntil: null, batchOf: null, assignedTo: null, sourceIs: null, dataCode: null, prevDataCode: null,
-    takeoverDate: now(), lastCallAt: null, callStatus: null, unassignedSince: null, totalCalls: 0, source: 'Prospect DMS handover', importDate: now(),
+    takeoverDate: now(), lastCallAt: null, callStatus: null, unassignedSince: null, totalCalls: 0, source: 'Prospect DMS', importDate: now(),
     movedFrom: null, movedOn: null, movedBy: null, msgWindowUntil: null, replyWindowUntil: null,
     counters: { notConnected: 0, notInterested: 0, releases: 0, poolCalls: 0 }, ownershipHistory: [], documents: [], createdAt: now(), handoverIds: [],
   }
@@ -83,7 +84,7 @@ function applyHandover(h, contract, status) {
   // 3. PAN already exists in Investor DMS -> reject, Admin exception
   const dup = h.members.find((m) => pans.has(String(m.pan).toUpperCase()))
   if (dup) {
-    raiseException('Duplicate investor', `Handover ${h.handoverId}: PAN of ${dup.firstName} ${dup.lastName} already exists in Investor DMS. Rejected. [wording TBD]`, { ref: h.handoverId })
+    raiseException('Duplicate investor', `Handover ${h.handoverId}: PAN of ${dup.firstName} ${dup.lastName} already exists in Investor DMS. Rejected.`, { ref: h.handoverId })
     return { status: 'Rejected', reasonCode: 'DUPLICATE_INVESTOR', dropped }
   }
   const advisor = s.users.find((u) => u.mhf_id === h.convertingAdvisorMhfId && u.active)
@@ -92,6 +93,8 @@ function applyHandover(h, contract, status) {
   const pf = h.members[0]?.platformFamilyId
   let c = s.clients.find((x) => x.familyId === h.familyId && ['Investor', 'Unassigned'].includes(x.stage) && (!x.platformFamilyId || x.platformFamilyId === pf))
   const joined = !!c
+  // another investor group of the same DMS family but a different platform family -> this one is a separate group
+  const sibling = !c && s.clients.find((x) => x.familyId === h.familyId && ['Investor', 'Unassigned'].includes(x.stage) && x.platformFamilyId && x.platformFamilyId !== pf)
   if (!c) {
     const primaryRef = h.investorPrimary
     const ordered = [...h.members].sort((a, b) => (a.personRef === primaryRef ? -1 : b.personRef === primaryRef ? 1 : 0))
@@ -100,26 +103,36 @@ function applyHandover(h, contract, status) {
     Object.assign(c, status)
     // 5. Assigned To = converting advisor; Source IS = converting advisor; Data Code = that advisor's own code
     c.assignedTo = advisor?.id || null; c.sourceIs = advisor?.id || null; c.dataCode = advisor?.dataCodes?.[0] || null
+    c.originalSource = h.sourceName || null // contract 1.1.0; older handovers and migrated investors have none
     if (!advisor) { c.stage = 'Unassigned'; c.unassignedSince = now() }
     c.ownershipHistory = advisor ? [{ userId: advisor.id, dataCode: c.dataCode, from: now(), to: null }] : []
     s.clients.unshift(c)
   } else {
     const n = c.members.length
     h.members.forEach((p, i) => c.members.push(toMember(p, 'm' + (n + i))))
+    // joined an Unassigned group: it returns to the converting IS with its next new investment (product owner, 14 Nov 2026)
+    if (c.stage === 'Unassigned' && advisor) c.restoreTo = advisor.id
     if (status.lastInvDate && (!c.lastInvDate || status.lastInvDate > c.lastInvDate)) Object.assign(c, { lastInvDate: status.lastInvDate, lastInvProduct: status.lastInvProduct, lastInvAmount: status.lastInvAmount, invStatus: status.invStatus })
     c.aum = (c.aum || 0) + (status.aum || 0)
+    if (status.totalInvested) c.totalInvested = (c.totalInvested || 0) + status.totalInvested
+    if (status.invested) c.invested = (c.invested || 0) + status.invested
   }
   c.verifiedKeys = c.members.map((m) => m.key)
   c.handoverIds = [...(c.handoverIds || []), h.handoverId]
   // 7. Activity starts with one line only; every other tab starts empty (decision 8)
   const conv = s.users.find((u) => u.mhf_id === h.convertingAdvisorMhfId)
   const d = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
-  s.activities.push({ id: s.nextId('A'), clientId: c.id, at: now(), actor: null, type: 'stage', text: `Received from Prospect DMS on ${d}. Converted by ${conv?.name || h.convertingAdvisorName} (${h.convertingAdvisorMhfId})${actedBy ? `, acted by ${actedBy.name} (${actedBy.mhf_id})` : ''}. Handover ${h.handoverId}.${joined ? ` ${h.members.length} member(s) joined this investor group.` : ''} [wording TBD]` })
+  s.activities.push({ id: s.nextId('A'), clientId: c.id, at: now(), actor: null, type: 'stage', text: `Received from Prospect DMS on ${d}. Converted by ${conv?.name || h.convertingAdvisorName} (${h.convertingAdvisorMhfId})${actedBy ? `, acted by ${actedBy.name} (${actedBy.mhf_id})` : ''}.${joined ? ` ${h.members.length} member(s) joined this investor group.` : ''}${sibling ? ` Registered in a different family on the Transaction Platform than ${clientName(sibling)}'s investor group, so this is a separate investor group.` : ''}` })
   // "Needs Data Code": nothing is lost, Admin is told
-  if (!advisor) raiseException('Needs Data Code', `Handover ${h.handoverId}: advisor ${h.convertingAdvisorMhfId} is not an active user of Investor DMS. The investor is in Unassigned Investors. [wording TBD]`, { ref: h.handoverId, clientId: c.id })
-  else if (!c.dataCode) raiseException('Needs Data Code', `Handover ${h.handoverId}: ${advisor.name} (${advisor.mhf_id}) has no Data Code. Investor ${clientName(c)} needs one. [wording TBD]`, { ref: h.handoverId, clientId: c.id })
+  if (!advisor) raiseException('Needs Data Code', `Handover ${h.handoverId}: IS ${h.convertingAdvisorMhfId} is not an active user of Investor DMS. The investor is in Unassigned Investors.`, { ref: h.handoverId, clientId: c.id })
+  else if (!c.dataCode) raiseException('Needs Data Code', `Handover ${h.handoverId}: ${advisor.name} (${advisor.mhf_id}) has no Data Code. Investor ${clientName(c)} needs one.`, { ref: h.handoverId, clientId: c.id })
   // 8. notify the advisor (Investor list with a silent filter)
-  if (advisor) for (const m of h.members) notify(advisor.id, 'INV-REG', `${m.firstName} ${m.lastName} has been registered as an Investor and added to your Investor list. Click to view. [wording TBD]`, { path: '/investors' }, [c.id])
+  if (advisor) for (const m of h.members) notify(advisor.id, 'INV-REG', `${m.firstName} ${m.lastName} has been registered as an Investor and added to your Investor list. Click to view.`, { path: '/investors' }, [c.id])
+  if (c.stage === 'Unassigned' && c.restoreTo) {
+    const u = s.users.find((x) => x.id === c.restoreTo)
+    if (status.lastInvDate && status.lastInvDate > (c.unassignedSince || 0) && u?.dataCodes?.length) restoreToConverter(c, u, 'the new family member has already invested')
+    else s.activities.push({ id: s.nextId('A'), clientId: c.id, at: now(), actor: null, type: 'owner', text: `A family member joined this Unassigned group. With the next new investment the group returns to ${u?.name || 'the converting specialist'}'s Investors.` })
+  }
   noteFamilyChange(c)
   return { status: 'Accepted', reasonCode: dropped.length ? 'FIELDS_DROPPED' : null, clientId: c.id, dropped }
 }
@@ -163,6 +176,12 @@ export async function sendAcks() {
   }
 }
 
+/** An Unassigned group that a family member joined goes back, as one group, to the specialist who converted that member. */
+function restoreToConverter(c, u, why) {
+  assignUnassigned([c.id], u.id, u.dataCodes[0], `Back to ${u.name}'s Investors: a family member converted by ${u.name} joined this group and ${why}.`, true)
+  c.restoreTo = null // assignUnassigned already notifies the specialist (N-14, with a filter to the group)
+}
+
 // ---------------- Platform investments (tp-sim) ----------------
 /** New investments update Inv Status; an Unassigned investor whose platform record names an employee is assigned
  *  to that employee (D06 §5.2). Each change goes to the family log. */
@@ -178,12 +197,16 @@ export async function pullInvestments() {
     if (!c) continue
     if (!c.lastInvDate || inv.date >= c.lastInvDate) Object.assign(c, { lastInvDate: inv.date, lastInvProduct: inv.product, lastInvAmount: inv.amount, invClockStart: inv.date, reassignedUntil: null })
     c.aum = (c.aum || 0) + inv.amount
+    c.totalInvested = (c.totalInvested || 0) + inv.amount
+    c.invested = (c.invested || 0) + inv.amount // a new investment adds to both: what was put in and what it is worth
     if (now() - inv.date < LIMITS.ACTIVE_MONTHS * 30.44 * DAY) c.invStatus = 'Active'
     s.activities.push({ id: s.nextId('A'), clientId: c.id, at: now(), actor: null, type: 'stage', text: `Investment on the Transaction Platform: ${inv.product}, ₹${Number(inv.amount).toLocaleString('en-IN')}.` })
-    if (c.stage === 'Unassigned') {
+    const back = c.stage === 'Unassigned' && c.restoreTo && s.users.find((x) => x.id === c.restoreTo && x.active)
+    if (back && back.dataCodes?.length) restoreToConverter(c, back, 'a new investment came in')
+    else if (c.stage === 'Unassigned') {
       const p = await tp('GET', `/tp/profile/${encodeURIComponent(inv.cid)}`)
       const u = p.ok && s.users.find((x) => x.mhf_id === p.data.advisorMhfId && x.active)
-      if (u && u.dataCodes?.length) assignUnassigned([c.id], u.id, u.dataCodes[0], `Assigned to ${u.name} by a platform investment naming this employee (D06 §5.2)`)
+      if (u && u.dataCodes?.length) assignUnassigned([c.id], u.id, u.dataCodes[0], `Assigned to ${u.name} by a platform investment naming this employee (D06 §5.2)`, true)
     }
     noteFamilyChange(c)
   }

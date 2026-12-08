@@ -1,0 +1,581 @@
+// meet-sim: a PRETEND meeting service - SIMULATOR, NOT A REAL SYSTEM. It stands in for Zoom (the company's bulk meets,
+// with one registration per person) and Google Meet (1-1 meetings), behind the contract in docs/MEETINGS_CONTRACT.md.
+// The websites reach it only through their own /meet proxy, which adds the website's key. The real integration replaces
+// this service behind the same routes; neither website changes.
+//
+// Data separation (compliance split, PROMPT_MEETINGS_V2 §16): a bulk meet itself (type, topic, date, links, audience, who
+// can invite, its messages and schedule) and the company settings are company data that both websites read. The employee
+// directory holds employees only. Registrations and 1-1 meetings are tagged with the website whose key created them, and
+// each website only ever gets its own back. Stats are counts only, never names. Console page: http://localhost:4106/
+import path from 'node:path'
+import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { loadEnv, serve, send, readBody, readJson, writeJson, serveFile } from '../lib/common.mjs'
+
+const env = loadEnv()
+const DIR = path.dirname(fileURLToPath(import.meta.url))
+const FILE = path.join(DIR, 'data', 'meet-db.json')
+const SAMPLES = path.join(DIR, 'samples')
+const MIN = 60000
+const SITES = { [env.P_API_KEY]: 'prospect', [env.I_API_KEY]: 'investor' }
+const CODES = { NO_PERMISSION: 403, ALREADY_REGISTERED: 409, EMAIL_ALREADY_REGISTERED: 409, REGISTRATION_CLOSED: 409, ITEM_LOCKED: 409, INVALID_EMAIL: 400, MEET_NOT_FOUND: 404, MEET_CANCELLED: 409, PROVIDER_DOWN: 503, FILE_TOO_LARGE: 413, UNSUPPORTED_FILE: 415, BAD_REQUEST: 400 }
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+const AUDIENCES = ['prospects', 'investors', 'b2c']
+const ITEM_KINDS = ['isReminder', 'isDayCall', 'clientReminder', 'thankYou', 'missedYou']
+const seesSite = (audience, site) => audience === 'b2c' || (audience === 'prospects' && site === 'prospect') || (audience === 'investors' && site === 'investor')
+
+const fresh = () => ({ version: 2, meets: [], registrations: [], unregistered: [], oneToOnes: [], tokens: {}, failNext: null, seq: 1000, settings: null, directory: {}, stats: {} })
+let db = migrate(readJson(FILE, null) || fresh())
+const save = () => writeJson(FILE, db)
+save()
+ensureSamples()
+
+// ---- the demo clock (PROMPT_MEETINGS_V3 §13.2, DECISION-MEET-23): one shared offset, DEMO_MODE only. Both websites read it
+// and shift their own browser clock; this service shifts its own, so registration closing, "live" and attendance agree.
+const DEMO = String(env.DEMO_MODE || '').toLowerCase() === 'true'
+const RealDate = Date
+const realNow = () => RealDate.now()
+const offset = () => (DEMO ? Number(db.clock?.offsetMs) || 0 : 0)
+globalThis.Date = class extends RealDate {
+  constructor(...a) { if (a.length) super(...a); else super(realNow() + offset()) }
+  static now() { return realNow() + offset() }
+}
+
+/** V1 ("monthly meet") data → V2 bulk meets (PROMPT_MEETINGS_V2 §17). Runs once; safe to run again. */
+function migrate(d) {
+  if (d.version === 2) return d
+  for (const m of d.meets || []) {
+    if (m.topic) continue
+    m.type = 'Monthly'; m.topic = m.title; m.agenda = m.description || ''; delete m.title; delete m.description
+    m.hostedBy = 'Money Honey Financial Services'; m.speakers = ''; m.audience = 'b2c'; m.whoCanInvite = { mode: 'all', teams: [], people: [] }
+    m.registrationClosesAt = m.start; m.passcode = m.passcode || passcodeOf(m.meetingNumber); m.messages = {}; m.schedule = []
+    m.recordingShared = !!m.shareRecording; delete m.shareRecording
+    m.createdSite = 'prospect'; m.timeNotice = null; m.cancelNotice = null
+  }
+  for (const u of d.unregistered || []) u.email = u.email || null
+  return Object.assign(d, { version: 2, settings: d.settings || null, directory: d.directory || {}, stats: d.stats || {} })
+}
+
+// ---------------------------------------------------------------- helpers
+const fail = (code, message) => Object.assign(new Error(message || code), { code, status: CODES[code] || 400 })
+const ALNUM = 'abcdefghijkmnopqrstuvwxyz23456789'
+const token = (n = 16) => Array.from({ length: n }, () => ALNUM[Math.floor(Math.random() * ALNUM.length)]).join('')
+const nextId = (p) => `${p}-${++db.seq}`
+const digits = (n) => Array.from({ length: n }, (_, i) => (i ? Math.floor(Math.random() * 10) : 1 + Math.floor(Math.random() * 9))).join('')
+function passcodeOf(n) { return `MH${String(n || digits(6)).slice(-4)}` }
+/** Stable 0..99 from a string: the same registration always gets the same attendance profile (repeatable demos and QA). */
+const bucket = (s) => { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) } return (h >>> 0) % 100 }
+const isAdmin = (req) => req.headers['x-actor-role'] === 'Admin' // the website states the role (DECISION-26); SSO in production
+const num = (v) => (v === '' || v == null ? NaN : Number(v))
+const str = (v, n) => String(v ?? '').trim().slice(0, n)
+/** Creating and changing bulk meets: Admin of Prospect DMS only (§3, §4). */
+/** The demo clock and its shortcuts: DEMO_MODE only, and only an Admin (of either website). */
+function demoAdmin(req) {
+  if (!DEMO) throw fail('BAD_REQUEST', 'The demo clock is off. Set DEMO_MODE=true.')
+  if (req.headers['x-actor-role'] !== 'Admin') throw fail('NO_PERMISSION', 'Only Admin can use the demo clock.')
+}
+function needManager(req, what = 'change bulk meets') {
+  if (req.site !== 'prospect') throw fail('NO_PERMISSION', 'Bulk meets are created and changed in Prospect DMS only.')
+  if (!isAdmin(req)) throw fail('NO_PERMISSION', `Only Admin can ${what}.`)
+}
+
+function meetById(id) { const m = db.meets.find((x) => x.meetId === id); if (!m) throw fail('MEET_NOT_FOUND', 'This bulk meet does not exist.'); return m }
+/** A meet as one website may see it: only when its audience reaches that website. */
+function meetFor(req, id) { const m = meetById(id); if (!seesSite(m.audience, req.site) && !(req.site === 'prospect' && isAdmin(req))) throw fail('MEET_NOT_FOUND', 'This bulk meet does not exist.'); return m }
+function oneById(req, id) {
+  const o = db.oneToOnes.find((x) => x.providerId === id && x.site === req.site) // another website's meeting is "not found"
+  if (!o) throw fail('MEET_NOT_FOUND', 'This meeting does not exist.')
+  return o
+}
+/** What a website may see of a bulk meet; the host start link only for Admin. */
+function meetView(m, admin) {
+  const { hostStartLink, recordings, ...rest } = m
+  return { ...rest, hostStartLink: admin ? hostStartLink : undefined, recordingCount: (recordings || []).length }
+}
+function playback(rec) {
+  const t = token(24); const expiresAt = Date.now() + 15 * MIN
+  db.tokens[t] = { recordingId: rec.id, expiresAt }
+  for (const [k, v] of Object.entries(db.tokens)) if (v.expiresAt < Date.now()) delete db.tokens[k]
+  return { url: `/meet/media/${rec.id}?t=${t}`, expiresAt }
+}
+const recView = (rec) => ({ id: rec.id, mediaType: rec.mediaType, duration: rec.duration, createdAt: rec.createdAt, ...playback(rec) })
+
+/** The console's "make the next call fail": any call, or only the next one with this method and path start (so background
+ *  jobs of open websites don't use it up). */
+function takeFailure(req, url) {
+  const f = db.failNext; if (!f) return null
+  const code = typeof f === 'string' ? f : f.code
+  if (typeof f === 'object' && ((f.method && f.method !== req.method) || (f.path && !(url?.pathname || req.url || '').startsWith(f.path)))) return null
+  db.failNext = null; save(); return code
+}
+/** Every contract route: {ok:true,...} or {ok:false, code, message}; the console can make the next call fail. */
+const api = (fn) => async (req, res, m, url) => {
+  try {
+    const forced = takeFailure(req, url); if (forced) throw fail(forced, `Simulated failure: ${forced}`)
+    const out = await fn(req, m, url)
+    save(); send(res, 200, { ok: true, ...out })
+  } catch (e) {
+    send(res, e.status || 500, { ok: false, code: e.code || 'PROVIDER_DOWN', message: e.message })
+  }
+}
+
+// ---------------------------------------------------------------- bulk meets (Zoom)
+function cleanWho(w) {
+  const mode = ['all', 'teams', 'people'].includes(w?.mode) ? w.mode : null
+  if (!mode) throw fail('BAD_REQUEST', 'Choose who can invite.')
+  const list = (a) => [...new Set((Array.isArray(a) ? a : []).map((x) => str(x, 20)).filter(Boolean))]
+  const out = { mode, teams: mode === 'teams' ? list(w.teams) : [], people: mode === 'people' ? list(w.people) : [] }
+  if (mode === 'teams' && !out.teams.length) throw fail('BAD_REQUEST', 'Choose at least one team.')
+  if (mode === 'people' && !out.people.length) throw fail('BAD_REQUEST', 'Choose at least one person.')
+  return out
+}
+function cleanMessages(b) {
+  const w = b?.waVars || {}; const e = b?.email || {}
+  return {
+    waTemplatePersonal: str(b?.waTemplatePersonal || 'bulk_meet_invite_personal', 60), waTemplateCommon: str(b?.waTemplateCommon || 'bulk_meet_invite_common', 60),
+    waVars: { topic: str(w.topic, 160), agendaLine: str(w.agendaLine, 160), hostedBy: str(w.hostedBy, 120) },
+    email: { subject: str(e.subject, 200), intro: String(e.intro ?? '').slice(0, 1000), agenda: String(e.agenda ?? '').slice(0, 1500) },
+  }
+}
+function cleanSchedule(list) {
+  if (!Array.isArray(list)) throw fail('BAD_REQUEST', 'The schedule is not valid.')
+  return list.slice(0, 30).map((i) => {
+    if (!ITEM_KINDS.includes(i.kind)) throw fail('BAD_REQUEST', `Unknown schedule item: ${i.kind}`)
+    const at = num(i.at)
+    const it = { id: str(i.id, 40) || nextId('SI'), kind: i.kind, on: !!i.on, at: Number.isFinite(at) ? at : null }
+    if (['clientReminder', 'thankYou', 'missedYou'].includes(i.kind)) it.channels = (i.channels || []).filter((c) => c === 'wa' || c === 'email')
+    if (i.kind === 'thankYou') Object.assign(it, { mode: i.mode === 'at' ? 'at' : 'after', lateMark: !!i.lateMark, lateMarkDays: Math.max(1, Math.min(7, num(i.lateMarkDays) || 2)) })
+    return it
+  })
+}
+const locked = (i, m, now = Date.now()) => (i.kind === 'thankYou' && i.mode === 'after' ? m.status === 'ended' || m.status === 'cancelled' : Number.isFinite(i.at) && i.at <= now)
+/** Admin's answer to "Send a … message to N registered clients?" (Addendum B). Each website sends to its own people. */
+function cleanNotice(n) {
+  if (!n || !n.send) return { send: false, at: Date.now() }
+  const channels = (n.channels || []).filter((c) => c === 'wa' || c === 'email')
+  if (!channels.length) throw fail('BAD_REQUEST', 'Choose at least one channel for the message.')
+  return { send: true, channels, subject: str(n.subject, 200), body: String(n.body ?? '').slice(0, 2000), at: Date.now() }
+}
+function createBulkMeet(req, b) {
+  needManager(req, 'create a bulk meet')
+  const start = num(b.start); const duration = num(b.duration)
+  if (!str(b.type, 30)) throw fail('BAD_REQUEST', 'Choose the meet type.')
+  if (!str(b.topic, 160)) throw fail('BAD_REQUEST', 'Topic is required.')
+  if (!Number.isFinite(start) || start <= Date.now()) throw fail('BAD_REQUEST', 'The meet must start in the future.')
+  if (!(duration >= 30 && duration <= 180)) throw fail('BAD_REQUEST', 'Duration must be 30 minutes to 3 hours.')
+  if (!str(b.hostedBy, 120)) throw fail('BAD_REQUEST', 'Hosted by is required.')
+  if (!AUDIENCES.includes(b.audience)) throw fail('BAD_REQUEST', 'Choose the audience.')
+  const closes = Number.isFinite(num(b.registrationClosesAt)) ? Math.min(num(b.registrationClosesAt), start) : start
+  const meetingNumber = digits(11)
+  const m = {
+    meetId: nextId('BM'), meetingNumber, passcode: passcodeOf(digits(6)), type: str(b.type, 30), topic: str(b.topic, 160), start, duration,
+    hostedBy: str(b.hostedBy, 120), speakers: str(b.speakers, 300), agenda: String(b.agenda ?? '').slice(0, 1500), audience: b.audience,
+    whoCanInvite: cleanWho(b.whoCanInvite), registrationClosesAt: closes, status: 'scheduled', cancelReason: null,
+    allowCommonLink: !!b.allowCommonLink, // PROMPT_MEETINGS_V3 §8.2, DECISION-MEET-22 (default off, confirm)
+    messages: cleanMessages(b.messages), schedule: cleanSchedule(b.schedule || []),
+    hostStartLink: `https://zoom.example/s/${meetingNumber}?zak=${token(20)}`, commonJoinLink: `https://zoom.example/j/${meetingNumber}`,
+    createdBy: str(b.createdBy || req.headers['x-actor'], 120), createdSite: req.site, createdAt: Date.now(), updatedAt: Date.now(),
+    timeNotice: null, cancelNotice: null, timeChangedAt: null, previousStart: null,
+    actualStart: null, actualEnd: null, totalParticipants: null, peakParticipants: null, recordings: [], recordingShared: false,
+  }
+  db.meets.push(m)
+  return { meetId: m.meetId, hostStartLink: m.hostStartLink, commonJoinLink: m.commonJoinLink, meetingNumber, passcode: m.passcode }
+}
+function updateBulkMeet(req, id, b) {
+  needManager(req)
+  const m = meetById(id)
+  if (m.status === 'cancelled') throw fail('MEET_CANCELLED', 'This bulk meet was cancelled.')
+  // "Share recording with all users" (§4.4, default off) can be switched at any time, also after the meet
+  if (b.recordingShared !== undefined) m.recordingShared = !!b.recordingShared
+  // V3: the common link for people without email can be allowed or stopped while the meet is still to come
+  if (b.allowCommonLink !== undefined) { if (m.status !== 'scheduled') throw fail('BAD_REQUEST', 'A meet that has started or ended cannot be changed.'); m.allowCommonLink = !!b.allowCommonLink }
+  const keys = ['type', 'topic', 'start', 'duration', 'hostedBy', 'speakers', 'agenda', 'audience', 'whoCanInvite', 'registrationClosesAt', 'messages', 'schedule']
+  if (keys.every((k) => b[k] === undefined)) { m.updatedAt = Date.now(); return { status: m.status } }
+  if (m.status !== 'scheduled' && keys.some((k) => b[k] !== undefined && !['schedule', 'whoCanInvite', 'audience'].includes(k))) throw fail('BAD_REQUEST', 'A meet that has started or ended cannot be changed.')
+  const now = Date.now()
+  if (b.schedule !== undefined) {
+    const next = cleanSchedule(b.schedule)
+    for (const old of m.schedule.filter((i) => locked(i, m, now))) {
+      const n = next.find((x) => x.id === old.id)
+      if (!n || JSON.stringify(n) !== JSON.stringify(old)) throw fail('ITEM_LOCKED', 'An item that has already gone out cannot be changed.')
+    }
+    m.schedule = next
+  }
+  if (b.type !== undefined) { if (!str(b.type, 30)) throw fail('BAD_REQUEST', 'Choose the meet type.'); m.type = str(b.type, 30) }
+  if (b.topic !== undefined) { if (!str(b.topic, 160)) throw fail('BAD_REQUEST', 'Topic is required.'); m.topic = str(b.topic, 160) }
+  if (b.hostedBy !== undefined) { if (!str(b.hostedBy, 120)) throw fail('BAD_REQUEST', 'Hosted by is required.'); m.hostedBy = str(b.hostedBy, 120) }
+  if (b.speakers !== undefined) m.speakers = str(b.speakers, 300)
+  if (b.agenda !== undefined) m.agenda = String(b.agenda).slice(0, 1500)
+  if (b.audience !== undefined) { if (!AUDIENCES.includes(b.audience)) throw fail('BAD_REQUEST', 'Choose the audience.'); m.audience = b.audience }
+  if (b.whoCanInvite !== undefined) m.whoCanInvite = cleanWho(b.whoCanInvite)
+  if (b.messages !== undefined) m.messages = cleanMessages(b.messages)
+  if (b.start !== undefined || b.duration !== undefined) {
+    const start = b.start !== undefined ? num(b.start) : m.start; const duration = b.duration !== undefined ? num(b.duration) : m.duration
+    if (!Number.isFinite(start) || start <= now) throw fail('BAD_REQUEST', 'The meet must start in the future.')
+    if (!(duration >= 30 && duration <= 180)) throw fail('BAD_REQUEST', 'Duration must be 30 minutes to 3 hours.')
+    const moved = start !== m.start
+    // Addendum B: the items not yet due move with the new time (unless the website sent the new schedule itself)
+    if (moved && b.schedule === undefined) m.schedule = m.schedule.map((i) => (locked(i, m, now) || !Number.isFinite(i.at) ? i : { ...i, at: i.at + (start - m.start) }))
+    if (moved || duration !== m.duration) { m.previousStart = m.start; m.timeChangedAt = now; m.timeNotice = cleanNotice(b.notice) }
+    if (m.registrationClosesAt === m.start || m.registrationClosesAt > start) m.registrationClosesAt = start
+    m.start = start; m.duration = duration // registrants keep their join links (Zoom keeps them when the time changes)
+  }
+  if (b.registrationClosesAt !== undefined) { const c = num(b.registrationClosesAt); if (!Number.isFinite(c) || c > m.start) throw fail('BAD_REQUEST', 'Registration must close by the meet start.'); m.registrationClosesAt = c }
+  m.updatedAt = now
+  return { status: m.status }
+}
+function cancelBulkMeet(req, id, b) {
+  needManager(req, 'cancel a bulk meet')
+  const m = meetById(id)
+  if (m.status === 'ended') throw fail('BAD_REQUEST', 'A meet that has ended cannot be cancelled.')
+  if (m.status === 'cancelled') return { status: m.status }
+  if (!str(b.reason, 300)) throw fail('BAD_REQUEST', 'A reason is required.')
+  m.status = 'cancelled'; m.cancelReason = str(b.reason, 300); m.cancelledAt = Date.now(); m.updatedAt = Date.now()
+  m.cancelNotice = cleanNotice(b.notice)
+  for (const r of db.registrations.filter((x) => x.meetId === id && x.status === 'approved')) { r.status = 'cancelled'; r.cancelledAt = Date.now() } // §4.3
+  return { status: m.status }
+}
+function register(req, id, b) {
+  const m = meetFor(req, id)
+  if (m.status === 'cancelled') throw fail('MEET_CANCELLED', 'This bulk meet was cancelled.')
+  if (m.status !== 'scheduled' || Date.now() >= (m.registrationClosesAt || m.start)) throw fail('REGISTRATION_CLOSED', 'Registration for this meet has closed.')
+  const email = String(b.email || '').trim().toLowerCase()
+  if (!String(b.firstName || '').trim()) throw fail('BAD_REQUEST', 'First name is required.')
+  if (!EMAIL_RE.test(email)) throw fail('INVALID_EMAIL', 'The email address is not valid.')
+  if (!b.externalRef) throw fail('BAD_REQUEST', 'externalRef is required.')
+  const active = db.registrations.filter((r) => r.meetId === id && r.status === 'approved')
+  const same = active.find((r) => r.site === req.site && r.externalRef === b.externalRef)
+  if (same) { const e = fail('ALREADY_REGISTERED', 'This person is already registered for this meet.'); e.registrationId = same.registrationId; throw e }
+  // Zoom gives one personal link per email per meet. Answered yes/no only - never which website or person holds it (§6.3)
+  if (active.some((r) => r.email === email)) throw fail('EMAIL_ALREADY_REGISTERED', 'This email is already registered for this meet.')
+  const r = {
+    registrationId: nextId('RG'), meetId: id, site: req.site, firstName: str(b.firstName, 60), lastName: str(b.lastName, 60),
+    email, externalRef: str(b.externalRef, 120), joinLink: `https://zoom.example/j/${m.meetingNumber}?r=${token(22)}`, status: 'approved', createdAt: Date.now(), sessions: [],
+  }
+  db.registrations.push(r)
+  return { registrationId: r.registrationId, joinLink: r.joinLink }
+}
+function cancelRegistration(req, id, rid) {
+  meetFor(req, id)
+  const r = db.registrations.find((x) => x.registrationId === rid && x.meetId === id && x.site === req.site)
+  if (!r) throw fail('MEET_NOT_FOUND', 'This registration does not exist.')
+  r.status = 'cancelled'; r.cancelledAt = Date.now()
+  return { status: 'cancelled' }
+}
+function summary(req, id) {
+  const m = meetFor(req, id)
+  return { meetId: id, status: m.status, actualStart: m.actualStart, actualEnd: m.actualEnd, totalParticipants: m.totalParticipants, peakParticipants: m.peakParticipants }
+}
+function attendance(req, id) {
+  const m = meetFor(req, id)
+  if (m.status !== 'ended') return { status: m.status, registrants: [], unmatched: [] }
+  return {
+    status: m.status, actualStart: m.actualStart, actualEnd: m.actualEnd,
+    registrants: db.registrations.filter((r) => r.meetId === id && r.site === req.site).map((r) => ({ registrationId: r.registrationId, status: r.status, sessions: r.sessions })),
+    // people Zoom could not match to a registration: the name they typed, the email they used (if any), their sessions
+    unmatched: db.unregistered.filter((u) => u.meetId === id).map((u) => ({ displayName: u.displayName, email: u.email || null, sessions: u.sessions })),
+  }
+}
+
+// ---------------------------------------------------------------- company settings, employee directory, counts
+function putSettings(req, b) {
+  needManager(req, 'change the bulk meet settings')
+  if (!b || typeof b !== 'object' || Array.isArray(b)) throw fail('BAD_REQUEST', 'Settings are missing.')
+  db.settings = { ...b, updatedAt: Date.now(), updatedBy: str(req.headers['x-actor'], 120) }
+  return { settings: db.settings }
+}
+/** Each website publishes its employees (no client data) so Prospect DMS Admin can pick and count them (DECISION-MEET-V1-11). */
+function putDirectory(req, b) {
+  const list = (Array.isArray(b.employees) ? b.employees : []).slice(0, 5000)
+    .map((e) => ({ mhfId: str(e.mhfId, 20), name: str(e.name, 80), role: str(e.role, 20), reportsTo: str(e.reportsTo, 20) || null, active: e.active !== false })).filter((e) => e.mhfId)
+  db.directory[req.site] = { employees: list, at: Date.now() }
+  return { count: list.length }
+}
+function getDirectory(req) {
+  if (req.site !== 'prospect' || !isAdmin(req)) throw fail('NO_PERMISSION', 'Only Admin in Prospect DMS can read the employee directory.')
+  return { sites: Object.fromEntries(Object.entries(db.directory).map(([k, v]) => [k, v])) }
+}
+/** Counts only: numbers keyed by employee MHF ID and by schedule item (DECISION-MEET-V1-13). Anything else is dropped. */
+function countsOnly(o, depth = 0) {
+  if (typeof o === 'number') return Number.isFinite(o) ? o : 0
+  if (!o || typeof o !== 'object' || Array.isArray(o) || depth > 3) return undefined
+  const out = {}
+  for (const [k, v] of Object.entries(o)) { const c = countsOnly(v, depth + 1); if (c !== undefined) out[str(k, 40)] = c }
+  return out
+}
+function putStats(req, id, b) {
+  meetFor(req, id)
+  db.stats[id] = { ...(db.stats[id] || {}), [req.site]: { byOwner: countsOnly(b.byOwner) || {}, messages: countsOnly(b.messages) || {}, totals: countsOnly(b.totals) || {}, at: Date.now() } }
+  return {}
+}
+function getStats(req, id) {
+  meetFor(req, id)
+  const all = db.stats[id] || {}
+  // Prospect DMS Admin sees both websites' counts (§4.5); everyone else only their own website's
+  return { sites: req.site === 'prospect' && isAdmin(req) ? all : { [req.site]: all[req.site] || null } }
+}
+
+// ---------------------------------------------------------------- 1-1 meetings (Google Meet)
+const meetCode = () => `${token(3)}-${token(4)}-${token(3)}`.replace(/[^a-z-]/g, 'x')
+function createOne(req, b) {
+  const start = num(b.start); const duration = num(b.duration)
+  if (!Number.isFinite(start)) throw fail('BAD_REQUEST', 'Start date and time are required.')
+  if (!(duration >= 5 && duration <= 480)) throw fail('BAD_REQUEST', 'Duration must be 5 to 480 minutes.')
+  const organiser = String(b.organiser || '').trim().toLowerCase()
+  if (!EMAIL_RE.test(organiser)) throw fail('INVALID_EMAIL', 'The organiser email is not valid.')
+  const internal = [...new Set((b.internalAttendeeEmails || []).map((e) => String(e).trim().toLowerCase()))]
+  if (internal.some((e) => !EMAIL_RE.test(e))) throw fail('INVALID_EMAIL', 'An attendee email is not valid.')
+  const clientEmail = b.clientEmail ? String(b.clientEmail).trim().toLowerCase() : null
+  if (clientEmail && !EMAIL_RE.test(clientEmail)) throw fail('INVALID_EMAIL', 'The client email is not valid.')
+  const o = {
+    providerId: `g-${token(12)}`, site: req.site, title: String(b.title || 'Meeting').slice(0, 120), start, duration, organiser,
+    internalAttendeeEmails: internal, clientEmail, sendClientInvite: !!(b.sendClientInvite && clientEmail), meetLink: `https://meet.example/${meetCode()}`,
+    status: 'scheduled', createdAt: Date.now(), actualStart: null, actualEnd: null, participants: [], recordings: [],
+  }
+  o.calendarInvites = [organiser, ...internal, ...(o.sendClientInvite ? [clientEmail] : [])]
+  db.oneToOnes.push(o)
+  return { providerId: o.providerId, meetLink: o.meetLink }
+}
+function updateOne(req, id, b) {
+  const o = oneById(req, id)
+  if (o.status === 'cancelled') throw fail('MEET_CANCELLED', 'This meeting was cancelled.')
+  if (o.status === 'ended') throw fail('BAD_REQUEST', 'This meeting has ended.')
+  if (b.start !== undefined) { if (!Number.isFinite(num(b.start))) throw fail('BAD_REQUEST', 'Start is not valid.'); o.start = num(b.start) }
+  if (b.duration !== undefined) { const d = num(b.duration); if (!(d >= 5 && d <= 480)) throw fail('BAD_REQUEST', 'Duration must be 5 to 480 minutes.'); o.duration = d }
+  if (b.title !== undefined) o.title = String(b.title).slice(0, 120)
+  if (b.internalAttendeeEmails) {
+    const internal = [...new Set(b.internalAttendeeEmails.map((e) => String(e).trim().toLowerCase()))]
+    if (internal.some((e) => !EMAIL_RE.test(e))) throw fail('INVALID_EMAIL', 'An attendee email is not valid.')
+    o.internalAttendeeEmails = internal
+  }
+  if (b.clientEmail !== undefined) {
+    const ce = b.clientEmail ? String(b.clientEmail).trim().toLowerCase() : null
+    if (ce && !EMAIL_RE.test(ce)) throw fail('INVALID_EMAIL', 'The client email is not valid.')
+    o.clientEmail = ce
+  }
+  if (b.sendClientInvite !== undefined) o.sendClientInvite = !!(b.sendClientInvite && o.clientEmail)
+  o.updatedAt = Date.now() // the Meet link stays the same
+  return { status: o.status, meetLink: o.meetLink }
+}
+function cancelOne(req, id) { const o = oneById(req, id); if (o.status === 'ended') throw fail('BAD_REQUEST', 'This meeting has ended.'); o.status = 'cancelled'; o.updatedAt = Date.now(); return { status: o.status } }
+function oneAttendance(req, id) {
+  const o = oneById(req, id)
+  if (o.status !== 'ended') return { status: o.status, actualStart: null, actualEnd: null, participants: [] }
+  return { status: o.status, actualStart: o.actualStart, actualEnd: o.actualEnd, participants: o.participants }
+}
+
+// ---------------------------------------------------------------- simulator console actions
+/**
+ * Ends a bulk meet now, with attendance. b.unmatched: [{ displayName, email?, minutes }] people Zoom can't match (joined with
+ * another email, a family member's device, by phone). b.sharedEmail: one more unmatched participant who used the email of
+ * a registered person (two family members on one link).
+ */
+function endMeet(m, b = {}) {
+  if (m.status === 'cancelled') throw fail('MEET_CANCELLED', 'This bulk meet was cancelled.')
+  // ending it now means it has just happened (a meet that ends never ends in the future); it runs a little over, as real ones do
+  const start = m.actualStart || Math.min(m.start + 2 * MIN, Date.now() - (m.duration + 9) * MIN)
+  const end = start + (m.duration + 9) * MIN
+  const L = end - start
+  m.actualStart = start; m.actualEnd = end; m.status = 'ended'
+  let attended = 0
+  const regs = db.registrations.filter((x) => x.meetId === m.meetId && x.status === 'approved')
+  for (const r of regs) {
+    const k = bucket(r.registrationId); const at = (f) => Math.round(start + f * L)
+    let s = []
+    if (k < 15) s = [] // no-show
+    else if (k < 55) s = [[at(0.01 + (k % 4) / 100), at(0.98)]] // full
+    else if (k < 65) s = [[start + (12 + (k % 13)) * MIN, end]] // joined late
+    else if (k < 75) s = [[at(0.02), end - (15 + (k % 15)) * MIN]] // left early
+    else if (k < 83) s = [[at(0.05), at(0.35 + (k % 20) / 100)]] // partial
+    else if (k < 92) s = [[at(0.01), at(0.3)], [at(0.34), at(0.97)]] // dropped and rejoined
+    else s = [[at(0.4), at(0.4) + (8 + (k % 5)) * MIN]] // brief
+    r.sessions = s.map(([join, leave]) => ({ join, leave }))
+    if (s.length) attended++
+  }
+  const list = (Array.isArray(b.unmatched) ? b.unmatched : Array.isArray(b.unregistered) ? b.unregistered : DEFAULT_UNMATCHED)
+    .filter((u) => String(u.displayName || '').trim()).slice(0, 50).map((u) => ({ ...u }))
+  if (b.sharedEmail) {
+    const r = regs.find((x) => x.sessions.length) || regs[0]
+    if (r) list.push({ displayName: `${r.firstName} (family)`, email: r.email, minutes: 38 })
+  }
+  db.unregistered = db.unregistered.filter((u) => u.meetId !== m.meetId)
+  for (const u of list) {
+    const mins = Math.max(1, Math.min(Number(u.minutes) || 10, Math.round(L / MIN)))
+    db.unregistered.push({ meetId: m.meetId, displayName: String(u.displayName).trim().slice(0, 60), email: u.email ? String(u.email).trim().toLowerCase().slice(0, 120) : null, sessions: [{ join: start + 3 * MIN, leave: start + 3 * MIN + mins * MIN }] })
+  }
+  m.totalParticipants = attended + list.length + 2 // + host and co-host
+  m.peakParticipants = Math.max(1, Math.round(m.totalParticipants * 0.88))
+  if (b.recording !== false && !m.recordings.length) m.recordings.push({ id: nextId('REC'), mediaType: 'video', duration: Math.round(L / 1000), createdAt: Date.now() })
+}
+const DEFAULT_UNMATCHED = [{ displayName: 'Sunita K', minutes: 41 }, { displayName: 'Guest 4821', email: 'guest4821@mail.example', minutes: 12 }, { displayName: 'iPhone', minutes: 6 }]
+
+function endOne(o, b = {}) {
+  if (o.status === 'cancelled') throw fail('MEET_CANCELLED', 'This meeting was cancelled.')
+  const len = (o.duration + 1 + bucket(o.providerId) % 3) * MIN
+  const start = Math.min(o.start + MIN, Date.now() - len); const end = start + len // it has just happened
+  o.actualStart = start; o.actualEnd = end; o.status = 'ended'
+  const parts = [{ email: o.organiser, sessions: [{ join: start, leave: end }] }]
+  for (const e of o.internalAttendeeEmails) {
+    if (e === o.organiser) continue
+    const present = b.internalPresent ? b.internalPresent.includes(e) : bucket(o.providerId + e) < 80
+    if (present) parts.push({ email: e, sessions: [{ join: start + 2 * MIN, leave: end - 3 * MIN }] })
+  }
+  if (b.withClient !== false) {
+    const sess = [{ join: start + 3 * MIN, leave: end - 4 * MIN }]
+    if (b.clientSignedIn !== false && o.clientEmail) parts.push({ email: o.clientEmail, sessions: sess })
+    else {
+      const local = (o.clientEmail || '').split('@')[0].split(/[._-]/)[0]
+      parts.push({ displayName: local ? local[0].toUpperCase() + local.slice(1) : 'Guest', sessions: sess })
+    }
+  }
+  o.participants = parts
+  if (b.recording && !o.recordings.length) o.recordings.push({ id: nextId('REC'), mediaType: 'video', duration: Math.round((end - start) / 1000), createdAt: Date.now() })
+}
+
+// ---------------------------------------------------------------- sample media (a short clip stands in for every recording)
+function ensureSamples() {
+  const wav = path.join(SAMPLES, 'sample-audio.wav')
+  if (fs.existsSync(wav)) return
+  // 12 s of a soft two-tone hum at 8 kHz mono, so the audio player has something real to play
+  const rate = 8000; const n = rate * 12; const buf = Buffer.alloc(44 + n * 2)
+  buf.write('RIFF', 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write('WAVE', 8); buf.write('fmt ', 12); buf.writeUInt32LE(16, 16)
+  buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22); buf.writeUInt32LE(rate, 24); buf.writeUInt32LE(rate * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34)
+  buf.write('data', 36); buf.writeUInt32LE(n * 2, 40)
+  for (let i = 0; i < n; i++) { const t = i / rate; const v = 0.18 * Math.sin(2 * Math.PI * 220 * t) * (0.6 + 0.4 * Math.sin(2 * Math.PI * 0.5 * t)) + 0.05 * Math.sin(2 * Math.PI * 330 * t); buf.writeInt16LE(Math.round(v * 32767), 44 + i * 2) }
+  fs.mkdirSync(SAMPLES, { recursive: true }); fs.writeFileSync(wav, buf)
+}
+function findRecording(id) {
+  for (const m of db.meets) { const r = m.recordings.find((x) => x.id === id); if (r) return { rec: r, site: null } }
+  for (const o of db.oneToOnes) { const r = o.recordings.find((x) => x.id === id); if (r) return { rec: r, site: o.site } }
+  return null
+}
+
+// ---------------------------------------------------------------- access: contract routes need a website key
+function guard(req, res, url) {
+  if (!url.pathname.startsWith('/meet/')) return true // console page + /console/* (local demo UI, like tp-sim)
+  const site = SITES[req.headers['x-api-key']]
+  if (!site) { send(res, 403, { ok: false, code: 'NO_PERMISSION', message: 'Forbidden for this key.' }); return false }
+  req.site = site
+  return true
+}
+const consoleHtml = () => fs.readFileSync(path.join(DIR, 'console.html'), 'utf8')
+const consoleAct = (fn) => async (req, res, m) => {
+  try { const out = await fn(req, m); save(); send(res, 200, { ok: true, ...(out || {}) }) } catch (e) { send(res, e.status || 500, { ok: false, code: e.code, message: e.message }) }
+}
+
+serve({
+  name: 'meet-sim', port: env.MEET_SIM_PORT, host: env.HOST, onRequest: guard,
+  routes: [
+    ['GET', /^\/$/, (req, res) => send(res, 200, consoleHtml(), { 'content-type': 'text/html; charset=utf-8' })],
+    ['GET', /^\/health$/, (req, res) => send(res, 200, { ok: true, service: 'meet-sim' })],
+    // ---- contract: bulk meets (Zoom) ----
+    ['POST', /^\/meet\/bulk$/, api(async (req) => createBulkMeet(req, await readBody(req)))],
+    ['GET', /^\/meet\/bulk$/, api(async (req, m, url) => {
+      const from = num(url.searchParams.get('from')); const to = num(url.searchParams.get('to'))
+      // a website sees the meets whose audience reaches its clients; Prospect DMS Admin sees every meet (they manage them)
+      const list = db.meets.filter((x) => (seesSite(x.audience, req.site) || (req.site === 'prospect' && isAdmin(req))) && (!Number.isFinite(from) || x.start >= from) && (!Number.isFinite(to) || x.start <= to)).sort((a, b) => a.start - b.start)
+      return { meets: list.map((x) => meetView(x, isAdmin(req))) }
+    })],
+    ['PATCH', /^\/meet\/bulk\/([\w-]+)$/, api(async (req, m) => updateBulkMeet(req, m[1], await readBody(req)))],
+    ['POST', /^\/meet\/bulk\/([\w-]+)\/cancel$/, api(async (req, m) => cancelBulkMeet(req, m[1], await readBody(req)))],
+    ['POST', /^\/meet\/bulk\/([\w-]+)\/registrants$/, async (req, res, m) => {
+      // ALREADY_REGISTERED also returns the existing registration id
+      try {
+        const forced = takeFailure(req, null); if (forced) throw fail(forced, `Simulated failure: ${forced}`)
+        const out = register(req, m[1], await readBody(req)); save(); send(res, 200, { ok: true, ...out })
+      } catch (e) { send(res, e.status || 500, { ok: false, code: e.code || 'PROVIDER_DOWN', message: e.message, registrationId: e.registrationId }) }
+    }],
+    ['POST', /^\/meet\/bulk\/([\w-]+)\/registrants\/([\w-]+)\/cancel$/, api(async (req, m) => cancelRegistration(req, m[1], m[2]))],
+    ['GET', /^\/meet\/bulk\/([\w-]+)\/summary$/, api(async (req, m) => summary(req, m[1]))],
+    ['GET', /^\/meet\/bulk\/([\w-]+)\/attendance$/, api(async (req, m) => attendance(req, m[1]))],
+    ['GET', /^\/meet\/bulk\/([\w-]+)\/recordings$/, api(async (req, m) => ({ recordings: meetFor(req, m[1]).recordings.map(recView) }))],
+    ['PUT', /^\/meet\/bulk\/([\w-]+)\/stats$/, api(async (req, m) => putStats(req, m[1], await readBody(req)))],
+    ['GET', /^\/meet\/bulk\/([\w-]+)\/stats$/, api(async (req, m) => getStats(req, m[1]))],
+    // ---- contract: company settings for bulk meets, employee directory ----
+    ['GET', /^\/meet\/settings$/, api(async () => ({ settings: db.settings }))],
+    ['PUT', /^\/meet\/settings$/, api(async (req) => putSettings(req, await readBody(req)))],
+    ['PUT', /^\/meet\/directory$/, api(async (req) => putDirectory(req, await readBody(req)))],
+    ['GET', /^\/meet\/directory$/, api(async (req) => getDirectory(req))],
+    // ---- contract: free/busy of company calendars (PROMPT_MEETINGS_V3 §6.2, §12; optional) ----
+    ['POST', /^\/meet\/free-busy$/, api(async (req) => { const b = await readBody(req); const from = num(b.from); const to = num(b.to); const out = {}; for (const e of [].concat(b.emails || [])) out[e] = ((db.freeBusy || {})[String(e).toLowerCase()] || []).filter((x) => x.from < to && x.to > from).map(({ from: f, to: t }) => ({ from: f, to: t })); return { busy: out } })],
+    // ---- V3 §13.2: the demo clock and its meet shortcuts (DEMO_MODE only; Admin of either website) ----
+    ['GET', /^\/meet\/clock$/, api(async () => ({ demo: DEMO, offsetMs: offset(), now: Date.now(), realNow: realNow(), setBy: db.clock?.setBy || null }))],
+    ['PUT', /^\/meet\/clock$/, api(async (req) => {
+      demoAdmin(req); const b = await readBody(req)
+      const off = b.to != null ? Number(b.to) - realNow() : Number(b.offsetMs) || 0
+      db.clock = { offsetMs: Math.round(off), setBy: str(b.by || req.headers['x-actor'], 120), at: realNow() }
+      return { offsetMs: db.clock.offsetMs, now: Date.now() }
+    })],
+    ['POST', /^\/meet\/demo\/meets\/([\w-]+)\/start$/, api(async (req, m) => { demoAdmin(req); const x = meetById(m[1]); if (x.status !== 'scheduled') throw fail('BAD_REQUEST', `The meet is ${x.status}.`); x.status = 'live'; x.actualStart = Date.now(); return { status: x.status } })],
+    ['POST', /^\/meet\/demo\/meets\/([\w-]+)\/end$/, api(async (req, m) => { demoAdmin(req); const x = meetById(m[1]); endMeet(x, await readBody(req)); return { status: x.status } })],
+    // ---- V3 §8.3: 'Send a test to me' - lands in the simulator's Test inbox, never with a real client (DECISION-MEET-28) ----
+    ['POST', /^\/meet\/test-message$/, api(async (req) => { needManager(req, 'send a test message'); const b = await readBody(req); db.testInbox = db.testInbox || []; const msg = { id: 'T-' + Date.now().toString(36), at: Date.now(), site: req.site, channel: b.channel === 'email' ? 'email' : 'wa', to: str(b.to, 160), subject: str(b.subject, 300), body: String(b.body || '').slice(0, 4000), template: str(b.template, 80) }; db.testInbox.unshift(msg); db.testInbox = db.testInbox.slice(0, 50); return { id: msg.id, inbox: '/console' } })],
+    // ---- contract: 1-1 meetings (Google Meet) ----
+    ['POST', /^\/meet\/one-to-one$/, api(async (req) => createOne(req, await readBody(req)))],
+    ['PATCH', /^\/meet\/one-to-one\/([\w-]+)$/, api(async (req, m) => updateOne(req, m[1], await readBody(req)))],
+    ['POST', /^\/meet\/one-to-one\/([\w-]+)\/cancel$/, api(async (req, m) => cancelOne(req, m[1]))],
+    ['GET', /^\/meet\/one-to-one\/([\w-]+)\/attendance$/, api(async (req, m) => oneAttendance(req, m[1]))],
+    ['GET', /^\/meet\/one-to-one\/([\w-]+)\/recordings$/, api(async (req, m) => ({ recordings: oneById(req, m[1]).recordings.map(recView) }))],
+    // a fresh short-lived URL for one recording (the website checks who may play before asking)
+    ['GET', /^\/meet\/recordings\/([\w-]+)\/playback$/, api(async (req, m) => {
+      const f = findRecording(m[1])
+      if (!f || (f.site && f.site !== req.site)) throw fail('MEET_NOT_FOUND', 'This recording does not exist.')
+      return playback(f.rec)
+    })],
+    ['GET', /^\/meet\/media\/([\w-]+)$/, (req, res, m, url) => {
+      const t = db.tokens[url.searchParams.get('t') || '']
+      if (!t || t.recordingId !== m[1] || t.expiresAt < Date.now()) return send(res, 403, { ok: false, code: 'NO_PERMISSION', message: 'This playback link has expired.' })
+      const f = findRecording(m[1]); if (!f) return send(res, 404, { ok: false, code: 'MEET_NOT_FOUND', message: 'Recording not found.' })
+      const file = path.join(SAMPLES, f.rec.mediaType === 'video' ? 'sample-video.webm' : 'sample-audio.wav')
+      if (!fs.existsSync(file)) return send(res, 404, { ok: false, code: 'MEET_NOT_FOUND', message: 'Sample media missing.' })
+      serveFile(req, res, file, f.rec.mediaType === 'video' ? 'video/webm' : 'audio/wav')
+    }],
+    // ---- simulator console (NOT part of the contract) ----
+    // demo / QA: a busy slot in someone's Google Calendar (shown by getFreeBusy), or clear them all
+    ['POST', /^\/console\/free-busy$/, consoleAct(async (req) => { const b = await readBody(req); if (b.clear) { db.freeBusy = {}; return } db.freeBusy = db.freeBusy || {}; const k = String(b.email || '').toLowerCase(); (db.freeBusy[k] = db.freeBusy[k] || []).push({ from: num(b.from), to: num(b.to) }) })],
+    ['GET', /^\/console\/state$/, (req, res) => send(res, 200, { ...db, tokens: undefined })],
+    ['POST', /^\/console\/meets\/([\w-]+)\/start$/, consoleAct((req, m) => {
+      const x = meetById(m[1]); if (x.status !== 'scheduled') throw fail('BAD_REQUEST', `The meet is ${x.status}.`)
+      x.status = 'live'; x.actualStart = Date.now()
+    })],
+    // demo data only: a bulk meet on any date (the contract route refuses a start in the past)
+    ['POST', /^\/console\/meets$/, consoleAct(async (req) => {
+      const b = await readBody(req); const real = Date.now
+      Date.now = () => Math.min(real(), Number(b.start) - 60000) // let createBulkMeet accept the date
+      let out
+      try { out = createBulkMeet({ site: 'prospect', headers: { 'x-actor-role': 'Admin', 'x-actor': b.createdBy || 'meet-sim console' } }, b) } finally { Date.now = real }
+      // a past demo meet stays open for registration until the demo ends it (registration is refused once it ended)
+      const m = meetById(out.meetId); if (m.start <= real()) m.registrationClosesAt = real() + 3600000
+      return out
+    })],
+    ['POST', /^\/console\/meets\/([\w-]+)\/end$/, consoleAct(async (req, m) => endMeet(meetById(m[1]), await readBody(req)))],
+    // change a meet's time / cancel it as if Admin had (for demos and QA); b.notice = { send, channels }
+    ['POST', /^\/console\/meets\/([\w-]+)\/time$/, consoleAct(async (req, m) => {
+      const b = await readBody(req); const x = meetById(m[1])
+      updateBulkMeet({ site: 'prospect', headers: { 'x-actor-role': 'Admin', 'x-actor': 'meet-sim console' } }, x.meetId, { start: num(b.start) || x.start + (num(b.shiftMinutes) || 60) * MIN, notice: b.notice })
+      return { start: x.start }
+    })],
+    ['POST', /^\/console\/meets\/([\w-]+)\/cancel$/, consoleAct(async (req, m) => {
+      const b = await readBody(req)
+      cancelBulkMeet({ site: 'prospect', headers: { 'x-actor-role': 'Admin', 'x-actor': 'meet-sim console' } }, m[1], { reason: b.reason || 'Cancelled from the simulator', notice: b.notice })
+    })],
+    ['POST', /^\/console\/one-to-ones\/([\w-]+)\/end$/, consoleAct(async (req, m) => {
+      const o = db.oneToOnes.find((x) => x.providerId === m[1]); if (!o) throw fail('MEET_NOT_FOUND', 'No such meeting.')
+      endOne(o, await readBody(req))
+    })],
+    ['POST', /^\/console\/recording$/, consoleAct(async (req) => {
+      const b = await readBody(req); const mediaType = b.mediaType === 'audio' ? 'audio' : 'video'
+      const target = b.target === 'one' ? db.oneToOnes.find((x) => x.providerId === b.id) : db.meets.find((x) => x.meetId === b.id)
+      if (!target) throw fail('MEET_NOT_FOUND', 'No such meet or meeting.')
+      const len = target.actualEnd && target.actualStart ? Math.round((target.actualEnd - target.actualStart) / 1000) : target.duration * 60
+      const rec = { id: nextId('REC'), mediaType, duration: len, createdAt: Date.now() }
+      target.recordings.push(rec); return { recordingId: rec.id }
+    })],
+    ['POST', /^\/console\/fail-next$/, consoleAct(async (req) => {
+      const b = await readBody(req); const code = b.code || null
+      if (code && !CODES[code]) throw fail('BAD_REQUEST', 'Unknown error code.')
+      db.failNext = code && (b.method || b.path) ? { code, method: b.method || null, path: b.path || null } : code; return { failNext: db.failNext }
+    })],
+    ['POST', /^\/console\/reset$/, (req, res) => { const keep = { settings: db.settings, directory: db.directory }; db = { ...fresh(), ...keep }; save(); send(res, 200, { ok: true }) }],
+  ],
+})

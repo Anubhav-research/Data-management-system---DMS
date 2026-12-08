@@ -1,4 +1,4 @@
-// npm run dev:all - starts the four services and both websites, with labelled output and the local + LAN links.
+// npm run dev:all - starts the six services and both websites, with labelled output and the local + LAN links.
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import os from 'node:os'
@@ -11,6 +11,8 @@ const procs = [
   { name: 'i-api', color: 32, cmd: ['services/i-api/server.mjs'] },
   { name: 'tp-sim', color: 35, cmd: ['services/tp-sim/server.mjs'] },
   { name: 'bridge', color: 33, cmd: ['services/bridge/server.mjs'] },
+  { name: 'content', color: 36, cmd: ['services/content/server.mjs'] },
+  { name: 'meet-sim', color: 95, cmd: ['services/meet-sim/server.mjs'] },
   { name: 'prospect-dms', color: 94, cmd: [VITE, '--host', env.HOST], cwd: 'apps/prospect-dms' },
   { name: 'investor-dms', color: 92, cmd: [VITE, '--host', env.HOST], cwd: 'apps/investor-dms' },
 ]
@@ -34,6 +36,7 @@ setTimeout(() => {
   console.log(line('Prospect DMS (blue)', env.PDMS_PORT))
   console.log(line('Investor DMS (green)', env.IDMS_PORT))
   console.log(line('Transaction Platform SIMULATOR', env.TP_SIM_PORT))
+  console.log(line('Meeting SIMULATOR (Zoom/Meet)', env.MEET_SIM_PORT))
   console.log('  Stop one service:  npm run stop:bridge   (start again: npm run start:bridge)')
   console.log('  Windows may ask once per port to allow network access: allow "Private networks" for LAN use.')
   console.log('='.repeat(72) + '\n')

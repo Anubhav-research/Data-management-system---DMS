@@ -32,7 +32,6 @@ function login() {
       <img src="/assets/mh-logo.png" alt="Money Honey" class="size-11" />
       <span class="mt-3 rounded-sm px-1.5 py-0.5 text-xs font-semibold tracking-wider text-white" style="background: var(--dms-accent)">{{ SITE.badge }}</span>
       <h1 class="mt-3 text-3xl text-ink-gray-9">{{ SITE.loginTitle }}</h1>
-      <span class="mt-1 text-xs text-ink-gray-5">[wording TBD]</span>
       <form class="mt-8 w-full max-w-[420px] space-y-4 rounded-6 border bg-surface-base p-8 shadow-sm" @submit.prevent="login">
         <label class="flex items-center gap-3 rounded-4 bg-dms-field px-3 py-2.5">
           <span class="lucide-mail size-4 text-ink-gray-5" />

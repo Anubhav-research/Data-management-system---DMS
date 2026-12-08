@@ -22,7 +22,15 @@ export default defineConfig({
       '/api': { target: target(env.I_API_PORT), headers: key },
       '/bridge': { target: target(env.BRIDGE_PORT), headers: key, rewrite: (p) => p.replace(/^\/bridge/, '') },
       '/tp': { target: target(env.TP_SIM_PORT), headers: key },
+      // Content Hub (documents + circulars, shared by every DMS): the key tells it which website and team is asking
+      '/content': { target: target(env.CONTENT_PORT), headers: key },
+      // meeting service (meet-sim now, the real Zoom / Google Meet integration later): the key tells it which website asks
+      '/meet': { target: target(env.MEET_SIM_PORT), headers: key },
     },
+  },
+  define: {
+    // the demo clock (PROMPT_MEETINGS_V3 §13.2): shown to Admin only when DEMO_MODE=true
+    __DEMO_MODE__: JSON.stringify(String(env.DEMO_MODE || '').toLowerCase() === 'true'),
   },
   preview: { port: 4176 },
 })

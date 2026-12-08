@@ -4,14 +4,17 @@
 // A user cannot change their own access (§9.2). Users are not created or deleted in DMS: they come from the
 // Money Honey user master. Admin edits an existing person's details and Screen Access Privileges here.
 import { ref, computed } from 'vue'
-import { Dialog, Button, FormControl, Switch, TabButtons, TextInput, Badge, toast } from 'frappe-ui'
+import { Dialog, Button, FormControl, Switch, TabButtons, TextInput, Badge, Tooltip, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
+import { settingsFilter } from '@/composables/settings'
 import { ROLES, USER_SWITCHES } from '@/data/masters'
 import SettingsShell from '@/components/settings/SettingsShell.vue'
 
 const db = useDb()
 const q = ref('')
-const users = computed(() => db.users.filter((u) => !q.value || `${u.name} ${u.mhf_id} ${u.role}`.toLowerCase().includes(q.value.toLowerCase())))
+// opened from the Dashboard: only the people behind the number clicked, until the filter is removed
+const clearDrill = () => { settingsFilter.value = null }
+const users = computed(() => db.users.filter((u) => (!settingsFilter.value || settingsFilter.value.ids.includes(u.id)) && (!q.value || `${u.name} ${u.mhf_id} ${u.role}`.toLowerCase().includes(q.value.toLowerCase()))))
 const uname = (id) => db.userById(id)?.name || '-'
 
 const open = ref(false)
@@ -29,6 +32,8 @@ function save() {
   const v = f.value
   for (const [k, l] of [['name', 'Name'], ['role', 'Role']]) if (!String(v[k] || '').trim()) return (err.value = `${l} is mandatory.`)
   if (v.role !== 'Admin' && !v.reportsTo) return (err.value = 'Reports To is mandatory.')
+  // Admin-only switches (Create monthly meet, PROMPT_MEETINGS §2.1) are off for every other role
+  for (const s of USER_SWITCHES) if (s.adminOnly && v.role !== 'Admin') v.switches[s.key] = false
   const u = db.userById(editingId.value)
   const changes = []
   for (const k of ['name', 'role', 'reportsTo', 'active', 'availability']) if (u[k] !== v[k]) changes.push(`${k}: ${u[k]} → ${v[k]}`)
@@ -41,6 +46,11 @@ function save() {
 </script>
 <template>
   <SettingsShell title="User Access" description="Set each person's reporting line and decide what they may do in DMS.">
+    <div v-if="settingsFilter" class="mb-2 flex items-center gap-2 rounded-4 bg-surface-blue-1 px-3 py-1.5 text-sm text-ink-blue-7" data-testid="silent-filter">
+      <span class="lucide-layout-dashboard size-3.5 shrink-0" />
+      <span class="min-w-0 truncate">From Dashboard: <b class="font-medium">{{ settingsFilter.from }}</b> · {{ users.length }} record{{ users.length === 1 ? '' : 's' }}</span>
+      <button class="ml-auto shrink-0 font-medium underline" @click="clearDrill">Remove filter</button>
+    </div>
     <section class="rounded-7 border bg-surface-base">
       <div class="flex items-center justify-between border-b px-5 py-3">
         <div class="w-72"><TextInput v-model="q" placeholder="Search users..."><template #prefix><span class="lucide-search size-4 text-ink-gray-5" /></template></TextInput></div>
@@ -76,6 +86,7 @@ function save() {
           <div class="col-span-2 flex items-center gap-3"><Switch v-model="f.active" :disabled="isSelf" /><span class="text-base">{{ f.active ? 'Active' : 'Inactive' }}</span><span class="text-xs text-ink-gray-5">Inactive specialists cannot receive records and show as Inactive in IS Mapping.</span></div>
           <FormControl :model-value="f.mhf_id" label="Money Honey ID" disabled description="Login ID, from the Money Honey user master" />
           <FormControl v-model="f.name" label="Name" required :disabled="isSelf" />
+          <FormControl class="col-span-2" :model-value="f.email || '-'" label="Work email" disabled description="Used for Google Meet invites and attendance (from the company directory in production)" />
           <FormControl v-model="f.role" label="Role" type="select" required :options="ROLES" :disabled="isSelf" />
           <FormControl v-model="f.reportsTo" label="Reports To" type="select" :required="f.role !== 'Admin'" :options="reportsOptions" description="Defines the approval chain and visibility" :disabled="isSelf" />
           <FormControl v-model="f.availability" label="Availability" type="select" :options="['Present', 'Absent']" required description="Absent approvers are skipped in the approval chain (APP-007)" :disabled="isSelf" />
@@ -93,9 +104,11 @@ function save() {
             </div>
             <div class="mt-3 grid grid-cols-2 gap-3" :class="!f.switches.dms && 'pointer-events-none opacity-50'">
               <div v-for="s in USER_SWITCHES" :key="s.key" class="flex items-start justify-between gap-3 rounded-6 border p-3">
-                <div><div class="text-base font-medium">{{ s.label }}</div><div class="text-xs text-ink-gray-5">{{ s.desc }}</div>
+                <div><div class="flex items-center gap-1 text-base font-medium">{{ s.label }}
+                    <Tooltip v-if="s.adminOnly" text="Admin only in this release"><span class="lucide-info size-3.5 text-ink-gray-5" aria-label="Admin only" tabindex="0" /></Tooltip></div>
+                  <div class="text-xs text-ink-gray-5">{{ s.desc }}</div>
                   <div class="mt-1 text-2xs font-semibold tracking-wide" :class="f.switches[s.key] ? 'text-ink-blue-7' : 'text-ink-gray-5'">{{ f.switches[s.key] ? 'ENABLED' : 'DISABLED' }}</div></div>
-                <Switch v-model="f.switches[s.key]" :disabled="isSelf || !f.switches.dms" />
+                <Switch v-model="f.switches[s.key]" :disabled="isSelf || !f.switches.dms || (s.adminOnly && f.role !== 'Admin')" :data-testid="`switch-${s.key}`" />
               </div>
             </div>
             <p class="mt-3 text-xs text-ink-gray-5">Switches take effect at the person's next action. Admin screens (Import, Unassigned Family, IS Mapping, Junk, bulk actions) follow the role and have no switch. This user table belongs to Prospect DMS only; Investor DMS keeps its own (split prompt §12).</p>

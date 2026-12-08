@@ -9,9 +9,14 @@ import { runClocks } from './services/lifecycle'
 import { bootState, installServerSync } from '@mh/core-ui/sync.js'
 import { setSync } from './stores/sync'
 import { startBackgroundJobs } from './services/jobs'
+import { migrateData } from './services/migrate'
 import { SITE } from './site'
+import { setContentUser } from '@mh/core-ui/content/hub.js'
+import { initDemoClock, demoOffset } from './services/demoClock'
+import '@/composables/theme' // applies the saved light / dark theme on start, not only after opening Preferences
 
 async function start() {
+  await initDemoClock() // the demo clock (DEMO_MODE only) shifts this tab's time before anything reads it
   const app = createApp(App)
   const pinia = createPinia()
   app.use(pinia)
@@ -24,10 +29,13 @@ async function start() {
     actor: () => db.me?.mhf_id || null,
     // don't swap the data under an open dialog or wizard; the next poll picks the change up
     isBusy: () => !!document.querySelector('[role=dialog]'),
-    onConflict: () => toast.warning('Data changed by another user. Reloaded. [wording TBD]'),
-    onOffline: (off) => (off ? toast.error(`${SITE.name} server is not reachable. Your changes are kept and saved when it is back. [wording TBD]`) : toast.success('Connection restored. Changes saved. [wording TBD]')),
+    onConflict: () => toast.warning('Data changed by another user. Reloaded.'),
+    onOffline: (off) => (off ? toast.error(`${SITE.name} server is not reachable. Your changes are kept and saved when it is back.`) : toast.success('Connection restored. Changes saved.')),
   }))
-  runClocks() // system timers - DMS_07 §10
+  // Documents and Circulars (Content Hub): who is asking, so Admin can publish and each user has their own read marks
+  setContentUser(() => (db.me ? { mhfId: db.me.mhf_id, name: db.me.name, role: db.me.role } : null))
+  migrateData() // one-time fixes to data already on the server (services/migrate.js)
+  if (!demoOffset.value) runClocks() // system timers - DMS_07 §10 (not while the demo clock is moved: Pool / Unassigned moves stay on real time)
   app.use(router)
   app.config.globalProperties.__ = window.__ = (s, a = []) => s.replace(/{(\d+)}/g, (m, i) => a[i] ?? m)
   app.mount('#app')

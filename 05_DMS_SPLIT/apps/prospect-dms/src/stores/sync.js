@@ -18,5 +18,5 @@ export async function transact(fn, tries = 3) {
     const result = fn()
     if (await sync.flushNow()) return result
   }
-  throw new Error('Others were changing the same data. Nothing was saved. Try again. [wording TBD]')
+  throw new Error('Others were changing the same data. Nothing was saved. Try again.')
 }

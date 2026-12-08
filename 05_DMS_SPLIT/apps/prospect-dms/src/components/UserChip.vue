@@ -7,11 +7,11 @@ import { useDb } from '@/stores/db'
 import { isAdmin } from '@/services/access'
 import { initials } from '@/utils/format'
 import PersonTip from './PersonTip.vue'
-const props = defineProps({ userId: String, name: String, size: { type: String, default: 'sm' }, noName: Boolean })
+const props = defineProps({ userId: String, name: String, size: { type: String, default: 'sm' }, noName: Boolean, full: Boolean }) // full: show the whole name, not just the first name
 const db = useDb()
 const user = computed(() => (props.userId ? db.userById(props.userId) : null))
 const label = computed(() => props.name || user.value?.name || '-')
-const first = computed(() => label.value.split(' ')[0])
+const first = computed(() => (props.full ? label.value : label.value.split(' ')[0]))
 const mhf = computed(() => (!props.name && isAdmin() ? user.value?.mhf_id : ''))
 </script>
 <template>

@@ -12,6 +12,7 @@ const SUITES = [
   ['journeys', 'Carried-over user journeys J1–J12 and product-owner checks, on the website each now belongs to'],
   ['responsive', 'Tablet and phone widths, both websites'],
   ['split', 'Split tests TS-01 … TS-23'],
+  ['meetings', 'Meetings MT-01 … MT-25 and meeting-service checks MP-xx (as far as the phases built so far)'],
 ]
 const started = new Date()
 const build = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build:all'], { cwd: ROOT, encoding: 'utf8', shell: true })

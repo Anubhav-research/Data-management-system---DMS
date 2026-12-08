@@ -15,6 +15,8 @@ export function useList(source, opts = {}) {
   const advanced = ref([])
   const sort = ref(opts.defaultSort?.key ? [{ ...opts.defaultSort }] : [])
   const silentIds = ref(route.query.ids ? String(route.query.ids).split(',') : null)
+  // a notification opened while this list is already showing changes only the query: follow it
+  watch(() => route.query.ids, (v) => { silentIds.value = v ? String(v).split(',') : null })
   const loading = ref(true)
   setTimeout(() => (loading.value = false), 250) // brief loading state (skeleton)
 
@@ -66,7 +68,7 @@ export function useList(source, opts = {}) {
     }
     return list
   })
-  function clearSilent() { silentIds.value = null; router.replace({ query: { ...route.query, ids: undefined } }) }
+  function clearSilent() { silentIds.value = null; router.replace({ query: { ...route.query, ids: undefined, from: undefined } }) }
   function refresh() { loading.value = true; setTimeout(() => (loading.value = false), 300) }
   return { search, quickValues, advanced, sort, rows, silentIds, clearSilent, loading, refresh }
 }

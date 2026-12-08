@@ -52,7 +52,7 @@ export function togglePin(n, where) {
   if (list.includes(me)) { n.pins[where] = list.filter((u) => u !== me); return false }
   const limit = where === 'home' ? LIMITS.PIN_HOME : LIMITS.PIN_CLIENT
   const mine = db().notes.filter((x) => (where === 'client' ? x.clientId === n.clientId : true) && isPinned(x, where))
-  if (mine.length >= limit) throw new RuleError(`You can pin up to ${limit} notes ${where === 'home' ? 'on the Notes screen' : 'in this client'}. Please unpin one first. [wording TBD]`)
+  if (mine.length >= limit) throw new RuleError(`You can pin up to ${limit} notes ${where === 'home' ? 'on the Notes screen' : 'in this client'}. Please unpin one first.`)
   n.pins[where] = [...list, me]
   return true
 }
@@ -101,7 +101,7 @@ export function dealSchemeText(d) { return d.rows.map((r) => r.scheme || r.compa
 export function dealProductsText(d) { return [...new Set(d.rows.map((r) => r.product))].join(', ') }
 function checkSpacing(clientId, start, exceptId) { // DEAL-011
   const clash = db().deals.find((d) => d.clientId === clientId && d.id !== exceptId && Math.abs(d.start - start) < 60000)
-  if (clash) throw new RuleError('Another deal for this investor already exists at this time. Deals must be at least 1 minute apart. [wording TBD]')
+  if (clash) throw new RuleError('Another deal for this investor already exists at this time. Deals must be at least 1 minute apart.')
 }
 export function createDeal(clientId, d) {
   const c = db().clientById(clientId)

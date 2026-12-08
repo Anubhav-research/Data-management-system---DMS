@@ -1,5 +1,6 @@
 // Background jobs of Prospect DMS while a browser has it open (simulating the server-side workers):
 // flow switches, the F1 outbox, the F2 family log, self-registrations on the platform (DECISION-21), F4 busy blocks.
+import { demoOffset } from './demoClock'
 import { useDb } from '@/stores/db'
 import { now } from '@/utils/format'
 import { refreshSwitches } from './bridge'
@@ -10,6 +11,7 @@ import { publishBusy } from './busy'
 import { notify } from './notify'
 import { fullName, runClocks, familyReminders } from './lifecycle'
 import { workableMembers, normalize } from './family'
+import { refreshMeets, pullMeetingData, publishDirectory, runBulkJobs } from './meetings'
 
 const db = () => useDb()
 const running = {}
@@ -37,8 +39,8 @@ export async function pullRegistrations() {
       const m = workableMembers(c).find((x) => normalize(x.pan || x.extra?.pan) === reg.pan)
       if (!m) continue
       c.selfRegistration = { memberKey: m.key, cid: reg.cid, at: now() }
-      db().addActivity(c.id, 'data', `${fullName(m)} registered on the Transaction Platform by themselves. [wording TBD]`)
-      notify(c.assignedTo, 'N-SELFREG', `${fullName(m)} registered on the Transaction Platform. Tap to review. [wording TBD]`, { path: `/record/${c.id}`, query: { selfreg: m.key } })
+      db().addActivity(c.id, 'data', `${fullName(m)} registered on the Transaction Platform by themselves.`, { actor: null })
+      notify(c.assignedTo, 'N-SELFREG', `${fullName(m)} registered on the Transaction Platform. Tap to review.`, { path: `/record/${c.id}`, query: { selfreg: m.key } })
     }
   }
 }
@@ -49,12 +51,16 @@ export function startBackgroundJobs() {
   every('familyLog', 10000, pullFamilyLog, 2500)
   every('registrations', 15000, pullRegistrations, 3500)
   every('busy', 60000, publishBusy, 5000)
+  every('meets', 60000, refreshMeets, 4000) // the company's bulk meets and settings: new, moved or cancelled (PROMPT_MEETINGS_V2 §4.3, §12)
+  every('meetDirectory', 300000, publishDirectory, 6000) // this website's employees for "Who can invite" (no client data)
+  every('bulkSchedule', 60000, runBulkJobs, 8000) // each meet's reminders and automatic client messages, then the counts (PROMPT_MEETINGS_V2 Addendum A)
+  every('meetPulls', 60000, pullMeetingData, 9000) // attendance and recordings after meetings; the missing-recording reminder (§6, §8)
 }
 
 /** "Run daily jobs" on the Data Boundary page (demo): clocks, Pool family-number scan, 12-month family reminders,
  *  the family log, a forced F4 refresh and the outbox. */
 export async function runDailyJobs() {
-  runClocks()
+  if (!demoOffset.value) runClocks() // not while the demo clock is moved (Pool moves stay on real time)
   for (const u of db().users) familyReminders(u.id)
   const f2 = await pullFamilyLog()
   const f4 = await publishBusy(true)

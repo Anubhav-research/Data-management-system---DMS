@@ -4,7 +4,8 @@
 // - Name / mobile / email add-edit-delete need approval -> button reads "Send for Approval"; all other fields save at once.
 // - Is WhatsApp Number tick saves without approval (APP-002). Investors get Unverified (DMS) / Verified (Transaction).
 import { ref, computed, watch } from 'vue'
-import { Button, Dropdown, TabButtons, toast } from 'frappe-ui'
+import { Button, Dropdown, Checkbox, toast } from 'frappe-ui'
+import { setNoMeetInvites, canInviteFor } from '@/services/meetings'
 import { useDb } from '@/stores/db'
 import { DATA_SECTIONS, IDENTITY_FIELDS, VERIFIED_FIELDS } from '@/data/dataTabSchema'
 import { PRODUCT_INTEREST, CONTACT_TYPES, ADDRESS_TYPES, RELATIONSHIPS, LIMITS } from '@/data/masters'
@@ -20,6 +21,11 @@ const db = useDb()
 const c = computed(() => props.client)
 const personIdx = ref(0)
 const side = ref('unverified')
+// data source switch (product owner, 14 Nov 2026): DMS = this record's working copy; T.P = Transaction Platform, verified
+const SOURCES = [
+  { value: 'unverified', label: 'DMS', icon: 'lucide-pencil-line', hint: 'DMS – the data kept in Investor DMS (editable)' },
+  { value: 'verified', label: 'T.P', icon: 'lucide-shield-check', hint: 'Transaction Platform – verified data (read-only)' },
+]
 const draft = ref(null)
 const marked = ref({ contacts: new Set(), emails: new Set() })
 const errors = ref({})
@@ -182,18 +188,26 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
 </script>
 <template>
   <div v-if="draft" class="space-y-4 p-5">
-    <div class="text-xs font-medium uppercase tracking-wider text-ink-gray-5">Data</div>
-    <ApprovalBar v-for="r in pending" :key="r.id" :request="r" :client="c" />
-
-    <div v-if="c.stage === 'Investor'" class="flex items-center gap-3">
-      <span class="text-sm font-medium text-ink-gray-7">{{ side === 'verified' ? 'Verified Data' : 'Unverified Data' }}</span>
-      <TabButtons v-model="side" :options="[{ label: 'Unverified (DMS)', value: 'unverified' }, { label: 'Verified (Transaction)', value: 'verified' }]" />
-      <span v-if="verifiedView" class="text-xs text-ink-gray-5">Read-only – from the Transaction Platform (simulated). Only platform fields are filled.</span>
+    <!-- heading + data source: one compact switch, DMS (working copy, editable) or T.P (Transaction Platform, verified, read-only) -->
+    <div class="flex items-center justify-between gap-3">
+      <div class="text-xs font-medium uppercase tracking-wider text-ink-gray-5">Data</div>
+      <div v-if="c.stage === 'Investor'" role="radiogroup" aria-label="Data source" class="flex rounded-full bg-surface-gray-2 p-0.5" data-testid="data-source">
+        <button v-for="o in SOURCES" :key="o.value" type="button" role="radio" :aria-checked="side === o.value" :title="o.hint"
+          class="flex h-6 items-center gap-1.5 rounded-full px-3 text-sm transition-colors"
+          :class="side === o.value ? 'bg-surface-base font-medium text-ink-gray-9 shadow-sm' : 'text-ink-gray-6 hover:text-ink-gray-8'"
+          @click="side = o.value">
+          <span :class="o.icon" class="size-3.5" />{{ o.label }}
+        </button>
+      </div>
     </div>
+    <div v-if="c.stage === 'Investor' && verifiedView" class="flex items-center gap-2 rounded-md bg-surface-blue-1 px-3 py-2 text-sm text-ink-blue-8" data-testid="tp-note">
+      <span class="lucide-lock size-3.5 shrink-0" />Verified data from the Transaction Platform. Read-only; only platform fields are filled.
+    </div>
+    <ApprovalBar v-for="r in pending" :key="r.id" :request="r" :client="c" />
 
     <!-- person tabs + actions -->
     <div class="flex items-end justify-between border-b">
-      <div class="flex gap-5 overflow-x-auto">
+      <div class="dms-toolbar-scroll flex gap-5 overflow-x-auto overflow-y-hidden">
         <button v-for="t in personTabs" :key="t.key" class="-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 pb-2 text-base"
           :class="personIdx === t.i ? 'border-ink-gray-9 font-medium text-ink-gray-9' : 'border-transparent text-ink-gray-6'" @click="personIdx = t.i">
           {{ t.label }}<span v-if="t.red" class="size-1.5 rounded-full bg-surface-red-7" title="Part of a pending removal" />
@@ -206,6 +220,10 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
       </div>
     </div>
 
+    <!-- PROMPT_MEETINGS_V2 §6.1: this person's own wish, respected by every bulk meet message (DECISION-MEET-04) -->
+    <label v-if="member && !member.investor && canInviteFor(c)" class="flex w-fit items-center gap-2 text-sm text-ink-gray-7" data-testid="no-meet-invites">
+      <Checkbox :model-value="!!member.noMeetInvites" :disabled="readonly" @update:model-value="(v) => { const r = setNoMeetInvites(c, member.key, v); if (!r.ok) toast.error(r.message) }" />Doesn't want meet invitations
+    </label>
     <!-- sections -->
     <section v-for="s in DATA_SECTIONS" :key="s.key" class="rounded-6 border">
       <button class="flex w-full items-center justify-between rounded-t-6 bg-surface-gray-1 px-4 py-2.5 text-left" @click="toggleSection(s.key)">

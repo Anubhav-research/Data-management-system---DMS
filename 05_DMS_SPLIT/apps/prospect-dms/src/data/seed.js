@@ -4,6 +4,7 @@
 // All names, numbers, emails and PANs are generated. Dates are relative to "now".
 import { DAY, now } from '@/utils/format'
 import { CITIES, LANGUAGES, DEFAULT_SWITCHES, PRODUCT_INTEREST } from './masters'
+import { workEmail } from '@mh/core-ui/meet/settings.js'
 
 function rng(seed) { return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
 const r = rng(20261105)
@@ -22,23 +23,23 @@ function pan(letter = 'P') { const L = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; return `${pic
 
 // ---------------- Users / hierarchy (D01 §4.1) ----------------
 const U = (id, name, mhf, role, reportsTo, extra = {}) => ({
-  id, name, mhf_id: mhf, role, reportsTo,
+  id, name, mhf_id: mhf, role, reportsTo, email: workEmail(name), // DECISION-MEET-V1-25 (default, confirm): fictional work email
   active: true, availability: 'Present', switches: { ...DEFAULT_SWITCHES[role] }, ...extra,
 })
 export const seedUsers = () => [
   // Data Codes exist only in Investor DMS (split prompt §12)
-  U('u_admin', 'Swapnil Singh', 'MHF500001', 'Admin', null),
+  U('u_admin', 'James Wilson', 'MHF500001', 'Admin', null),
   // President, VP and TL also keep a personal book and work as an Investment Specialist, so each has a Data Code
-  U('u_pres', 'Vikram Malhotra', 'MHF500002', 'President', 'u_admin'),
-  U('u_vp', 'Pranali Rana', 'MHF500003', 'VP', 'u_pres'),
-  U('u_tl1', 'Rohit Sharma', 'MHF500004', 'TL', 'u_vp'),
-  U('u_tl2', 'Namita Joshi', 'MHF500005', 'TL', 'u_vp'),
-  U('u_is1', 'Anubhav Mehta', 'MHF500007', 'IS', 'u_tl1'),
-  U('u_is2', 'Priya Nair', 'MHF500011', 'IS', 'u_tl1'),
-  U('u_is3', 'Sai Kulkarni', 'MHF500077', 'IS', 'u_tl1'),
-  U('u_is4', 'Rahul Verma', 'MHF500031', 'IS', 'u_tl2'),
-  U('u_is5', 'Neha Iyer', 'MHF500051', 'IS', 'u_tl2'),
-  U('u_is6', 'Aditya Rao', 'MHF500090', 'IS', 'u_tl2', { active: false }),
+  U('u_pres', 'Robert Brown', 'MHF500002', 'President', 'u_admin'),
+  U('u_vp', 'Emma Clark', 'MHF500003', 'VP', 'u_pres'),
+  U('u_tl1', 'David Miller', 'MHF500004', 'TL', 'u_vp'),
+  U('u_tl2', 'Sarah Lee', 'MHF500005', 'TL', 'u_vp'),
+  U('u_is1', 'John Smith', 'MHF500007', 'IS', 'u_tl1'),
+  U('u_is2', 'Emily Davis', 'MHF500011', 'IS', 'u_tl1'),
+  U('u_is3', 'Mark Taylor', 'MHF500077', 'IS', 'u_tl1'),
+  U('u_is4', 'Tom Harris', 'MHF500031', 'IS', 'u_tl2'),
+  U('u_is5', 'Anna White', 'MHF500051', 'IS', 'u_tl2'),
+  U('u_is6', 'Kevin Moore', 'MHF500090', 'IS', 'u_tl2', { active: false }),
 ]
 
 // ---------------- Clients ----------------
@@ -143,7 +144,8 @@ const fixedPerson = (first, last, rel, key, o = {}) => {
   return p
 }
 /** A member converted earlier: only name, Investor tag, handover ID and conversion date remain (DECISION-13, mode "remove"). */
-const investorStub = (first, last, key, handoverId, convertedAt) => ({ key, first_name: first, middle_name: '', last_name: last, relationship: key === 'p' ? 'Primary' : '', contacts: [], emails: [], addresses: [], product: [], extra: {}, investor: { handoverId, convertedAt, status: 'Accepted', dataRemoved: true } })
+// cid / platformFamilyId: the investor's Client ID and platform family, as Investor DMS holds them (CID6090x / PF-2090x)
+const investorStub = (first, last, key, handoverId, convertedAt, cid = null, platformFamilyId = null) => ({ key, first_name: first, middle_name: '', last_name: last, relationship: key === 'p' ? 'Primary' : '', contacts: [], emails: [], addresses: [], product: [], extra: {}, investor: { handoverId, convertedAt, status: 'Accepted', dataRemoved: true, cid, platformFamilyId } })
 function fixedClient(id, familyId, stage, members, extra = {}) {
   return {
     id, familyId, stage, members,
@@ -170,7 +172,7 @@ function demoFamilies() {
       fixedPerson('Mahesh', 'Patil', 'Primary', 'p', { gender: 'Male', pan: 'AMPPP1111M', mobiles: ['9876502001'], language: 'Marathi' }),
       fixedPerson('Kavita', 'Patil', 'Wife', 'm1', { gender: 'Female', pan: 'KVPPP2222K', mobiles: ['9876502002'], language: 'Marathi' }),
     ], { assignedTo: 'u_is1', takeoverDate: ago(45), lastCallAt: ago(6), callStatus: 'Followup' }),
-    // "Already an investor with another advisor": Suresh is mapped to Priya Nair on the platform.
+    // "Already an investor with another advisor": Suresh is mapped to Emily Davis on the platform.
     fixedClient('CRM-LEAD-2026-00023', 'FAM-00023', 'Prospect', [
       fixedPerson('Suresh', 'Menon', 'Primary', 'p', { gender: 'Male', pan: 'SRMPM3333S', mobiles: ['9876503001'], language: 'English' }),
       fixedPerson('Asha', 'Menon', 'Mother', 'm1', { gender: 'Female', mobiles: ['9876503002'], language: 'English' }),
@@ -185,19 +187,19 @@ function demoFamilies() {
     ], { assignedTo: 'u_is1', takeoverDate: ago(35), lastCallAt: ago(5), callStatus: 'Followup' }),
     // Investor Family: Deepak Shah is an investor of Anubhav in Investor DMS (18 months without investment there).
     fixedClient('CRM-LEAD-2026-00901', 'FAM-00901', 'Investor Family', [
-      investorStub('Deepak', 'Shah', 'p', 'HND-20250512-0001', ago(549)),
+      investorStub('Deepak', 'Shah', 'p', 'HND-20250512-0001', ago(549), 'CID60901', 'PF-20901'),
       fixedPerson('Meera', 'Shah', 'Wife', 'm1', { gender: 'Female', mobiles: ['9876505002'], language: 'Gujarati', product: ['pi_fd'] }),
-    ], { assignedTo: 'u_is1', convertedAt: ago(549), takeoverDate: ago(700), lastCallAt: ago(20), callStatus: 'Followup', investorActive: 'No' }),
-    // Investor Family of Priya Nair: Lakshmi Iyer is an active investor in Investor DMS.
+    ], { assignedTo: 'u_is1', platformFamilyId: 'PF-20901', convertedAt: ago(549), takeoverDate: ago(700), lastCallAt: ago(20), callStatus: 'Followup', investorActive: 'No' }),
+    // Investor Family of Emily Davis: Lakshmi Iyer is an active investor in Investor DMS.
     fixedClient('CRM-LEAD-2026-00902', 'FAM-00902', 'Investor Family', [
-      investorStub('Lakshmi', 'Iyer', 'p', 'HND-20260315-0002', ago(242)),
+      investorStub('Lakshmi', 'Iyer', 'p', 'HND-20260315-0002', ago(242), 'CID60902', 'PF-20902'),
       fixedPerson('Karthik', 'Iyer', 'Son', 'm1', { gender: 'Male', mobiles: ['9876506002'], language: 'Tamil', product: ['pi_mf_equity'] }),
-    ], { assignedTo: 'u_is2', convertedAt: ago(242), takeoverDate: ago(400), lastCallAt: ago(12), callStatus: 'Followup', investorActive: 'Yes' }),
-    // Unassigned Family: Harish Bose went to Unassigned in Investor DMS (previous advisor Rahul Verma).
-    fixedClient('CRM-LEAD-2026-00903', 'FAM-00903', 'Unassigned Family', [
-      investorStub('Harish', 'Bose', 'p', 'HND-20241104-0003', ago(740)),
+    ], { assignedTo: 'u_is2', platformFamilyId: 'PF-20902', convertedAt: ago(242), takeoverDate: ago(400), lastCallAt: ago(12), callStatus: 'Followup', investorActive: 'Yes' }),
+    // Harish Bose went to Unassigned Investors in Investor DMS; his family stays with Tom Harris until Admin reassigns him there.
+    fixedClient('CRM-LEAD-2026-00903', 'FAM-00903', 'Investor Family', [
+      investorStub('Harish', 'Bose', 'p', 'HND-20241104-0003', ago(740), 'CID60903', 'PF-20903'),
       fixedPerson('Ritu', 'Bose', 'Daughter', 'm1', { gender: 'Female', mobiles: ['9876507002'], language: 'Bengali' }),
-    ], { assignedTo: null, prevOwner: 'u_is4', convertedAt: ago(740), unassignedSince: ago(14), takeoverDate: null, lastCallAt: ago(60), investorActive: 'No' }),
+    ], { assignedTo: 'u_is4', platformFamilyId: 'PF-20903', convertedAt: ago(740), investorUnassigned: ago(14), takeoverDate: ago(900), lastCallAt: ago(60), investorActive: 'No' }),
     // A Pool record holding a number of an existing family (Meera Shah's): never distributed (split prompt §6.7.4).
     fixedClient('CRM-LEAD-2026-00025', 'FAM-00025', 'Pool', [
       fixedPerson('Vinod', 'Shah', 'Primary', 'p', { gender: 'Male', mobiles: ['9876505002'], language: 'Gujarati' }),
@@ -210,13 +212,28 @@ export function seedRelated(clients, users) {
   const calls = [], events = [], notes = [], tasks = [], wa = [], emails = [], activities = []
   let n = 0
   const nameOf = (c) => `${c.members[0].first_name} ${c.members[0].last_name}`
+  const HOUR = 3600000
   for (const c of clients) {
+    // Every record starts in the Pool (an import), before a specialist takes it.
+    if (c.takeoverDate && c.importDate >= c.takeoverDate) c.importDate = c.takeoverDate - int(2, 30) * DAY
+    if (c.importDate) activities.push({ id: 'A-' + ++n, clientId: c.id, at: c.importDate, actor: null, type: 'stage', text: `Added to the Pool (${c.source} import)` })
     if (!['Prospect', 'Lead', 'Investor Family'].includes(c.stage)) continue
     const owner = c.assignedTo
+    const took = c.takeoverDate || c.createdAt
+    // Journey before the calls: Pool -> Prospect (takeover), and for a Lead, Prospect -> Lead a little later.
+    activities.push({ id: 'A-' + ++n, clientId: c.id, at: took, actor: owner, type: 'stage', text: 'moved it from Pool to Prospect' })
     const k = int(1, 4)
+    const callAts = Array.from({ length: k }, (_, i) => Math.min(Math.max((c.lastCallAt || ago(5)) - i * int(2, 9) * DAY, took + (k - i + 2) * HOUR), Date.now() - (i + 1) * HOUR))
+    if (c.stage === 'Lead' || c.stage === 'Investor Family') {
+      // an Investor Family was a Lead before its conversion
+      const end = c.stage === 'Investor Family' && c.convertedAt ? Math.min(c.convertedAt, ...callAts) : Math.min(...callAts)
+      const leadAt = took + Math.max(HOUR, Math.floor((end - took) / 2))
+      activities.push({ id: 'A-' + ++n, clientId: c.id, at: leadAt, actor: owner, type: 'stage', text: 'moved it from Prospect to Lead' })
+      if (c.stage === 'Investor Family') activities.push({ id: 'A-' + ++n, clientId: c.id, at: c.convertedAt || leadAt + DAY, actor: owner, type: 'stage', text: 'converted to Investor. Family moved to Investor Family.' })
+    }
     for (let i = 0; i < k; i++) {
       const connected = r() > 0.3
-      const at = (c.lastCallAt || ago(5)) - i * int(2, 9) * DAY
+      const at = callAts[i]
       calls.push({
         id: 'CL-' + ++n, clientId: c.id, stageAtCall: c.stage, direction: r() > 0.8 ? 'Inbound' : 'Outbound',
         mobile: (c.members.find((m) => m.contacts?.length) || c.members[0]).contacts[0]?.mobile || '', at, duration: connected ? int(20, 600) : 0,
@@ -226,7 +243,6 @@ export function seedRelated(clients, users) {
       })
     }
     c.totalCalls = k
-    activities.push({ id: 'A-' + ++n, clientId: c.id, at: c.takeoverDate || c.createdAt, actor: owner, type: 'stage', text: `Moved to ${c.stage}` })
     if (r() > 0.4) {
       const t = ahead(int(0, 12), int(1, 8))
       events.push({ id: 'EV-' + ++n, clientId: c.id, type: pick(['Call Follow-up', 'Call Follow-up', 'Video Conference', 'In-Person Meeting']), title: pick(['Portfolio review call', 'Follow up on FD', 'KYC & asset allocation', 'SIP discussion']), allDay: false, start: t, end: t + 3600000, clientNames: [nameOf(c)], attendees: [owner], description: '', createdBy: owner, createdAt: ago(int(1, 20)) })
@@ -299,8 +315,8 @@ export function seedApprovals(clients) {
 
 export function seedNotifications() {
   return [
-    { id: 'N-s1', to: 'u_vp', code: 'N-23', text: "Anubhav Mehta requested a change to Himanshu Kumar's record under Himanshu Kumar. Review before it goes live.", link: { path: '/record/CRM-LEAD-2026-00014', query: { tab: 'data' } }, filterIds: null, at: ago(0, 2), read: false, tab: 'All' },
-    { id: 'N-s2', to: 'u_is1', code: 'N-05', text: 'Rohit Sharma assigned you a task: Check all renewals for this month. Due in 3 days.', link: { path: '/tasks' }, filterIds: null, at: ago(1), read: false, tab: 'All' },
+    { id: 'N-s1', to: 'u_vp', code: 'N-23', text: "John Smith requested a change to Himanshu Kumar's record under Himanshu Kumar. Review before it goes live.", link: { path: '/record/CRM-LEAD-2026-00014', query: { tab: 'data' } }, filterIds: null, at: ago(0, 2), read: false, tab: 'All' },
+    { id: 'N-s2', to: 'u_is1', code: 'N-05', text: 'David Miller assigned you a task: Check all renewals for this month. Due in 3 days.', link: { path: '/tasks' }, filterIds: null, at: ago(1), read: false, tab: 'All' },
   ]
 }
 

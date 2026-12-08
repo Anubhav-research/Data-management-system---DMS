@@ -12,6 +12,7 @@ import { clientName } from '@/services/lifecycle'
 import { fmtRelativeDay, maskPhoneX, maskEmail, DAY } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import ListToolbar from '@/components/ListToolbar.vue'
+import SilentFilterBar from '@/components/SilentFilterBar.vue'
 import DataTable from '@/components/DataTable.vue'
 import UserChip from '@/components/UserChip.vue'
 
@@ -58,6 +59,7 @@ function open(r) { router.push(`/record/${r.clientId}?tab=${isWa.value ? 'whatsa
     <PageHeader :crumbs="[{ label: title, to: isWa ? '/whatsapp-logs' : '/email-logs' }, { label: 'List', chevron: true }]" />
     <ListToolbar v-model:search="L.search.value" v-model:quick-values="L.quickValues.value" v-model:advanced="L.advanced.value" v-model:sort="L.sort.value"
       placeholder="Client ID / Name" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="L.refresh" />
+    <SilentFilterBar v-if="L.silentIds.value" :count="L.rows.value.length" @clear="L.clearSilent" />
     <DataTable :key="channel" :columns="columns" :rows="L.rows.value" :loading="L.loading.value" uppercase :empty-text="`No ${isWa ? 'WhatsApp messages' : 'emails'} found`" @row-click="open">
       <template #cell-cid="{ row }"><span class="tabular text-ink-gray-6">{{ row.cid }}</span></template>
       <template #cell-address="{ row }"><span class="tabular whitespace-nowrap">{{ row.address }}</span></template>

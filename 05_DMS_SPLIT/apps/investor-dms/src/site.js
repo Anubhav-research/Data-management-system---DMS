@@ -8,6 +8,6 @@ export const SITE = {
   home: '/investors',
   homeLabel: 'Investors',
   homeIcon: 'lucide-banknote',
-  loginTitle: 'Login to Investor DMS', // [wording TBD]
+  loginTitle: 'Login to Investor DMS',
   other: 'Prospect DMS',
 }

@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-12T13:19:39.997Z",
+  "at": "2026-12-08T05:44:44.143Z",
   "suite": "split",
   "results": [
     {
@@ -15,7 +15,7 @@
     {
       "id": "TS-17",
       "ok": true,
-      "detail": "Resolve the pending approval request before converting. [wording TBD]"
+      "detail": "Resolve the pending approval request before converting."
     },
     {
       "id": "TS-01",
@@ -30,17 +30,17 @@
     {
       "id": "TS-03",
       "ok": true,
-      "detail": "columns: Family ID Name Mobile No. Members Language Product Interest Call Status Last Called Upcoming Event Converted On Assigned To ; 1500 count 19 -> 18; release: An Investor Family never goes to the Pool."
+      "detail": "columns:  Family ID Contact person Mobile No. Remaining Last Call Status Last Called Upcoming Event Converted On Assigned To ; 1500 count 19 -> 18; release: An Investor Family never goes to the Pool."
     },
     {
       "id": "TS-05",
       "ok": true,
-      "detail": "F1 hash 562449800e1beee7…; extra fields stripped and logged: notes, callLogs, members[0].recording, members[0].mobiles[0].comment"
+      "detail": "F1 hash c705008d80161e20…; extra fields stripped and logged: notes, callLogs, members[0].recording, members[0].mobiles[0].comment"
     },
     {
       "id": "TS-06",
       "ok": true,
-      "detail": "Activity: Received from Prospect DMS on 12 Nov 2026. Converted by Anubhav Mehta (MHF500007). Handover HND-20261112-0001. [wording TBD]; calls/notes/events/WhatsApp/emails: 0/0/0/0/0"
+      "detail": "Activity: Received from Prospect DMS on 08 Dec 2026. Converted by John Smith (MHF500007).; calls/notes/events/WhatsApp/emails: 0/0/0/0/0"
     },
     {
       "id": "TS-04",
@@ -55,7 +55,7 @@
     {
       "id": "TS-08",
       "ok": true,
-      "detail": "moved: CID60901; family stage Unassigned Family; Assign button: 0; old advisor access: lost"
+      "detail": "moved: CID60901; family stage Investor Family, advisor u_is1; old advisor access: still there"
     },
     {
       "id": "TS-09",
@@ -65,12 +65,12 @@
     {
       "id": "TS-10",
       "ok": true,
-      "detail": "families FAM-00901, FAM-00902 now with u_is3 (Sai Kulkarni)"
+      "detail": "families FAM-00901, FAM-00902 now with u_is3 (Mark Taylor)"
     },
     {
       "id": "TS-11",
       "ok": true,
-      "detail": "while off: family unchanged true, manual page shown 1, manual change -> advisor change; page hidden again when on: true"
+      "detail": "while off: family unchanged true, manual page shown 1, manual change -> IS change; page hidden again when on: true"
     },
     {
       "id": "TS-12",
@@ -80,7 +80,7 @@
     {
       "id": "TS-13",
       "ok": true,
-      "detail": "family number: This number belongs to an existing client family. Contact your senior. [wording TBD]; platform number: This number belongs to an existing client family. Contact your senior. [wording TBD]"
+      "detail": "family number: This number belongs to an existing client family. Contact your senior.; platform number: This number belongs to an existing client family. Contact your senior."
     },
     {
       "id": "TS-14",
@@ -100,22 +100,22 @@
     {
       "id": "TS-18",
       "ok": true,
-      "detail": "5 block(s) for Anubhav, fields: userMhfId, start, end, allDay; overlap warning: true; shown on calendar: 3"
+      "detail": "10 block(s) for Anubhav, fields: userMhfId, start, end, allDay; overlap warning: true; shown on calendar: 4"
     },
     {
       "id": "TS-21",
       "ok": true,
-      "detail": "Prospect DMS dashboard {\"prospects\":28,\"leads\":16,\"fam\":4,\"ufam\":1,\"delivered\":3,\"people\":4} vs lists {\"prospects\":28,\"leads\":16,\"fam\":4,\"ufam\":1} (people handed over in outbox 4); Investor DMS dashboard {\"investors\":26,\"unassigned\":7,\"accepted\":3,\"rejected\":2} vs lists {\"investors\":26,\"unassigned\":7}, acks in audit log 5"
+      "detail": "Prospect DMS dashboard, Investor DMS share {\"investors\":26,\"calls\":3}; Investor DMS dashboard {\"calls\":3,\"unassigned\":7} vs lists {\"investors\":26,\"unassigned\":7}; F5 answers in the audit log 2"
     },
     {
       "id": "TS-22",
       "ok": true,
-      "detail": "second save got the reload message: true; first change kept, second not silently written: true/true"
+      "detail": "different records: both kept true (no message true); the same note edited in both: the second got the reload message true, the first change kept (\"Admin A edited\")"
     },
     {
       "id": "TS-23",
       "ok": true,
-      "detail": "51 entries, flows F4 F1_ACK F1 F2 F3 -; chain intact true; PUT/DELETE on the log: 403/403"
+      "detail": "58 entries, flows F4 F5 F2 F1_ACK F1 F3 -; chain intact true; PUT/DELETE on the log: 403/403"
     }
   ],
   "problems": []

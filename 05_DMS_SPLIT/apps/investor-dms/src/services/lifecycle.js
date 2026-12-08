@@ -7,7 +7,7 @@
 // through the family log F2 (services/familyLog.js).
 import { useDb } from '@/stores/db'
 import { LIMITS } from '@/data/masters'
-import { DAY, now } from '@/utils/format'
+import { DAY, now, fmtDate, fmtDateTime } from '@/utils/format'
 import { notify } from './notify'
 import { noteFamilyChange } from './familyLog'
 
@@ -37,10 +37,10 @@ export function remDays(c) {
 /** Invested in the last 18 months (the only investment fact Prospect DMS receives, as Yes/No; split prompt §4 F2). */
 export const investedLast18Months = (c) => (c.lastInvDate && c.lastInvDate > addMonths(now(), -LIMITS.INACTIVE_TO_UNASSIGNED_MONTHS) ? 'Yes' : 'No')
 
-function stageChange(c, to, text) {
+function stageChange(c, to, text, system = false) {
   const from = c.stage
   c.stage = to
-  db().addActivity(c.id, 'stage', text || `Moved from ${from} to ${to}`)
+  db().addActivity(c.id, 'stage', text || `Moved from ${from} to ${to}`, system ? { actor: null } : {}) // system jobs: no person
 }
 
 // ---------------- PAN (Data tab) ----------------
@@ -54,7 +54,7 @@ export function checkPan(value) {
 /** Everyone in an investor group is already verified on the platform (they arrive only by F1 or migration). */
 export function verifyMemberPan(c, memberKey) {
   const m = c.members.find((x) => x.key === memberKey)
-  if (!m?.panVerified) throw new RuleError('Members of an investor group arrive verified from the Transaction Platform. [wording TBD]')
+  if (!m?.panVerified) throw new RuleError('Members of an investor group arrive verified from the Transaction Platform.')
   return 'ok'
 }
 
@@ -70,10 +70,10 @@ function withFamily(list) {
 }
 export function familyExtras(ids) { const list = ids.map((id) => db().clientById(id)); return withFamily(list).filter((c) => !ids.includes(c.id)) }
 
-function setOwner(c, userId, dataCode, why) {
-  c.assignedTo = userId
+function setOwner(c, userId, dataCode, why, system = false) {
+  c.assignedTo = userId; c.restoreTo = null
   c.ownershipHistory = [...(c.ownershipHistory || []).map((h) => ({ ...h, to: h.to || now() })), { userId, dataCode: dataCode ?? c.dataCode, from: now(), to: null }]
-  db().addActivity(c.id, 'owner', why)
+  db().addActivity(c.id, 'owner', why, system ? { actor: null } : {})
   noteFamilyChange(c)
 }
 
@@ -93,11 +93,22 @@ function junkLogEntry(c, action, from, comment = '') {
   const me = db().me
   db().junkLog.push({ at: now(), action, by: me ? `${me.name} (${me.mhf_id})` : 'Admin', clientId: c.id, name: clientName(c), from, comment, record: JSON.stringify(c) })
 }
+/** CSV of the Junk log, newest first. Readable columns come from the record as it was at that moment (the saved copy),
+ *  so an entry still shows the investor's value and advisor after the record changes. The full copy stays as the last
+ *  column (GEN-010: enough to rebuild the record). Amounts are plain numbers so they add up in Excel. */
 export function junkLogCsv() {
   const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`
-  const head = ['Date Time', 'Action', 'By', 'Record ID', 'Name', 'Moved From', 'Comment', 'Full Record (JSON)']
-  const rows = db().junkLog.map((e) => [new Date(e.at).toISOString(), e.action, e.by, e.clientId, e.name, e.from, e.comment, e.record])
-  return [head, ...rows].map((r) => r.map(q).join(',')).join('\r\n')
+  const head = ['Date & Time', 'Action', 'Done By', 'Client ID', 'Name', 'Mobile No.', 'City & State', 'AUM (₹)', 'Last Investment Date',
+    'Last Investment Product', 'Last Investment Amount (₹)', 'Previous IS', 'Data Code', 'Reason / Comment', 'Full Record (JSON)']
+  const rows = [...db().junkLog].sort((a, b) => b.at - a.at).map((e) => {
+    let c = {}; try { c = JSON.parse(e.record || '{}') } catch { /* keep the readable columns empty */ }
+    const code = c.dataCode || c.prevDataCode // the advisor is the owner of the Data Code the investor sat under
+    const adv = db().users.find((u) => code && u.dataCodes?.includes(code)) || db().userById(c.sourceIs || c.assignedTo)
+    return [fmtDateTime(e.at), e.action, e.by, c.cid || '', e.name || clientName(c), c.members ? primaryMobile(c) : '', c.members ? cityState(c) : '',
+      c.aum || 0, c.lastInvDate ? fmtDate(c.lastInvDate) : 'No investment', c.lastInvProduct || '', c.lastInvAmount || '',
+      adv ? `${adv.name} (${adv.mhf_id})` : '', c.dataCode || c.prevDataCode || '', e.comment || '', e.record]
+  })
+  return '﻿' + [head, ...rows].map((r) => r.map(q).join(',')).join('\r\n') // BOM: Excel shows ₹ correctly
 }
 export function moveToJunk(c, by = 'Admin', from = null, comment = '', rule = null) {
   if (c.stage !== 'Unassigned') throw new RuleError('Only Unassigned Investors can be moved to Junk.')
@@ -116,14 +127,14 @@ export function adminJunk(ids, comment = '') {
 export function restoreFromJunk(ids) {
   for (const id of ids) {
     const c = db().clientById(id)
-    junkLogEntry(c, 'Restored', c.movedFrom || '-')
+    junkLogEntry(c, 'Restored to Unassigned', c.movedFrom || '-')
     c.junkRule = null; c.numberReports = {}; c.unassignedSince = now()
     stageChange(c, 'Unassigned', 'Restored from Junk to Unassigned Investors')
   }
 }
 
 // ---------------- Unassigned (D02 §6, UN-*, INV-009) ----------------
-export function assignUnassigned(ids, userId, dataCode, why = null) {
+export function assignUnassigned(ids, userId, dataCode, why = null, system = false) {
   const list = withFamily(ids.map((id) => db().clientById(id)))
   for (const c of list) {
     c.prevDataCode = c.dataCode || c.prevDataCode
@@ -131,7 +142,7 @@ export function assignUnassigned(ids, userId, dataCode, why = null) {
     if (c.invStatus === 'Prospect') c.invClockStart = now() // fresh 90 days
     else if (!(c.lastInvDate && now() - c.lastInvDate < LIMITS.ACTIVE_MONTHS * 30 * DAY)) { c.invStatus = 'Inactive'; c.reassignedUntil = addMonths(now(), LIMITS.REASSIGNED_INACTIVE_MONTHS) } // fresh 12 months
     c.stage = 'Investor'
-    setOwner(c, userId, dataCode, why || `Assigned from Unassigned Investors to ${db().userById(userId)?.name} (${dataCode})`)
+    setOwner(c, userId, dataCode, why || `Assigned from Unassigned Investors to ${db().userById(userId)?.name} (${dataCode})`, system)
   }
   const n = list.length
   notify(userId, 'N-14', n === 1 ? 'You have been assigned 1 new Bonus Investor. Click to view.' : `You have been assigned ${n} new Bonus Investors. Click to view.`, { path: '/investors' }, list.map((c) => c.id))
@@ -167,7 +178,29 @@ export function executeTransfer(fromId, plan) {
 /** DECISION-29 (default, confirm): moves to Unassigned happen in the nightly job ("Run daily jobs" in the demo), not on
  *  every page load. On every start: status refresh and expiries. With daily=true ("Run daily jobs" / the nightly job) investors whose
  *  clock ran out move to Unassigned Investors (T-19 / T-20) and the family log reports it. */
+/**
+ * End-of-day values (product owner, 21 Nov 2026): after the market closes (3:30 pm, Monday to Friday) each investor's
+ * AUM - what the investments are worth now - moves with the market; the invested value stays. In production the
+ * Transaction Platform sends the day's values; here each investor gets a small fixed move per day (-1.5% to +1.8%).
+ */
+export function lastClose(t = now()) {
+  const d = new Date(t); d.setHours(15, 30, 0, 0); if (t < d.getTime()) d.setDate(d.getDate() - 1)
+  while ([0, 6].includes(d.getDay())) d.setDate(d.getDate() - 1)
+  return d.getTime()
+}
+const hash = (s) => { let h = 7; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h }
+export function refreshValues() {
+  const close = lastClose(); let n = 0
+  for (const c of db().clients) {
+    if (!c.aum || (c.valuesAsOf || 0) >= close) continue
+    const days = c.valuesAsOf ? Math.min(5, Math.max(1, Math.round((close - c.valuesAsOf) / DAY))) : 0
+    for (let i = 0; i < days; i++) c.aum = Math.round(c.aum * (1 + ((hash(c.id + (close - i * DAY)) % 331) - 150) / 10000))
+    c.valuesAsOf = close; n++
+  }
+  return n
+}
 export function runClocks(daily = false) {
+  refreshValues()
   const moved = []
   for (const c of db().clients) {
     if (c.stage !== 'Investor') continue
@@ -175,7 +208,7 @@ export function runClocks(daily = false) {
     if (daily && c.invStatus !== 'Active' && remDays(c) <= 0) {
       const old = c.assignedTo
       c.prevDataCode = c.dataCode; c.prevOwner = old; c.assignedTo = null; c.unassignedSince = now()
-      stageChange(c, 'Unassigned', 'Moved to Unassigned Investors (system)')
+      stageChange(c, 'Unassigned', 'Moved to Unassigned Investors (system)', true)
       noteFamilyChange(c)
       moved.push(c.id)
     }
@@ -190,7 +223,7 @@ export function runClocks(daily = false) {
 export function generateWarnings(userId) {
   const mine = db().clients.filter((c) => c.assignedTo === userId && c.stage === 'Investor')
   const groups = [
-    ['N-19', mine.filter((c) => c.invStatus === 'Inactive' && remDays(c) <= LIMITS.WARNING_DAYS), (n) => `You have ${n} Inactive Investors close to moving to Unassigned. Click to view. [wording TBD]`],
+    ['N-19', mine.filter((c) => c.invStatus === 'Inactive' && remDays(c) <= LIMITS.WARNING_DAYS), (n) => `You have ${n} Inactive Investors close to moving to Unassigned. Click to view.`],
     ['N-20', mine.filter((c) => c.invStatus === 'Prospect' && remDays(c) <= LIMITS.WARNING_DAYS), (n) => `You have ${n} Prospect Investors with no investment in the last 83 days. Click to view.`],
   ]
   for (const [code, list, text] of groups) {

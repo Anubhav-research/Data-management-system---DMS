@@ -28,6 +28,12 @@ export const DATA_SECTIONS = [
   { key: 'contact', label: 'Contact', kind: 'contact', open: true },
   { key: 'email', label: 'Email', kind: 'email', open: true },
   { key: 'address', label: 'Address', kind: 'address', open: true },
+  { key: 'identity_docs', label: 'Identity Documents', kind: 'fields', open: true, // just below Address and open (product owner, 21 Nov 2026)
+    fields: [
+    t('pan', 'PAN', 'pan'), t('ration_card_no', 'Ration Card No.'), t('passport_no', 'Passport No.'),
+    t('passport_valid_till', 'Passport Valid Till', 'date'), t('dl_no', "Driver's License No."),
+    t('dl_valid_till', 'License Valid Till', 'date'), t('voter_id_no', "Voter's ID Card No."),
+  ] },
   { key: 'medical', label: 'Medical & Donor Details', kind: 'fields', fields: [
     t('organ_donor', 'Organ Donor', 'check'),
     t('organ_donor_id', 'Organ Donor ID', 'text', { showIf: 'organ_donor', requiredIf: 'organ_donor' }),
@@ -35,11 +41,6 @@ export const DATA_SECTIONS = [
     t('allergies', 'Allergies (if any)', 'textarea'),
   ] },
   { key: 'professional', label: 'Professional', kind: 'fields', fields: [t('designation', 'Designation'), t('industry', 'Industry')] },
-  { key: 'identity_docs', label: 'Identity Documents', kind: 'fields', fields: [
-    t('pan', 'PAN', 'pan'), t('ration_card_no', 'Ration Card No.'), t('passport_no', 'Passport No.'),
-    t('passport_valid_till', 'Passport Valid Till', 'date'), t('dl_no', "Driver's License No."),
-    t('dl_valid_till', 'License Valid Till', 'date'), t('voter_id_no', "Voter's ID Card No."),
-  ] },
   { key: 'spouse', label: 'Spouse', kind: 'fields', fields: [
     t('spouse_name', "Spouse's Name"), bg('spouse_blood_group', 'Spouse Blood Group'), dob('spouse_dob', 'Spouse DOB'), dob('wedding_anniversary', 'Wedding Anniversary'),
   ] },

@@ -77,10 +77,15 @@ const out = await page.evaluate(async () => {
   ok('Admin Junk: full record written to CSV log first', db.junkLog.length === logBefore + 1 && JSON.parse(db.junkLog.at(-1).record).stage === 'Prospect')
   ok('CSV log text has header + row', L.junkLogCsv().split('\r\n').length >= 2 && L.junkLogCsv().startsWith('"Date Time"'))
 
-  // Split: an Investor Family is never junked here (DECISION-16)
-  const inv = db.clients.find((x) => x.stage === 'Investor Family' && x.assignedTo)
-  let threw = false; try { L.adminJunk([inv.id]) } catch (e) { threw = true }
-  ok('Investor Family cannot be junked (DECISION-16)', threw && inv.stage === 'Investor Family')
+  // Admin may junk an Investor Family; it goes back only to Investor Family, with its family advisor (13 Nov 2026)
+  const inv = db.clients.find((x) => x.stage === 'Investor Family' && x.assignedTo && !x.members.some((m) => m.investor?.status === 'Pending'))
+  const famAdvisor = inv.assignedTo
+  L.adminJunk([inv.id])
+  ok('Investor Family can be junked by Admin; family advisor remembered', inv.stage === 'Junk' && inv.familyAdvisor === famAdvisor)
+  let threw = false; try { L.restoreFromJunk([inv.id]) } catch (e) { threw = true }
+  ok('Investor Family is never restored to the Pool', threw && inv.stage === 'Junk')
+  L.restoreFamiliesFromJunk([inv.id])
+  ok('Investor Family restored only to its family advisor', inv.stage === 'Investor Family' && inv.assignedTo === famAdvisor)
   // Split: restore is also blocked by a number of an existing client family
   const fam = db.clients.find((x) => x.stage === 'Investor Family' && x.members.some((m) => !m.investor && m.contacts?.length))
   const fdupe = pools()[1]; reset(fdupe); L.adminJunk([fdupe.id])

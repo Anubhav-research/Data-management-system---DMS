@@ -1,4 +1,5 @@
 <script setup>
+import { visibleMeets, myRegistered } from '@/services/meetings'
 // Calendar (Fig 21602 / 21784; D05 §5; EVT-003..006). Week view default (Sun-Sat), Day and Month views,
 // Today, prev/next, user switcher (TL+ downline, Admin all; IS own only). Upcoming only: past events leave
 // the Calendar but stay in the client's Events tab (EVT-004). Scheduled deals are read-only entries (EVT-006).
@@ -65,10 +66,19 @@ const entries = computed(() => {
   const u = userId.value; const now = Date.now()
   const evs = db.events
     .filter((e) => !e.cancelled) // events of junked records leave the Calendar (D06 §6.3)
+    .filter((e) => e.meeting?.kind !== 'monthly' && e.type !== 'Bulk Meet') // the meet shows once, as one block below (V3 §5.5)
     .filter((e) => e.end >= now || (e.allDay && e.start >= today)) // upcoming only (EVT-004)
     .filter((e) => { const c = e.clientId ? db.clientById(e.clientId) : null; return e.createdBy === u || e.attendees?.includes(u) || c?.assignedTo === u })
     .map((e) => ({ id: e.id, kind: 'event', e, title: e.title || e.type, type: e.type, color: EVENT_COLOR[e.type] || 'gray', start: e.start, end: e.end, allDay: e.allDay, clientId: e.clientId }))
-  return [...evs, ...busyEntries.value] // no Deals in Prospect DMS; the other DMS shows only as Busy blocks (F4)
+  // the company's bulk meet: one read-only block on the calendar of everyone in its "Who can invite" (PROMPT_MEETINGS_V2 §6.6)
+  const meets = visibleMeets().filter((m) => (m.status === 'scheduled' || m.status === 'live') && m.start + m.duration * 60000 >= now)
+    .map((m) => {
+      // DECISION-MEET-25 (default, confirm): this person's Bulk Meet events for the meet, grouped into the meet's one block
+      const groups = db.events.filter((e) => e.type === 'Bulk Meet' && e.bulkMeetId === m.meetId && !e.cancelled && (e.createdBy === u || db.clientById(e.clientId)?.assignedTo === u)).length
+      if (groups) return { id: m.meetId, kind: 'bulkgroup', title: `${m.topic} · ${groups} client${groups === 1 ? '' : 's'}`, color: 'teal', start: m.start, end: m.start + m.duration * 60000, allDay: false, meetId: m.meetId }
+      const n = myRegistered(m.meetId, u); return { id: m.meetId, kind: 'meet', title: `${m.topic} · ${n} of my clients registered`, color: 'meet', start: m.start, end: m.start + m.duration * 60000, allDay: false, meetId: m.meetId }
+    })
+  return [...evs, ...meets, ...busyEntries.value] // no Deals in Prospect DMS; the other DMS shows only as Busy blocks (F4)
 })
 const sameDay = (t, d) => startOfDay(new Date(t)).getTime() === startOfDay(d).getTime()
 const dayEntries = (d) => entries.value.filter((x) => sameDay(x.start, d)).sort((a, b) => a.start - b.start)
@@ -87,8 +97,8 @@ function timed(d) {
 }
 const colorCls = {
   blue: 'border-l-outline-blue-6 bg-surface-blue-2 text-ink-blue-8', violet: 'border-l-outline-violet-6 bg-surface-violet-2 text-ink-violet-8',
-  green: 'border-l-outline-green-6 bg-surface-green-2 text-ink-green-8', orange: 'border-l-outline-orange-6 bg-surface-orange-2 text-ink-orange-8',
-  gray: 'border-l-outline-gray-6 bg-surface-gray-2 text-ink-gray-8', busy: 'dms-busy border-l-outline-gray-4 text-ink-gray-6 cursor-not-allowed', deal: 'border-l-outline-amber-6 bg-surface-amber-1 text-ink-amber-8 border-dashed',
+  green: 'border-l-outline-green-6 bg-surface-green-2 text-ink-green-8', teal: 'border-l-outline-teal-6 bg-surface-teal-2 text-ink-teal-8', orange: 'border-l-outline-orange-6 bg-surface-orange-2 text-ink-orange-8',
+  gray: 'border-l-outline-gray-6 bg-surface-gray-2 text-ink-gray-8', meet: 'border-l-outline-gray-7 bg-surface-gray-3 text-ink-gray-9', busy: 'dms-busy border-l-outline-gray-4 text-ink-gray-6 cursor-not-allowed', deal: 'border-l-outline-amber-6 bg-surface-amber-1 text-ink-amber-8 border-dashed',
 }
 const nowTop = computed(() => { const n = new Date(); return ((n.getHours() - 6) * 60 + n.getMinutes()) * HOUR_PX / 60 })
 
@@ -96,6 +106,8 @@ const createOpen = ref(false)
 const edit = ref({ open: false, event: null })
 function openEntry(x) {
   if (x.kind === 'busy') return // Busy blocks can't be opened, edited or exported
+  if (x.kind === 'bulkgroup') return router.push({ path: '/events', query: { view: 'bulk', meet: x.meetId } }) // V3 §5.5: the Bulk Meet view for that meet
+  if (x.kind === 'meet') return router.push(`/bulk-meets/${x.meetId}`) // company block: opens the meet
   if (x.kind === 'deal') return router.push(`/record/${x.clientId}?tab=deals`) // read-only on Calendar (EVT-006)
   if (x.clientId) return router.push(`/record/${x.clientId}?tab=events`) // EVT-005
   edit.value = { open: true, event: x.e } // Internal Meeting -> Event Details
@@ -127,7 +139,7 @@ function openEntry(x) {
         </div>
         <div class="flex items-center justify-end border-t pr-2 text-xs text-ink-gray-5">All day</div>
         <div v-for="d in days" :key="'ad' + d.toISOString()" class="min-h-[28px] space-y-0.5 border-l border-t p-0.5" :class="isPast(d) && 'bg-surface-gray-1'">
-          <button v-for="x in allDayEntries(d)" :key="x.id" class="block w-full truncate rounded-2 border-l-2 px-1.5 py-0.5 text-left text-xs" :class="colorCls[x.color]" @click="openEntry(x)">{{ x.title }}</button>
+          <button v-for="x in allDayEntries(d)" :key="x.id" class="block w-full truncate rounded-2 border-l-2 px-1.5 py-0.5 text-left text-xs" :class="colorCls[x.color]" :data-testid="`cal-${x.kind}`" @click="openEntry(x)">{{ x.title }}</button>
         </div>
       </div>
       <div class="dms-scroll min-h-0 flex-1 overflow-y-auto">
@@ -141,7 +153,7 @@ function openEntry(x) {
             <div v-for="h in HOURS" :key="h" class="border-t border-outline-gray-1" :style="{ height: HOUR_PX + 'px' }" />
             <div v-if="isToday(d) && nowTop > 0" class="absolute inset-x-0 z-10 h-px bg-surface-red-7" :style="{ top: nowTop + 'px' }" />
             <button v-for="x in timed(d)" :key="x.id" class="absolute overflow-hidden rounded-3 border-l-[3px] px-1.5 py-0.5 text-left text-xs shadow-sm hover:z-20 hover:shadow"
-              :class="colorCls[x.color]" :style="{ top: x.top + 'px', height: x.height + 'px', left: `calc(${(x.col / x.cols) * 100}% + 2px)`, width: `calc(${100 / x.cols}% - 4px)` }" @click="openEntry(x)">
+              :class="colorCls[x.color]" :data-testid="`cal-${x.kind}`" :style="{ top: x.top + 'px', height: x.height + 'px', left: `calc(${(x.col / x.cols) * 100}% + 2px)`, width: `calc(${100 / x.cols}% - 4px)` }" @click="openEntry(x)">
               <div class="truncate font-medium">{{ x.title }}</div>
               <div class="truncate opacity-80">{{ fmtTimeShort(x.start) }} – {{ fmtTimeShort(x.end) }}</div>
             </button>
@@ -155,7 +167,7 @@ function openEntry(x) {
       <div v-for="w in WD" :key="w" class="border-b border-l py-1.5 text-center text-xs uppercase text-ink-gray-5">{{ w }}</div>
       <div v-for="d in days" :key="'m' + d.toISOString()" class="border-b border-l p-1" :class="[isPast(d) && 'bg-surface-gray-1', d.getMonth() !== cursor.getMonth() && 'opacity-50']">
         <div class="mb-0.5 flex justify-end"><span class="flex size-6 items-center justify-center rounded-full text-sm" :class="isToday(d) ? 'bg-surface-gray-9 text-white' : 'text-ink-gray-7'">{{ d.getDate() }}</span></div>
-        <button v-for="x in dayEntries(d).slice(0, 3)" :key="x.id" class="mb-0.5 block w-full truncate rounded-2 border-l-2 px-1 py-0.5 text-left text-xs" :class="colorCls[x.color]" @click="openEntry(x)">
+        <button v-for="x in dayEntries(d).slice(0, 3)" :key="x.id" class="mb-0.5 block w-full truncate rounded-2 border-l-2 px-1 py-0.5 text-left text-xs" :class="colorCls[x.color]" :data-testid="`cal-${x.kind}`" @click="openEntry(x)">
           <span v-if="!x.allDay">{{ fmtTimeShort(x.start) }} </span>{{ x.title }}
         </button>
         <button v-if="dayEntries(d).length > 3" class="text-xs text-ink-gray-5" @click="mode = 'Day'; cursor = startOfDay(d)">+{{ dayEntries(d).length - 3 }} more</button>

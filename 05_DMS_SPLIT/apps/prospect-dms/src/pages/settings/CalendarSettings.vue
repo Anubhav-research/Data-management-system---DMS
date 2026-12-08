@@ -42,7 +42,7 @@ function save() { db.settings = JSON.parse(JSON.stringify(draft.value)); toast.s
     <div class="flex items-center justify-between gap-4 border-t py-3">
       <div class="flex flex-col">
         <div class="text-p-base font-medium text-ink-gray-7">Show busy blocks to supervisors</div>
-        <div class="text-p-sm text-ink-gray-5">A supervisor looking at a junior's calendar also sees the junior's Busy blocks from the other DMS (no details). Default off. [wording TBD]</div>
+        <div class="text-p-sm text-ink-gray-5">A supervisor looking at a junior's calendar also sees the junior's Busy blocks from the other DMS (no details). Default off.</div>
       </div>
       <Switch v-model="draft.showBusyToSupervisors" />
     </div>

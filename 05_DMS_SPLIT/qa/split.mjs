@@ -46,8 +46,7 @@ async function wizard(page, id, { pick = true, verifyAll = true } = {}) {
   if (verifyAll) { await page.getByRole('button', { name: 'Verify all' }).click(); await page.waitForTimeout(2500) }
 }
 async function confirmWizard(page) {
-  await page.getByRole('button', { name: 'Continue' }).click(); await page.waitForTimeout(700)
-  await page.getByRole('button', { name: 'Confirm conversion' }).click(); await page.waitForTimeout(2500)
+  await page.getByRole('button', { name: 'Convert', exact: true }).click(); await page.waitForTimeout(2500)
 }
 const P_PL = (s, u) => s.clients.filter((c) => c.assignedTo === u && ['Prospect', 'Lead'].includes(c.stage)).length
 
@@ -70,8 +69,7 @@ await iA.keyboard.press('Escape')
 // ---------------- TS-17 pending approval blocks conversion ----------------
 await api(TPS, 'POST', '/console/register', { name: 'Himanshu Kumar', pan: 'ABKPK1234F', mobile: '7862171615', platformFamilyId: 'PF-30014', advisorMhfId: 'MHF500007' })
 await wizard(pp, 'CRM-LEAD-2026-00014', { pick: true })
-await pp.getByRole('button', { name: 'Continue' }).click(); await pp.waitForTimeout(600)
-await pp.getByRole('button', { name: 'Confirm conversion' }).click(); await pp.waitForTimeout(1500)
+await pp.getByRole('button', { name: 'Convert', exact: true }).click(); await pp.waitForTimeout(1500)
 const e17 = await pp.locator('[data-testid=wizard-error]').innerText().catch(() => '')
 check(results, 'TS-17', /Resolve the pending approval request/.test(e17), e17)
 await pp.keyboard.press('Escape'); await pp.waitForTimeout(300)
@@ -81,10 +79,7 @@ const before = await pState()
 await wizard(pp, 'CRM-LEAD-2026-00021')
 const states = await pp.locator('[data-testid=row-state]').allInnerTexts()
 await shot(pp, 'TS01_step1')
-await pp.getByRole('button', { name: 'Continue' }).click(); await pp.waitForTimeout(700)
-const fieldList = await pp.locator('[data-testid=field-list]').innerText()
-await shot(pp, 'TS01_step2')
-await pp.getByRole('button', { name: 'Confirm conversion' }).click(); await pp.waitForTimeout(2500)
+await pp.getByRole('button', { name: 'Convert', exact: true }).click(); await pp.waitForTimeout(2500)
 await call(iA, 'inbox', 'processInbox')
 const iGroup = await waitFor(async () => (await iState()).clients.find((c) => c.id === 'CID60001'))
 await call(pp, 'handover', 'processOutbox')
@@ -103,14 +98,16 @@ check(results, 'TS-02', masked === '••••' && inv.every((m) => !m.contact
 await go(pA, P, '/investor-family', 1500)
 const heads = await pA.locator('thead').innerText()
 const releaseErr = await callErr(pA, 'lifecycle', 'releaseToPool', await pA.evaluate(() => window.__qa.db.clientById('CRM-LEAD-2026-00021')))
-check(results, 'TS-03', !/Rem\. Days/.test(heads) && /Members/.test(heads) && P_PL(p1, 'u_is1') === P_PL(before, 'u_is1') - 1 && /never goes to the Pool/.test(releaseErr || '') && (await pA.locator('tbody input[type=checkbox]').count()) === 0,
+check(results, 'TS-03', !/Rem\. Days/.test(heads) && /Remaining/.test(heads) && P_PL(p1, 'u_is1') === P_PL(before, 'u_is1') - 1 && /never goes to the Pool/.test(releaseErr || '') /* Admin may junk an Investor Family (product owner, 13 Nov 2026), so rows can be selected */,
   `columns: ${heads.replace(/\s+/g, ' ')}; 1500 count ${P_PL(before, 'u_is1')} -> ${P_PL(p1, 'u_is1')}; release: ${releaseErr}`)
 // TS-05: contract fields only + hash logged
 const contract = JSON.parse(fs.readFileSync(path.join(QA_DIR, '..', 'services', 'bridge', 'contract', 'handover-contract.json'), 'utf8'))
 const strip = await api(BR, 'POST', '/handover', { handoverId: 'HND-20261112-9999', idempotencyKey: 'HND-20261112-9999', familyId: 'FAM-QA', convertingAdvisorMhfId: 'MHF500007', investorPrimary: 'P1', notes: 'secret note', callLogs: [1], members: [{ personRef: 'P1', firstName: 'QA', lastName: 'Probe', pan: 'QAQAQ0000Q', recording: 'x', mobiles: [{ type: 'Residence', mobile: '9000000000', isWhatsapp: false, comment: 'x' }] }] }, { 'x-api-key': env.P_API_KEY, 'x-actor': 'QA script' })
 const audit = (await admin('GET', '/audit')).data
-const f1 = audit.items.find((e) => e.flow === 'F1' && e.ref === 'HND-20261112-0001' && e.route === 'POST /handover')
-check(results, 'TS-05', !!f1?.hash && /Pool Source/.test(fieldList) && ['notes', 'callLogs', 'members[0].recording', 'members[0].mobiles[0].comment'].every((k) => strip.data.stripped.includes(k)) && contract.person.includes('pan'),
+// handover IDs carry the day they were made (HND-<yyyymmdd>-<n>), so match the shape, not a fixed date
+const f1 = audit.items.find((e) => e.flow === 'F1' && /^HND-\d{8}-\d{4}$/.test(e.ref || '') && e.ref !== 'HND-20261112-9999' && e.route === 'POST /handover' && e.hash)
+// DECISION-32 (24 Nov 2026): the source name IS sent now, so the never-sent list starts with Import Date
+check(results, 'TS-05', !!f1?.hash && (contract.neverSent || []).some((x) => /Import Date/.test(x)) && !(contract.neverSent || []).some((x) => /Pool Source/.test(x)) && ['notes', 'callLogs', 'members[0].recording', 'members[0].mobiles[0].comment'].every((k) => strip.data.stripped.includes(k)) && contract.person.includes('pan'),
   `F1 hash ${f1?.hash?.slice(0, 16)}…; extra fields stripped and logged: ${strip.data.stripped.join(', ')}`)
 // the probe handover must not create anything: reject it from Investor DMS side by acking it
 await api(BR, 'POST', '/handover/HND-20261112-9999/ack', { status: 'Rejected', reasonCode: 'QA_PROBE', at: new Date().toISOString() }, { 'x-api-key': env.I_API_KEY, 'x-actor': 'QA script' })
@@ -141,19 +138,18 @@ const p7 = await waitFor(async () => { const s = await pState(); return s.client
 const n7 = p7?.notifications.filter((n) => n.code === 'FAM-ASSIGNED' && n.to === 'u_is2').length && p7?.notifications.filter((n) => n.code === 'FAM-MOVED' && n.to === 'u_is1').length
 await pp.evaluate(() => window.__qa.reload())
 await go(pp, P, '/investor-family', 1500)
-const anubhavSees = await pp.locator('text=Ramesh').count()
+const anubhavSees = await pp.locator('text=FAM-00021').count() // the list shows the Family ID, not the investor primary's name
 check(results, 'TS-07', !!p7 && !!n7 && anubhavSees === 0, `Prospect DMS family owner now ${p7?.clients.find((c) => c.id === 'CRM-LEAD-2026-00021').assignedTo}; both advisors notified: ${!!n7}; Anubhav still sees it: ${anubhavSees}`)
 
-// ---------------- TS-08 investor moves to Unassigned -> Unassigned Family ----------------
+// ---------------- TS-08 investor moves to Unassigned -> family stays with its advisor (no Unassigned Family, 13 Nov 2026) ----------------
 const daily = await call(iA, 'jobs', 'runDailyJobs')
 await call(pA, 'familyLog', 'pullFamilyLog')
-const p8 = await waitFor(async () => { const s = await pState(); return s.clients.find((c) => c.familyId === 'FAM-00901').stage === 'Unassigned Family' ? s : null })
-await go(pA, P, '/unassigned-family', 1500)
-const ufButtons = await pA.locator('text=Assign to').count()
+const p8 = await waitFor(async () => { const s = await pState(); const c = s.clients.find((x) => x.familyId === 'FAM-00901'); return c.investorUnassigned ? s : null })
+const f8 = p8?.clients.find((c) => c.familyId === 'FAM-00901')
 await pp.evaluate(() => window.__qa.reload())
 await go(pp, P, '/record/CRM-LEAD-2026-00901', 1200)
 const lost = await pp.locator('text=Invalid page or not permitted to access').count()
-check(results, 'TS-08', daily.moved.includes('CID60901') && !!p8 && ufButtons === 0 && lost === 1, `moved: ${daily.moved.join(', ')}; family stage ${p8?.clients.find((c) => c.familyId === 'FAM-00901').stage}; Assign button: ${ufButtons}; old advisor access: ${lost ? 'lost' : 'still there'}`)
+check(results, 'TS-08', daily.moved.includes('CID60901') && !!p8 && f8?.stage === 'Investor Family' && f8?.assignedTo === 'u_is1' && lost === 0, `moved: ${daily.moved.join(', ')}; family stage ${f8?.stage}, advisor ${f8?.assignedTo}; old advisor access: ${lost ? 'lost' : 'still there'}`)
 await shot(pA, 'TS08_unassigned_family')
 
 // ---------------- TS-09 assigned from Unassigned -> family returns ----------------
@@ -168,7 +164,7 @@ await call(iA, 'lifecycle', 'executeTransfer', 'u_is2', { codes: { INS500038: 'u
 await call(iA, 'familyLog', 'sendFamilyLog')
 await call(pA, 'familyLog', 'pullFamilyLog')
 const p10 = await waitFor(async () => { const s = await pState(); return ['FAM-00901', 'FAM-00902'].every((f) => s.clients.find((c) => c.familyId === f).assignedTo === 'u_is3') ? s : null })
-check(results, 'TS-10', !!p10, `families FAM-00901, FAM-00902 now with ${p10 ? 'u_is3 (Sai Kulkarni)' : '?'}`)
+check(results, 'TS-10', !!p10, `families FAM-00901, FAM-00902 now with ${p10 ? 'u_is3 (Mark Taylor)' : '?'}`)
 
 // ---------------- TS-11 F2 switched off ----------------
 await admin('PUT', '/switches', { flow: 'F2', on: false })
@@ -179,13 +175,13 @@ await call(pA, 'familyLog', 'pullFamilyLog')
 await sleep(1500)
 const p11 = await pState()
 const unchanged = p11.clients.find((c) => c.familyId === 'FAM-00902').assignedTo === 'u_is3'
-await go(pA, P, '/settings/data-boundary', 1500)
+await go(pA, P, '/settings/profile', 1500)
 const fallbackShown = await pA.locator('[data-page=family-advisor]').count()
 const manual = await call(pA, 'familyLog', 'manualFamilyAdvisor', 'FAM-00902', 'MHF500051', 'QA: F2 is off')
 const p11b = await pState()
 await admin('PUT', '/switches', { flow: 'F2', on: true })
 await call(iA, 'bridge', 'refreshSwitches'); await call(pA, 'bridge', 'refreshSwitches')
-await go(pA, P, '/settings/data-boundary', 1200)
+await go(pA, P, '/settings/profile', 1200)
 const fallbackHidden = (await pA.locator('[data-page=family-advisor]').count()) === 0
 check(results, 'TS-11', unchanged && fallbackShown === 1 && p11b.clients.find((c) => c.familyId === 'FAM-00902').assignedTo === 'u_is5' && fallbackHidden, `while off: family unchanged ${unchanged}, manual page shown ${fallbackShown}, manual change -> ${manual?.action}; page hidden again when on: ${fallbackHidden}`)
 await call(iA, 'familyLog', 'sendFamilyLog') // the queued change goes out once F2 is back on
@@ -204,6 +200,7 @@ await pA.getByPlaceholder('e.g. Campaign Q4').fill('QA split import')
 await pA.getByRole('button', { name: 'Import', exact: true }).click()
 const imp = await waitFor(async () => { const s = await pState(); const e = s.imports.find((x) => x.file === 'split_demo_import.csv'); return e?.status === 'Completed' ? e : null }, 20000)
 await go(pA, P, '/settings/import', 1200); await shot(pA, 'TS12_import_history')
+await pA.keyboard.press('Escape'); await sleep(300) // close Settings, as a person would, before going on
 check(results, 'TS-12', imp && imp.existing === 3 && imp.imported + imp.duplicates + imp.invalid + imp.existing === imp.total, `imported ${imp?.imported}, duplicates ${imp?.duplicates}, invalid ${imp?.invalid}, existing client or family ${imp?.existing}, total ${imp?.total}`)
 
 // ---------------- TS-13 manual Prospect with a family number ----------------
@@ -229,9 +226,9 @@ const pre = await pp.locator('[data-testid=row-state]').allInnerTexts()
 await confirmWizard(pp)
 await call(pp, 'handover', 'processOutbox')
 const pend = (await pState()).handovers.find((h) => h.clientId === 'CRM-LEAD-2026-00024')
-// a one-person family is now "Fully converted": read-only and visible to Admin only (split prompt §6.4)
-await go(pA, P, '/record/CRM-LEAD-2026-00024', 800); await pA.evaluate(() => window.__qa.reload()); await pA.waitForTimeout(1200)
-const chip15 = await pA.locator('[data-testid=handover-pending]').count()
+// a one-person family is now "Fully converted": it stays in Prospect DMS, read-only (product owner, 13 Nov 2026)
+await go(pA, P, '/record/CRM-LEAD-2026-00024', 800); await pA.reload(); await pA.waitForTimeout(2000) // a fresh load opens the record whatever list was open before
+const chip15 = await pA.locator('[data-testid=handover-pending]').waitFor({ timeout: 10000 }).then(() => 1).catch(() => 0) // the reloaded page may take a moment under load
 await shot(pA, 'TS15_pending')
 service('start', 'bridge'); await sleep(1500)
 await call(pp, 'handover', 'processOutbox'); await call(pp, 'handover', 'processOutbox') // duplicate send attempts
@@ -273,25 +270,25 @@ const overlap = await pp.evaluate((t) => window.__qa.s['./services/busy.js'].ove
 check(results, 'TS-18', blocks.some((b) => b.start === t0.getTime()) && blocks.every((b) => Object.keys(b).sort().join() === 'allDay,end,start,userMhfId') && overlap && cursorWeek > 0 && !(await pp.locator('text=QA secret').count()),
   `${blocks.length} block(s) for Anubhav, fields: ${Object.keys(blocks[0] || {}).join(', ')}; overlap warning: ${overlap}; shown on calendar: ${cursorWeek}`)
 
-// ---------------- TS-21 dashboards match the lists and the audit log ----------------
+// ---------------- TS-21 dashboards match the lists, and the Investor DMS part of the Prospect DMS dashboard (F5) ----------------
+// Product owner 27 Nov 2026: Prospect DMS shows both websites; its Investor DMS numbers come through the bridge (F5,
+// numbers only) and must equal Investor DMS's own dashboard and lists.
 async function listTotal(page, base, route) { await go(page, base, route, 1500); const t = await page.locator('footer').last().innerText(); const m = t.match(/of\s+([\d,]+)/); return m ? Number(m[1].replace(/,/g, '')) : (await page.locator('tbody tr').count()) }
-async function dashValue(page, id) { const t = await page.locator(`[data-testid=${id}] [data-value]`).innerText(); return Number(t.replace(/[^\d]/g, '')) }
+async function dashValue(page, sel) { const t = await page.locator(`${sel} [data-value]`).first().innerText(); return Number(t.replace(/[^\d]/g, '')) }
 await pA.evaluate(() => window.__qa.reload()); await iA.evaluate(() => window.__qa.reload())
-await go(pA, P, '/dashboard', 2000)
-const d21 = { prospects: await dashValue(pA, 'dash-prospects'), leads: await dashValue(pA, 'dash-leads'), fam: await dashValue(pA, 'dash-investor-family'), ufam: await dashValue(pA, 'dash-unassigned-family'), delivered: await dashValue(pA, 'dash-h-delivered'), people: await dashValue(pA, 'dash-conv-people') }
+await go(pA, P, '/dashboard', 4000)
+// the combined dashboard: investors held come from Investor DMS; the Calls card adds both websites ("Prospect n · Investor n")
+// the card shows the split as two dots with numbers; the website names sit in screen-reader text ("Investor DMS 2")
+const callsSub = await pA.locator('[data-testid=dash-kpi-calls]').textContent()
+const d21 = { investors: await dashValue(pA, '[data-testid=dash-held-investors]'), calls: Number((callsSub.match(/Investor(?: DMS)?\s*([\d,]+)/)?.[1] || '').replace(/,/g, '')) }
 await shot(pA, 'TS21_P_dashboard')
-const l21 = { prospects: await listTotal(pA, P, '/prospects'), leads: await listTotal(pA, P, '/leads'), fam: await listTotal(pA, P, '/investor-family'), ufam: await listTotal(pA, P, '/unassigned-family') }
-await go(iA, I, '/dashboard', 2000)
-const di = { investors: await dashValue(iA, 'dash-investors'), unassigned: await dashValue(iA, 'dash-unassigned'), accepted: await dashValue(iA, 'dash-rec-accepted'), rejected: await dashValue(iA, 'dash-rec-rejected') }
+await go(iA, I, '/dashboard', 3000)
+const di = { calls: await dashValue(iA, '[data-testid=dash-kpi-calls]'), unassigned: await dashValue(iA, '[data-testid=dash-unassigned-all]') }
 await shot(iA, 'TS21_I_dashboard')
 const li = { investors: await listTotal(iA, I, '/investors'), unassigned: await listTotal(iA, I, '/unassigned') }
-const a21 = (await admin('GET', '/audit')).data.items
-const ps21 = await pState()
-const deliveredPeople = ps21.handovers.filter((h) => h.status !== 'Reverted').reduce((s, h) => s + h.memberCount, 0)
-const auditAcks = a21.filter((e) => e.flow === 'F1_ACK' && e.route === 'POST /handover/:id/ack' && e.caller === 'Investor DMS' && /^(Accepted|Rejected)/.test(e.result) && e.actor !== 'QA script')
-const ok21 = d21.prospects === l21.prospects && d21.leads === l21.leads && d21.fam === l21.fam && d21.ufam === l21.ufam && d21.people === deliveredPeople && d21.delivered === ps21.handovers.filter((h) => h.status === 'Delivered').length
-  && di.investors === li.investors && di.unassigned === li.unassigned && di.accepted + di.rejected === auditAcks.length
-check(results, 'TS-21', ok21, `Prospect DMS dashboard ${JSON.stringify(d21)} vs lists ${JSON.stringify(l21)} (people handed over in outbox ${deliveredPeople}); Investor DMS dashboard ${JSON.stringify(di)} vs lists ${JSON.stringify(li)}, acks in audit log ${auditAcks.length}`)
+const f5 = (await admin('GET', '/audit?flow=F5')).data.items.filter((e) => e.caller === 'Prospect DMS' && /^answered/.test(e.result) && e.hash)
+const ok21 = d21.investors === li.investors && d21.calls === di.calls && di.unassigned === li.unassigned && f5.length > 0
+check(results, 'TS-21', ok21, `Prospect DMS dashboard, Investor DMS share ${JSON.stringify(d21)}; Investor DMS dashboard ${JSON.stringify(di)} vs lists ${JSON.stringify(li)}; F5 answers in the audit log ${f5.length}`)
 
 // ---------------- TS-22 two admins on one website ----------------
 const pA2 = await openAs(browser, P, 'MHF500001', problems, 'P-Admin-2')
@@ -302,9 +299,21 @@ await pA.evaluate(() => window.__qa.flush())
 await pA2.evaluate(() => { window.__qa.db.notes.push({ id: 'NT-QA-B', clientId: null, title: 'Admin B', content: 'B', createdBy: 'u_admin', createdAt: Date.now(), updatedAt: Date.now(), pins: { home: [], client: [] } }) })
 await pA2.evaluate(() => window.__qa.flush())
 await pA2.waitForTimeout(800)
+// different records: both are kept (V3: the second save merges instead of dropping its change)
+const toastA = await pA2.locator('text=Data changed by another user').count()
+const s22a = await pState()
+// the same record changed in both tabs: the second reloads with the message; the first change is kept, nothing overwritten
+await pA.evaluate(() => window.__qa.reload()); await pA2.evaluate(() => window.__qa.reload())
+await pA.evaluate(() => { window.__qa.db.notes.find((n) => n.id === 'NT-QA-A').title = 'Admin A edited' })
+await pA.evaluate(() => window.__qa.flush())
+await pA2.evaluate(() => { window.__qa.db.notes.find((n) => n.id === 'NT-QA-A').title = 'Admin B edited the same note' })
+await pA2.evaluate(() => window.__qa.flush())
+await pA2.waitForTimeout(800)
 const toast22 = await pA2.locator('text=Data changed by another user').count()
 const s22 = await pState()
-check(results, 'TS-22', toast22 > 0 && s22.notes.some((n) => n.id === 'NT-QA-A') && !s22.notes.some((n) => n.id === 'NT-QA-B'), `second save got the reload message: ${toast22 > 0}; first change kept, second not silently written: ${s22.notes.some((n) => n.id === 'NT-QA-A')}/${!s22.notes.some((n) => n.id === 'NT-QA-B')}`)
+const noteA = s22.notes.find((n) => n.id === 'NT-QA-A')?.title
+check(results, 'TS-22', toastA === 0 && s22a.notes.some((n) => n.id === 'NT-QA-A') && s22a.notes.some((n) => n.id === 'NT-QA-B') && toast22 > 0 && noteA === 'Admin A edited',
+  `different records: both kept ${s22a.notes.some((n) => n.id === 'NT-QA-A') && s22a.notes.some((n) => n.id === 'NT-QA-B')} (no message ${toastA === 0}); the same note edited in both: the second got the reload message ${toast22 > 0}, the first change kept ("${noteA}")`)
 
 // ---------------- TS-23 audit log ----------------
 const a23 = (await admin('GET', '/audit')).data

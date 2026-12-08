@@ -46,7 +46,7 @@ const to = computed(() => Math.min(page.value * pageSize.value, props.rows.lengt
             </th>
             <th v-for="c in columns" :key="c.key" :style="c.width ? { width: c.width, minWidth: c.width } : {}"
               class="whitespace-nowrap border-b px-3 py-2.5 text-left text-sm font-medium text-ink-gray-6" :class="[uppercase && 'uppercase tracking-wide text-xs', c.align === 'right' && 'text-right']">
-              {{ c.label }}
+              <span v-if="c.icon" :class="c.icon" class="inline-block size-3.5 align-middle" :title="c.title" :aria-label="c.title" />{{ c.label }}
             </th>
           </tr>
         </thead>

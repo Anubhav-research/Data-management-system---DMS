@@ -57,7 +57,23 @@ The mapping shows which Annex A areas each control supports. It does not claim c
 | 8.11 Data masking | "••••" for investor members' details in Prospect DMS; masked client in the outbox view |
 | 8.10 Information deletion | Removal of investor personal data from Prospect DMS after acceptance (mode `remove`); purge of handover content from the bridge after the answer |
 
+## Bulk meets (PROMPT_MEETINGS_V2 §16)
+
+| Point | How it works |
+|---|---|
+| **Company data vs client data** | A bulk meet itself (type, topic, date, links, audience, who can invite, its messages and schedule) is company data in the meeting service; both websites read it. Bulk meets are created and changed only by Admin in Prospect DMS. |
+| **Client data stays in its website** | Interest, registrations, messages, attendance and recordings stay in the website that owns the client. The meeting service tags each registration with the website and returns it only to that website. |
+| **Counts only across websites** | Prospect DMS Admin sees combined numbers built from counts each website sends (by employee MHF ID and by message item), never names. The meeting service drops anything that is not a number. |
+| **Employee directory** | Each website sends its employees (MHF ID, name, role, reporting line; no client data) so Admin can choose "Who can invite". Production: the company directory. |
+| **Outside companies** | Zoom receives the registered person's first name, last name and email. Google receives internal emails, and the client's email only when "Also send a Google Calendar invite" is ticked. Attendance comes back from both. **Pending compliance sign-off.** |
+| **Personal links** | A personal link goes only to its own person: the recipient list offers only that person's numbers and emails (an email typed "for this meet only" counts as theirs). |
+| **"Doesn't want meet invitations"** | A per-person flag on the Data tab. It disables the interest checkbox when it covers the whole family, hides the templates, and is skipped by every automatic message. |
+| **Automatic messages outside the 12-hour window** | DECISION-MEET-10: the meet's automatic messages are system messages with Meta-approved templates and are not limited by the IS's 12-hour-after-call template window. **Compliance to confirm.** The IS's own sends keep every existing rule. |
+
 ## Limits of the demo
+
+- **Change, 24 Nov 2026: Source name added to F1 handover, approved by product owner, 24 Nov 2026.** The handover contract (1.1.0) now carries one more field, `sourceName`: where the record came from in Prospect DMS (its import source, e.g. "Facebook Ad", or "Manual"). It is company data about the lead channel, not personal data. Investor DMS keeps it as Original Source, visible to Admin only, and uses it only in the Admin "Sources" dashboard cards. Every other rule of the split is unchanged: each dashboard reads only its own website's data.
+
 
 - **Not production-hardened:**
   - The keys are demo placeholders.

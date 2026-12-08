@@ -64,7 +64,7 @@ function onEventCancel() { eventOpen.value = false } // stays in the call-log po
         <FormControl v-model="f.clientName" label="Client Name" type="select" required :options="names" placeholder="Select Client" />
       </div>
       <FormControl v-model="f.comment" label="Comment" type="textarea" required :rows="3" placeholder="Enter discussion notes..." />
-      <p class="text-xs text-ink-gray-5">The comment locks after saving (CALL-007). {{ client?.stage === 'Pool' ? 'After saving you must decide where this Pool record goes.' : '' }}</p>
+      <p v-if="client?.stage === 'Pool'" class="text-xs text-ink-gray-5">After saving you must decide where this Pool record goes.</p>
       <p v-if="error" class="text-sm text-ink-red-7">{{ error }}</p>
     </div>
     <template #actions>

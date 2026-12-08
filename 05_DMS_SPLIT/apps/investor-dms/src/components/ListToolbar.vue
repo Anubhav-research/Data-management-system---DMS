@@ -36,7 +36,7 @@ function measure() {
 }
 function nudge(dir) { strip.value?.scrollBy({ left: dir * Math.max(160, strip.value.clientWidth * 0.6), behavior: 'smooth' }) }
 let ro
-onMounted(() => { ro = new ResizeObserver(measure); if (strip.value) { ro.observe(strip.value); [...strip.value.children].forEach((c) => ro.observe(c)) } nextTick(measure) })
+onMounted(() => { ro = new ResizeObserver(measure); if (strip.value instanceof Element) { ro.observe(strip.value); [...strip.value.children].forEach((c) => c instanceof Element && ro.observe(c)) } nextTick(measure) })
 onBeforeUnmount(() => ro?.disconnect())
 watch(quickValues, () => nextTick(measure), { deep: true })
 </script>

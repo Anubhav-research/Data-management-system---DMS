@@ -208,7 +208,7 @@ function confirm() {
           </div>
           <p v-if="overError(k)" class="mt-1.5 flex items-center gap-1.5 rounded-4 bg-surface-red-2 px-3 py-1.5 text-sm text-ink-red-7"><span class="lucide-circle-alert size-4 shrink-0" />{{ overError(k) }}</p>
         </div>
-        <p class="mt-5 text-xs text-ink-gray-5">Investor Family records are not moved here: they follow the investor's advisor in Investor DMS (family log F2).</p>
+        <p class="mt-5 text-xs text-ink-gray-5">Investor Family records are not moved here: they follow the investor's IS in Investor DMS (family log F2).</p>
         <div class="mt-5 rounded-6 border border-outline-blue-2 bg-surface-blue-1 p-3 text-sm">
           <div class="mb-1 font-medium text-ink-blue-8">Impact preview — every specialist touched by this transfer</div>
           <div class="text-ink-gray-8">{{ uname(src) }} (source) · Prospects {{ srcAfter.prospects }} · Leads {{ srcAfter.leads }}</div>

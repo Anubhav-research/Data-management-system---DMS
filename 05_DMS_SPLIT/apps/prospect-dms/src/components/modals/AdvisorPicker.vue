@@ -18,8 +18,8 @@ function go() { if (!advisor.value) return; emit('pick', advisor.value); open.va
 <template>
   <Dialog v-model:open="open" :title="title" size="md">
     <p v-if="message || count" class="mb-4 text-p-sm text-ink-gray-7">{{ message || `Are you sure you want to update ${count} client(s)?` }}</p>
-    <FormControl v-model="advisor" type="select" label="Assigned to" required :options="options" placeholder="Select advisor" />
-    <p class="mt-2 text-xs text-ink-gray-5">If the advisor does not have room for every selected record under the 1500 Prospect + Lead limit, nothing moves (all-or-nothing).</p>
+    <FormControl v-model="advisor" type="select" label="Assigned to" required :options="options" placeholder="Select IS" />
+    <p class="mt-2 text-xs text-ink-gray-5">If the IS does not have room for every selected record under the 1500 Prospect + Lead limit, nothing moves (all-or-nothing).</p>
     <template #actions><div class="flex justify-end gap-2"><Button label="Cancel" @click="open = false" /><Button variant="solid" :label="confirmLabel" :disabled="!advisor" @click="go" /></div></template>
   </Dialog>
 </template>

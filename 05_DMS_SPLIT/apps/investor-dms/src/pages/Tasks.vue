@@ -6,10 +6,12 @@ import { useRoute } from 'vue-router'
 import { Button } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { useList } from '@/composables/useList'
+import { visibleUserIds } from '@/services/access'
 import { TASK_PRIORITIES } from '@/data/masters'
 import { fmtDateTime, timeAgo, DAY } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import ListToolbar from '@/components/ListToolbar.vue'
+import SilentFilterBar from '@/components/SilentFilterBar.vue'
 import DataTable from '@/components/DataTable.vue'
 import UserChip from '@/components/UserChip.vue'
 import TaskModal from '@/components/modals/TaskModal.vue'
@@ -17,8 +19,10 @@ import TaskModal from '@/components/modals/TaskModal.vue'
 const db = useDb(); const route = useRoute()
 const source = () => {
   const me = db.sessionUserId
+  // opened from the Dashboard or a notification (?ids=): a team leader also sees the tasks of the people below them
+  const team = route.query.ids ? visibleUserIds() : null
   return db.tasks
-    .filter((t) => t.createdBy === me || t.assignedTo === me)
+    .filter((t) => t.createdBy === me || t.assignedTo === me || (team && team.includes(t.assignedTo)))
     .map((t) => ({ id: t.id, t, title: t.title, status: t.status, priority: t.priority, due: t.due, assignedTo: t.assignedTo, createdBy: t.createdBy, assignedName: db.userById(t.assignedTo)?.name, createdByName: db.userById(t.createdBy)?.name, updatedAt: t.updatedAt, createdAt: t.createdAt }))
 }
 const endOfToday = () => { const d = new Date(); d.setHours(23, 59, 59, 999); return d.getTime() }
@@ -62,6 +66,7 @@ onMounted(() => { if (route.query.open) { const t = db.tasks.find((x) => x.id ==
     </PageHeader>
     <ListToolbar v-model:search="L.search.value" v-model:quick-values="L.quickValues.value" v-model:advanced="L.advanced.value" v-model:sort="L.sort.value"
       placeholder="Title" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="L.refresh" />
+    <SilentFilterBar v-if="L.silentIds.value" :count="L.rows.value.length" @clear="L.clearSilent" />
     <DataTable v-model:selection="selection" :columns="columns" :rows="L.rows.value" :loading="L.loading.value" selectable empty-text="No tasks yet" empty-hint="Create one to get started."
       @row-click="(r) => (modal = { open: true, task: r.t })">
       <template #cell-title="{ row }"><span class="font-medium text-ink-gray-9">{{ row.title }}</span></template>

@@ -20,7 +20,7 @@ const isFamily = computed(() => props.client.stage === 'Investor Family')
 // DECISION-17 (default, confirm): from an Investor Family, Release to Pool only for Reference / Other
 const canRelease = (keys) => !isFamily.value || keys.every((k) => NON_FAMILY_RELATIONSHIPS.includes(props.client.members.find((m) => m.key === k)?.relationship))
 const chosen = computed(() => members.value.filter((m) => sel.value.includes(m.key)))
-const stayLabel = computed(() => (props.client.stage === 'Lead' ? 'Stay in Lead' : isFamily.value ? 'Become a Prospect (same advisor) [wording TBD]' : 'Stay in Prospect'))
+const stayLabel = computed(() => (props.client.stage === 'Lead' ? 'Stay in Lead' : isFamily.value ? 'Become a Prospect (same IS)' : 'Stay in Prospect'))
 const destLabel = (d) => (d === 'Stay' ? stayLabel.value : 'Release to Pool')
 watch(sel, (v) => { primaryKey.value = v[0] || ''; v.forEach((k) => { if (!destinations.value[k]) destinations.value[k] = 'Stay' }) })
 const single = computed(() => chosen.value.length === 1)

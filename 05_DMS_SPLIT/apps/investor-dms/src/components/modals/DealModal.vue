@@ -2,6 +2,7 @@
 // Create / Update Deal (D05 §6.6-6.8; DEAL-003..011; Fig 14362 create, 14798 update).
 // Rows change by product (DEAL-005); + Add product and Create deal disabled until rows complete (DEAL-006);
 // total is system-calculated (DEAL-004); Completed needs Final Investment Amount + Remark (DEAL-008).
+import { timeOptions, TIME_FORMAT, todayIso, nextMinute, pastReason } from '@/utils/timeOptions'
 import { ref, computed, watch } from 'vue'
 import { Dialog, Button, FormControl, Switch, toast } from 'frappe-ui'
 import { DEAL_PRODUCTS, DEAL_STATUSES, AMCS, FD_COMPANIES, FD_TENURES, NCD_ISSUERS } from '@/data/masters'
@@ -21,14 +22,21 @@ watch(open, (v) => {
     const d = props.deal
     f.value = { allDay: d.allDay, date: toInputDate(d.start), startT: toInputTime(d.start), endT: toInputTime(d.end), rows: d.rows.map((r) => ({ ...blankRow(), ...r })), status: d.status === 'Expired' ? 'Scheduled' : d.status, finalAmount: d.finalAmount || '', remark: d.remark || '' }
   } else {
-    const s = new Date(); s.setSeconds(0, 0)
-    f.value = { allDay: false, date: toInputDate(s), startT: toInputTime(s), endT: toInputTime(s.getTime() + 3600000), rows: [blankRow()], status: 'Scheduled', finalAmount: '', remark: '' }
+    const s = nextMinute() // never in the past
+    f.value = { allDay: false, date: toInputDate(s), startT: toInputTime(s), endT: toInputTime(s.getTime() + 2 * 60000), rows: [blankRow()], status: 'Scheduled', finalAmount: '', remark: '' }
   }
 })
 const isUpdate = computed(() => !!props.deal)
 const allComplete = computed(() => f.value.rows?.length && f.value.rows.every(rowComplete))
 const total = computed(() => (f.value.rows || []).reduce((s, r) => s + (Number(r.amount) || 0), 0))
 const isMF = (p) => p?.startsWith('MF')
+// End time: picking a start always sets the end to start + 2 minutes (the default length). Same as the event form.
+const dMin = (t) => { const [h, m] = String(t || '0:0').split(':').map(Number); return h * 60 + (m || 0) }
+const dHHMM = (n) => { n = Math.max(0, Math.min(23 * 60 + 59, n)); return `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}` }
+watch(() => [f.value, f.value?.startT], ([form, now], [formBefore]) => {
+  if (form !== formBefore || !now) return // a new or opened deal fills the whole form: keep its own end time
+  form.endT = dHHMM(dMin(now) + 2)
+})
 function setProduct(r, p) { Object.assign(r, blankRow(), { product: p, amount: r.amount }) }
 function payload() {
   const v = f.value
@@ -48,6 +56,8 @@ function submit() {
   const v = f.value
   if (!v.date) { error.value = 'Date is mandatory.'; return }
   if (!v.allDay && v.endT < v.startT) { error.value = 'End time cannot be before start time.'; return }
+  // nothing in the past: a new deal, or an opened one whose date or time was changed
+  { const st = combineDateTime(v.date, v.allDay ? '00:00' : v.startT); if (!props.deal || st !== props.deal.start) { const why = v.allDay ? (v.date < todayIso() ? 'Date must be today or later.' : '') : pastReason(st); if (why) { error.value = why; return } } }
   if (v.rows.some((r) => r.amount !== '' && !(Number(r.amount) > 0 && Number.isInteger(Number(r.amount))))) { error.value = 'Amounts must be whole rupees above zero.'; return }
   try {
     if (isUpdate.value) {
@@ -67,11 +77,13 @@ function submit() {
       <div class="flex items-center gap-3"><span class="w-28 text-base text-ink-gray-6">All Day</span><Switch v-model="f.allDay" /></div>
       <div class="flex items-center gap-3">
         <span class="w-28 text-base text-ink-gray-6">Date &amp; Time <span class="text-ink-red-5">*</span></span>
-        <FormControl v-model="f.date" type="date" class="flex-1" />
-        <template v-if="!f.allDay">
-          <FormControl v-model="f.startT" type="time" class="w-32" />
-          <FormControl v-model="f.endT" type="time" class="w-32" />
-        </template>
+        <div class="grid min-w-0 flex-1 gap-2" :class="f.allDay ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_7.5rem_7.5rem]'">
+          <FormControl v-model="f.date" type="date" format="MMM D, YYYY" :min="todayIso()" class="min-w-0 [&_input]:w-full" />
+          <template v-if="!f.allDay">
+            <FormControl v-model="f.startT" type="time" :format="TIME_FORMAT" :options="timeOptions({ date: f.date, keep: f.startT })" class="min-w-0 [&_input]:w-full" />
+            <FormControl v-model="f.endT" type="time" :format="TIME_FORMAT" :options="timeOptions({ after: f.startT, keep: f.endT })" class="min-w-0 [&_input]:w-full" />
+          </template>
+        </div>
       </div>
       <div>
         <div class="mb-2 text-xs font-medium uppercase tracking-wide text-ink-gray-5">Product Details</div>

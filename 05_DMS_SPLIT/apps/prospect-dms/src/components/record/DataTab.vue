@@ -5,7 +5,8 @@
 // - Is WhatsApp Number tick saves without approval (APP-002).
 // - Prospect DMS: a member tagged INVESTOR shows name + tag only; nothing can be edited (split prompt §5.3 step 4).
 import { ref, computed, watch } from 'vue'
-import { Button, Dropdown, TabButtons, toast } from 'frappe-ui'
+import { Button, Dropdown, TabButtons, Checkbox, toast } from 'frappe-ui'
+import { setNoMeetInvites, canInviteFor } from '@/services/meetings'
 import { useDb } from '@/stores/db'
 import { fmtDate } from '@/utils/format'
 import { DATA_SECTIONS, IDENTITY_FIELDS, VERIFIED_FIELDS } from '@/data/dataTabSchema'
@@ -165,7 +166,7 @@ function verifyPan() {
       // keep the draft in step with the verified person so unrelated edits stay intact
       Object.assign(draft.value, { pan: member.value.pan, panVerified: true, panVerifiedAt: member.value.panVerifiedAt })
       draft.value.extra.pan = member.value.pan
-      toast.success('PAN format checked. Platform registration is checked in Convert to Investor. [wording TBD]')
+      toast.success('PAN format checked. Platform registration is checked in Convert to Investor.')
     } else toast.error('No match found on the Transaction Platform.')
   } catch (e) { toast.error(e instanceof RuleError ? e.message : String(e.message)) }
 }
@@ -193,7 +194,7 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
 
     <!-- person tabs + actions -->
     <div class="flex items-end justify-between border-b">
-      <div class="flex gap-5 overflow-x-auto">
+      <div class="dms-toolbar-scroll flex gap-5 overflow-x-auto overflow-y-hidden">
         <button v-for="t in personTabs" :key="t.key" class="-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 pb-2 text-base"
           :class="personIdx === t.i ? 'border-ink-gray-9 font-medium text-ink-gray-9' : 'border-transparent text-ink-gray-6'" @click="personIdx = t.i">
           {{ t.label }}<span v-if="t.investor" class="rounded-4 border border-outline-green-3 px-1 text-2xs font-semibold text-ink-green-7">INVESTOR</span><span v-if="t.red" class="size-1.5 rounded-full bg-surface-red-7" title="Part of a pending removal" />
@@ -210,14 +211,18 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
     <div v-if="isInvestorPerson" class="rounded-6 border p-4" data-testid="investor-masked">
       <div class="flex items-center gap-2 text-lg text-ink-gray-9">{{ fullName(member) }}<span class="rounded-4 border border-outline-green-3 bg-surface-green-1 px-1.5 text-xs font-semibold text-ink-green-7">INVESTOR</span></div>
       <dl class="mt-3 grid grid-cols-[160px_1fr] gap-y-1.5 text-sm">
+        <dt class="text-ink-gray-6">Client ID</dt><dd class="text-ink-gray-8 tabular" data-testid="investor-cid">{{ member.investor.cid || member.cid || '—' }}</dd>
         <dt class="text-ink-gray-6">Family ID</dt><dd class="text-ink-gray-8 tabular">{{ c.familyId }}</dd>
-        <dt class="text-ink-gray-6">Handover ID</dt><dd class="text-ink-gray-8 tabular">{{ member.investor.handoverId }}</dd>
         <dt class="text-ink-gray-6">Conversion date</dt><dd class="text-ink-gray-8">{{ fmtDate(member.investor.convertedAt) }}</dd>
-        <dt class="text-ink-gray-6">Handover status</dt><dd class="text-ink-gray-8">{{ member.investor.status === 'Accepted' ? 'Accepted by Investor DMS' : member.investor.status === 'Rejected' ? 'Rejected – contact Admin' : 'Pending' }}</dd>
         <dt class="text-ink-gray-6">Other details</dt><dd class="text-ink-gray-5">{{ member.investor.dataRemoved ? 'Removed from Prospect DMS' : '••••' }}</dd>
       </dl>
-      <p class="mt-3 text-xs text-ink-gray-5">This person is an investor, handled in Investor DMS. Prospect DMS shows only the name and the Investor tag. Their earlier history stays read-only in the other tabs. [wording TBD]</p>
+      <p v-if="member.investor.separateFamily" class="mt-3 rounded-4 bg-surface-amber-1 px-3 py-2 text-sm text-ink-amber-8" data-testid="investor-separate">Registered in a different family on the Transaction Platform{{ member.investor.platformFamilyId ? ` (${member.investor.platformFamilyId})` : '' }}. In Investor DMS this person is a separate investor group, not with {{ c.members.filter((x) => x.investor && !x.investor.separateFamily).map(fullName).join(', ') || 'the other investors of this family' }}.</p>
+      <p class="mt-3 text-xs text-ink-gray-5">This person is an investor, handled in Investor DMS. Prospect DMS shows only the name and the Investor tag. Their earlier history stays read-only in the other tabs.</p>
     </div>
+    <!-- PROMPT_MEETINGS_V2 §6.1: this person's own wish, respected by every bulk meet message (DECISION-MEET-04) -->
+    <label v-if="member && !member.investor && canInviteFor(c)" class="flex w-fit items-center gap-2 text-sm text-ink-gray-7" data-testid="no-meet-invites">
+      <Checkbox :model-value="!!member.noMeetInvites" :disabled="readonly" @update:model-value="(v) => { const r = setNoMeetInvites(c, member.key, v); if (!r.ok) toast.error(r.message) }" />Doesn't want meet invitations
+    </label>
     <!-- sections -->
     <section v-for="s in isInvestorPerson ? [] : DATA_SECTIONS" :key="s.key" class="rounded-6 border">
       <button class="flex w-full items-center justify-between rounded-t-6 bg-surface-gray-1 px-4 py-2.5 text-left" @click="toggleSection(s.key)">

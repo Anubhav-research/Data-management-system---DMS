@@ -2,10 +2,16 @@
 // loaded on start and saved back with a version number (packages/core-ui/src/sync.js), so several people on the
 // LAN see the same data. Business rules live in src/services, not here.
 import { defineStore } from 'pinia'
+import { byIdLookup } from '@mh/core-ui/byId.js'
+
+// id -> record, without walking the whole list each time (the big lists hold thousands of records)
+const userLookup = byIdLookup()
+const clientLookup = byIdLookup()
 import { seedUsers, seedClients, seedRelated, seedPoolSources, seedImports, seedTransfers, seedApprovals, seedNotifications } from '@/data/seed'
 import { now } from '@/utils/format'
 import { EMAIL_TEMPLATES } from '@/data/masters'
 import { SITE } from '@/site'
+import { meetSettingsOf } from '@mh/core-ui/meet/settings.js'
 
 /** Per-tab overlays: never saved to the server (each person keeps their own sign-in, call and pending pop-ups). */
 export const LOCAL_KEYS = ['sessionUserId', 'activeCall', 'pendingLog', 'pendingConvert']
@@ -50,6 +56,12 @@ export const useDb = defineStore('db', {
     // Settings modal data: calendar defaults (D05: reminder 10 minutes before) and Admin email templates (D04 §12.1)
     if (!s.settings) s.settings = { calendarView: 'Week', eventReminders: [10] }
     if (s.settings.showBusyToSupervisors === undefined) s.settings.showBusyToSupervisors = false // F4 (split prompt §8)
+    // Meetings (PROMPT_MEETINGS): Admin settings, and this website's own invitations, recordings and play log
+    s.settings.meetings = meetSettingsOf(s.settings.meetings)
+    for (const k of ['meetCache', 'meetInvites', 'meetingRecordings', 'recordingPlays', 'meetJobsDone', 'meetDrafts']) if (!s[k]) s[k] = [] // V3: interest is the Bulk Meet event (no meetInterests)
+    // bulk meets (PROMPT_MEETINGS_V2): the company's settings and employee directory as last read from the meeting service
+    if (s.bulkSettings === undefined) s.bulkSettings = null
+    if (s.meetDirectory === undefined) s.meetDirectory = null
     for (const k of ['inbox', 'ackOutbox', 'f2Outbox', 'f2Sent', 'exceptions']) if (!s[k]) s[k] = []
     if (!s.f2Last) s.f2Last = {}
     if (!s.jobs) s.jobs = { lastDailyRun: new Date().toDateString() }
@@ -65,8 +77,8 @@ export const useDb = defineStore('db', {
   },
   getters: {
     me: (s) => s.users.find((u) => u.id === s.sessionUserId) || null,
-    userById: (s) => (id) => s.users.find((u) => u.id === id),
-    clientById: (s) => (id) => s.clients.find((c) => c.id === id),
+    userById: (s) => (id) => userLookup(s.users, id),
+    clientById: (s) => (id) => clientLookup(s.clients, id),
   },
   actions: {
     nextId(prefix) { this.seq++; return `${prefix}-${this.seq}` },

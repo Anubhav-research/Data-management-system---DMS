@@ -12,6 +12,7 @@ import { clientName } from '@/services/lifecycle'
 import { fmtDateTime, fmtDurationShort, maskPhoneDots, fmtMobile, DAY } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import ListToolbar from '@/components/ListToolbar.vue'
+import SilentFilterBar from '@/components/SilentFilterBar.vue'
 import DataTable from '@/components/DataTable.vue'
 import UserChip from '@/components/UserChip.vue'
 import CallDetailsModal from '@/components/calls/CallDetailsModal.vue'
@@ -60,6 +61,7 @@ const details = ref({ open: false, call: null }) // row click opens Call Details
     <PageHeader :crumbs="[{ label: 'Call Logs', to: '/call-logs' }, { label: 'List', chevron: true }]" />
     <ListToolbar v-model:search="L.search.value" v-model:quick-values="L.quickValues.value" v-model:advanced="L.advanced.value" v-model:sort="L.sort.value"
       placeholder="ID/ Name/ Mob. No." :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="L.refresh" />
+    <SilentFilterBar v-if="L.silentIds.value" :count="L.rows.value.length" @clear="L.clearSilent" />
     <div class="flex min-h-0 flex-1">
       <DataTable :columns="columns" :rows="L.rows.value" :loading="L.loading.value" uppercase empty-text="No call logs found" @row-click="(r) => (details = { open: true, call: r.l })">
         <template #cell-cid="{ row }"><span class="tabular text-ink-gray-6">{{ row.cid }}</span></template>

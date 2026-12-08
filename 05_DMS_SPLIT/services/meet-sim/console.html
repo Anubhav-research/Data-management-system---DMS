@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Meeting Simulator</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1f2328; --muted:#5c6370; --line:#e5e7eb; --warn:#b42318; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16181d; --card:#1f2228; --ink:#e8eaed; --muted:#a3a9b1; --line:#33363d; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  .banner { background:var(--warn); color:#fff; text-align:center; font-weight:700; letter-spacing:.06em; padding:8px; }
+  main { max-width:1200px; margin:0 auto; padding:16px; display:grid; gap:16px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px; }
+  h1 { font-size:18px; margin:0; } h2 { font-size:14px; margin:0 0 10px; }
+  label { font-size:12px; color:var(--muted); }
+  input, select, textarea { padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--ink); font:inherit; }
+  textarea { width:100%; min-height:64px; }
+  button { padding:5px 10px; border-radius:6px; border:1px solid var(--line); background:var(--ink); color:var(--card); cursor:pointer; font:inherit; }
+  button.ghost { background:transparent; color:var(--ink); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; }
+  td.num { text-align:right; font-variant-numeric: tabular-nums; }
+  .wrap { overflow-x:auto; }
+  .muted { color:var(--muted); font-size:12px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  #msg { min-height:20px; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="banner">SIMULATOR – NOT A REAL SYSTEM</div>
+<main>
+  <div class="row" style="justify-content:space-between">
+    <h1>Meeting simulator (meet-sim) · stands in for Zoom and Google Meet</h1>
+    <div class="row"><button class="ghost" onclick="load()">Refresh</button> <button class="ghost" onclick="resetAll()">Reset</button></div>
+  </div>
+  <div id="msg" class="muted"></div>
+
+  <section>
+    <h2>Make the next call fail</h2>
+    <div class="row">
+      <select id="failCode">
+        <option value="">No failure</option>
+        <option>PROVIDER_DOWN</option><option>NO_PERMISSION</option><option>ALREADY_REGISTERED</option><option>EMAIL_ALREADY_REGISTERED</option><option>REGISTRATION_CLOSED</option><option>ITEM_LOCKED</option>
+        <option>INVALID_EMAIL</option><option>MEET_NOT_FOUND</option><option>MEET_CANCELLED</option><option>FILE_TOO_LARGE</option><option>UNSUPPORTED_FILE</option>
+      </select>
+      <button onclick="failNext()">Set</button>
+      <span class="muted" id="failState"></span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Bulk meets (Zoom)</h2>
+    <label>Participants who joined with the common link (used when you end a meet): one per line, "name, minutes" or "name, minutes, email"</label>
+    <textarea id="unreg">Sunita K, 41
+Guest 4821, 12, guest4821@mail.example
+iPhone, 6</textarea>
+    <label class="row"><input type="checkbox" id="shared" /> Also a family member who joined with a registered person's email (shared email)</label>
+    <div class="wrap"><table id="meets"></table></div>
+  </section>
+
+  <section>
+    <h2>Registrations (both websites, as Zoom would hold them)</h2>
+    <div class="wrap"><table id="regs"></table></div>
+  </section>
+
+  <section>
+    <h2>1-1 meetings (Google Meet)</h2>
+    <div class="wrap"><table id="ones"></table></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id)
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+const when = (t) => (t ? new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—')
+const mins = (s) => s.reduce((t, x) => t + (x.leave - x.join), 0) / 60000
+const say = (t) => { $('msg').textContent = t }
+async function post(p, body) {
+  const r = await fetch(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) })
+  const d = await r.json().catch(() => ({}))
+  say(r.ok ? 'Done.' : 'Error: ' + (d.message || r.status)); await load()
+}
+async function load() {
+  const s = await (await fetch('/console/state')).json()
+  $('failState').textContent = s.failNext ? `Next call fails with ${s.failNext.code || s.failNext}${s.failNext.path ? ` (${s.failNext.method || ''} ${s.failNext.path})` : ''}` : 'Calls succeed'
+  $('meets').innerHTML = '<tr><th>Meet</th><th>Scheduled (IST)</th><th>Status</th><th>Registered</th><th>Participants</th><th>Recordings</th><th>Actions</th></tr>' + s.meets.map((m) => {
+    const regs = s.registrations.filter((r) => r.meetId === m.meetId && r.status === 'approved')
+    return `<tr><td><b>${esc(m.topic)}</b> <span class="muted">${esc(m.type)} · ${esc(m.audience)}</span><div class="muted">${esc(m.meetId)} · ${esc(m.commonJoinLink)} · passcode ${esc(m.passcode)}</div></td><td>${when(m.start)} · ${m.duration} min</td><td>${esc(m.status)}${m.cancelReason ? `<div class="muted">${esc(m.cancelReason)}</div>` : ''}</td>
+      <td class="num">${regs.length}</td><td class="num">${m.totalParticipants ?? '—'}${m.peakParticipants ? ` (peak ${m.peakParticipants})` : ''}</td><td class="num">${m.recordings.length}</td>
+      <td class="row">${m.status === 'scheduled' ? `<button class="ghost" onclick="post('/console/meets/${m.meetId}/start')">Start</button>` : ''}
+        ${['scheduled', 'live'].includes(m.status) ? `<button onclick="endMeet('${m.meetId}')">End and make attendance</button>` : ''}${m.status === 'scheduled' ? `<button class="ghost" onclick="moveMeet('${m.meetId}')">Change time</button><button class="ghost" onclick="cancelMeet('${m.meetId}')">Cancel</button>` : ''}
+        ${m.status !== 'cancelled' ? `<button class="ghost" onclick="post('/console/recording',{target:'meet',id:'${m.meetId}',mediaType:'video'})">Attach video</button><button class="ghost" onclick="post('/console/recording',{target:'meet',id:'${m.meetId}',mediaType:'audio'})">Attach audio</button>` : ''}</td></tr>`
+  }).join('')
+  $('regs').innerHTML = '<tr><th>Website</th><th>Meet</th><th>Name</th><th>Email</th><th>Status</th><th>Minutes</th></tr>' + s.registrations.map((r) =>
+    `<tr><td>${esc(r.site)}</td><td>${esc(r.meetId)}</td><td>${esc(r.firstName)} ${esc(r.lastName)}</td><td>${esc(r.email)}</td><td>${esc(r.status)}</td><td class="num">${r.sessions.length ? Math.round(mins(r.sessions)) + (r.sessions.length > 1 ? ` (${r.sessions.length} sessions)` : '') : '—'}</td></tr>`).join('')
+  $('ones').innerHTML = '<tr><th>Website</th><th>Meeting</th><th>Scheduled (IST)</th><th>Status</th><th>Participants</th><th>Recordings</th><th>Actions</th></tr>' + s.oneToOnes.map((o) =>
+    `<tr><td>${esc(o.site)}</td><td><b>${esc(o.title)}</b><div class="muted">${esc(o.meetLink)} · ${esc([o.organiser, ...o.internalAttendeeEmails].join(', '))}${o.clientEmail ? ' · client ' + esc(o.clientEmail) : ''}</div></td><td>${when(o.start)} · ${o.duration} min</td><td>${esc(o.status)}</td>
+      <td>${o.participants.map((p) => esc(p.email || p.displayName) + ' ' + Math.round(mins(p.sessions)) + ' min').join('<br>') || '—'}</td><td class="num">${o.recordings.length}</td>
+      <td class="row">${o.status === 'scheduled' ? `<button onclick="post('/console/one-to-ones/${o.providerId}/end',{withClient:true,recording:true})">End with client</button><button class="ghost" onclick="post('/console/one-to-ones/${o.providerId}/end',{withClient:true,clientSignedIn:false})">End · client as guest</button><button class="ghost" onclick="post('/console/one-to-ones/${o.providerId}/end',{withClient:false})">End without client</button>` : ''}
+        ${o.status !== 'cancelled' ? `<button class="ghost" onclick="post('/console/recording',{target:'one',id:'${o.providerId}',mediaType:'video'})">Attach recording</button>` : ''}</td></tr>`).join('')
+}
+function endMeet(id) {
+  const unmatched = $('unreg').value.split('\n').map((l) => l.split(',')).filter((p) => p[0].trim()).map(([n, m, e]) => ({ displayName: n.trim(), minutes: Number(m) || 10, email: (e || '').trim() || null }))
+  post(`/console/meets/${id}/end`, { unmatched, sharedEmail: $('shared').checked, recording: true })
+}
+function moveMeet(id) {
+  const mins = Number(prompt('Move the meet by how many minutes? (negative = earlier)', '60')); if (!mins) return
+  const send = confirm('Send a time-changed message to the registered clients? OK = Yes, Cancel = No')
+  post(`/console/meets/${id}/time`, { shiftMinutes: mins, notice: send ? { send: true, channels: ['wa', 'email'] } : { send: false } })
+}
+function cancelMeet(id) {
+  const reason = prompt('Reason for cancelling', 'Speaker unwell'); if (!reason) return
+  const send = confirm('Send a cancellation message to the registered clients? OK = Yes, Cancel = No')
+  post(`/console/meets/${id}/cancel`, { reason, notice: send ? { send: true, channels: ['wa', 'email'] } : { send: false } })
+}
+function failNext() { post('/console/fail-next', { code: $('failCode').value || null }) }
+function resetAll() { if (confirm('Reset the meeting simulator? Every meet, registration and 1-1 meeting is removed.')) post('/console/reset') }
+load()
+</script>
+</body>
+</html>

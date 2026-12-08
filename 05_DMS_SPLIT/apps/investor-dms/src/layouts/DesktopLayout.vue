@@ -6,6 +6,7 @@ import NotificationsPanel from './NotificationsPanel.vue'
 import CallWidget from './CallWidget.vue'
 import CallLogModal from '@/components/modals/CallLogModal.vue'
 import SettingsModal from '@/components/settings/SettingsModal.vue'
+import DemoClock from '@/components/DemoClock.vue'
 
 const db = useDb()
 const showNotifications = ref(false)
@@ -17,6 +18,7 @@ const showNotifications = ref(false)
       <NotificationsPanel v-if="showNotifications" @close="showNotifications = false" />
     </div>
     <main class="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <DemoClock />
       <!-- Incomplete call log bar (N-03): stays until the log is saved -->
       <div v-if="db.pendingLog && db.pendingLog._minimised" class="flex items-center justify-center gap-2 bg-surface-amber-2 py-1.5 text-sm text-ink-amber-8">
         <span class="lucide-triangle-alert size-4" /> You have an incomplete call log.

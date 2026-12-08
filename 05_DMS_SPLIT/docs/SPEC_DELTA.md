@@ -60,3 +60,6 @@ This file is a working list for the later edit of the Word and Excel files; the 
 | X06 CONVERT_OPTIONS | Pool / Prospect / Lead rows | Plus Investor Family: Convert to Investor | §6.3 | – |
 | X07 new notifications | – | INV-REG (IDMS, advisor), FAM-ASSIGNED / FAM-MOVED / FAM-UNASSIGNED (PDMS), N-SELFREG, HND-FAIL, EXC (Admin), FAM-REM (12-month reminder) – all `[wording TBD]` | §5, §6, §11 | – |
 | X08 new tests | – | TS-01…TS-23 in docs/X08_split_tests.md | §13 | – |
+| F1 handover contract | 1.0.0: Pool Source never sent | 1.1.0: `sourceName` sent; stored in Investor DMS as Original Source (Admin only). **Source name added to F1 handover, approved by product owner, 24 Nov 2026** | Dashboard spec 4.G | DECISION-32 |
+| Dashboards (D06 / X04 Dashboard) | One dashboard per website without a card spec | Rebuilt card by card to `docs/DASHBOARD_SPEC.md`; spec in `docs/DASHBOARD_SPEC.md`; tests DB-01…DB-14 in `docs/DASHBOARD_TESTS.md` | Dashboard spec | DECISION-33, 34, 35 |
+| New lists | – | Approvals (both websites, read-only) and Exceptions (Admin, read-only), as dashboard drill-down targets | Dashboard spec 2.3 | DECISION-34 |

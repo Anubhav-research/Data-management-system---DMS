@@ -1,7 +1,7 @@
 <script setup>
 // Right-hand panel (D03 §2.6; GEN-012; Fig 5234 / 13881). Read-only; values change only through the Data tab.
 // Quick actions: call (Phone Numbers list, Fig 5635), email, WhatsApp (greyed when nothing can be sent),
-// profile: always disabled in Prospect DMS (investors and their portfolio are in Investor DMS; split prompt §6.8).
+// No Portfolio button: portfolios are in Investor DMS only (split prompt §6.8; removed, product owner 13 Nov 2026).
 // A member tagged INVESTOR shows name + tag only; every other value is masked (split prompt §5.3 step 4).
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
@@ -12,7 +12,8 @@ import { phoneBook, startCall, windowOpen } from '@/services/calls'
 import { clientName, fullName, remDays } from '@/services/lifecycle'
 import { isSupervisor, isAdmin } from '@/services/access'
 import { fmtPanelDate, now } from '@/utils/format'
-import { MASK, memberCounts } from '@/services/family'
+import { MASK } from '@/services/family'
+import { clientMeetingsLine } from '@/services/meetings'
 
 const props = defineProps({ client: Object, readonly: Boolean })
 const emit = defineEmits(['open-tab'])
@@ -22,7 +23,8 @@ const p = computed(() => c.value.members[0])
 const openSec = ref({ primary: true, group: true, owner: true })
 const customerType = computed(() => { const pan = p.value.pan || p.value.extra?.pan; return pan && pan.length >= 4 ? CUSTOMER_TYPE_BY_PAN[pan[3].toUpperCase()] || '-' : '-' })
 const mobiles = computed(() => p.value.contacts.filter((x) => x.mobile && !x.pendingAdd))
-const nextEvent = computed(() => db.events.filter((e) => e.clientId === c.value.id && !e.cancelled && e.start > now()).sort((a, b) => a.start - b.start)[0])
+const nextEvent = computed(() => db.events.filter((e) => e.clientId === c.value.id && !e.cancelled && !e.meeting?.tba && e.start > now()).sort((a, b) => a.start - b.start)[0])
+const meetingsLine = computed(() => clientMeetingsLine(c.value)) // DECISION-MEET-V1-12 (default, confirm)
 const canCall = computed(() => !props.readonly && ['Pool', 'Prospect', 'Lead', 'Investor Family'].includes(c.value.stage) && !c.value.callBlocked && !c.value.ownershipPending)
 const pInv = computed(() => !!p.value.investor)
 const book = computed(() => phoneBook(c.value))
@@ -37,7 +39,7 @@ const tagClass = (t) => (t === 'PRIMARY' ? 'border-outline-blue-3 bg-surface-blu
 </script>
 <template>
   <aside class="dms-scroll hidden w-[310px] shrink-0 overflow-y-auto border-l bg-surface-base md:block">
-    <div class="flex h-[46px] items-center border-b px-5 text-base font-medium text-ink-gray-8 tabular">{{ c.id }}</div>
+    <div class="flex h-[46px] items-center border-b px-5 text-base font-medium text-ink-gray-8 tabular" title="Family ID" data-testid="panel-family-id">{{ c.familyId || c.id }}</div>
     <div class="flex gap-3 border-b px-5 py-4">
       <div class="flex size-12 shrink-0 items-center justify-center rounded-6 bg-surface-gray-3 text-xl text-ink-gray-6">{{ (p.first_name || '?')[0] }}</div>
       <div class="min-w-0">
@@ -61,9 +63,6 @@ const tagClass = (t) => (t === 'PRIMARY' ? 'border-outline-blue-3 bg-surface-blu
           </Tooltip>
           <Tooltip :text="windowOpen(c) ? 'WhatsApp' : 'WhatsApp – messaging opens for 12 hours after an eligible call'">
             <button class="flex size-8 items-center justify-center rounded-4 bg-surface-gray-2 hover:bg-surface-gray-3" @click="emit('open-tab', 'whatsapp')"><span class="icon-whatsapp size-4" /></button>
-          </Tooltip>
-          <Tooltip text="Portfolio is available only in Investor DMS [wording TBD]">
-            <button aria-label="Portfolio" class="flex size-8 items-center justify-center rounded-4 bg-surface-gray-2 disabled:opacity-40" disabled><span class="lucide-briefcase size-4" /></button>
           </Tooltip>
         </div>
       </div>
@@ -93,10 +92,9 @@ const tagClass = (t) => (t === 'PRIMARY' ? 'border-outline-blue-3 bg-surface-blu
           <dt class="text-ink-gray-6">Call Status</dt><dd class="text-right text-ink-gray-7">{{ c.callStatus || '-' }}</dd>
           <dt class="text-ink-gray-6">Last Called</dt><dd class="text-right text-ink-gray-7">{{ fmtPanelDate(c.lastCallAt) }}</dd>
           <dt class="text-ink-gray-6">Event</dt><dd class="text-right text-ink-gray-7">{{ nextEvent ? fmtPanelDate(nextEvent.start) : '-' }}</dd>
+          <template v-if="meetingsLine"><dt class="text-ink-gray-6">Meetings</dt><dd class="text-right text-ink-gray-7" data-testid="panel-meetings">{{ meetingsLine }}</dd></template>
         </template>
-        <dt class="text-ink-gray-6">Family ID</dt><dd class="text-right text-ink-gray-7 tabular">{{ c.familyId || '-' }}</dd>
         <template v-if="c.stage === 'Investor Family' || c.stage === 'Unassigned Family'">
-          <dt class="text-ink-gray-6">Members</dt><dd class="text-right text-ink-gray-7" title="total / investors">{{ memberCounts(c).total }} / {{ memberCounts(c).investors }}</dd>
           <dt class="text-ink-gray-6">Investor active</dt><dd class="text-right text-ink-gray-7">{{ c.investorActive || '-' }}</dd>
         </template>
       </dl>
@@ -116,16 +114,6 @@ const tagClass = (t) => (t === 'PRIMARY' ? 'border-outline-blue-3 bg-surface-blu
         </dl>
         <p v-if="c.members.length < 2" class="text-ink-gray-5">No group members.</p>
       </div>
-    </div>
-    <!-- Ownership (supervisor-only fields, GEN-006) -->
-    <div v-if="isSupervisor() && c.stage !== 'Pool'" class="border-t px-5 py-3">
-      <button class="flex w-full items-center gap-1.5 py-1 text-lg text-ink-gray-8" @click="openSec.owner = !openSec.owner"><span :class="openSec.owner ? 'lucide-chevron-down' : 'lucide-chevron-right'" class="size-4" />Ownership</button>
-      <dl v-if="openSec.owner" class="mt-1 grid grid-cols-[110px_1fr] gap-y-2 pl-5 text-sm">
-        <dt class="text-ink-gray-6">Assigned To</dt><dd class="text-right text-ink-gray-7">{{ db.userById(c.assignedTo)?.name || '-' }}<div v-if="isAdmin() && db.userById(c.assignedTo)" class="text-xs tabular text-ink-gray-5">{{ db.userById(c.assignedTo).mhf_id }}</div></dd>
-        <template v-if="c.stage === 'Unassigned Family'"><dt class="text-ink-gray-6">Previous Advisor</dt><dd class="text-right text-ink-gray-7">{{ db.userById(c.prevOwner)?.name || '-' }}</dd></template>
-        <template v-if="['Prospect', 'Lead'].includes(c.stage)"><dt class="text-ink-gray-6">Rem. Days</dt><dd class="text-right text-ink-gray-7">{{ remDays(c) ?? '-' }}</dd></template>
-      </dl>
-      <p class="mt-2 pl-5 text-xs text-ink-gray-4">Supervisor-only section (not in Figma panel; GEN-006 columns).</p>
     </div>
   </aside>
 </template>

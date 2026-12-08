@@ -1,7 +1,12 @@
 {
-  "at": "2026-11-12T13:14:02.968Z",
+  "at": "2026-12-08T05:38:42.052Z",
   "suite": "smoke",
   "results": [
+    {
+      "id": "P IS dashboard sections",
+      "ok": true,
+      "detail": ""
+    },
     {
       "id": "P IS /dashboard",
       "ok": true,
@@ -75,11 +80,6 @@
       "ok": true
     },
     {
-      "id": "P IS /unassigned-family",
-      "ok": true,
-      "detail": ""
-    },
-    {
       "id": "P IS /junk",
       "ok": true,
       "detail": ""
@@ -105,7 +105,12 @@
       "detail": ""
     },
     {
-      "id": "P IS /settings/data-boundary",
+      "id": "P IS /approvals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P IS /exceptions",
       "ok": true,
       "detail": ""
     },
@@ -131,6 +136,11 @@
     },
     {
       "id": "P IS /does-not-exist",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL dashboard sections",
       "ok": true,
       "detail": ""
     },
@@ -207,11 +217,6 @@
       "ok": true
     },
     {
-      "id": "P TL /unassigned-family",
-      "ok": true,
-      "detail": ""
-    },
-    {
       "id": "P TL /junk",
       "ok": true,
       "detail": ""
@@ -237,7 +242,12 @@
       "detail": ""
     },
     {
-      "id": "P TL /settings/data-boundary",
+      "id": "P TL /approvals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P TL /exceptions",
       "ok": true,
       "detail": ""
     },
@@ -263,6 +273,11 @@
     },
     {
       "id": "P TL /does-not-exist",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP dashboard sections",
       "ok": true,
       "detail": ""
     },
@@ -339,11 +354,6 @@
       "ok": true
     },
     {
-      "id": "P VP /unassigned-family",
-      "ok": true,
-      "detail": ""
-    },
-    {
       "id": "P VP /junk",
       "ok": true,
       "detail": ""
@@ -369,7 +379,12 @@
       "detail": ""
     },
     {
-      "id": "P VP /settings/data-boundary",
+      "id": "P VP /approvals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P VP /exceptions",
       "ok": true,
       "detail": ""
     },
@@ -395,6 +410,11 @@
     },
     {
       "id": "P VP /does-not-exist",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President dashboard sections",
       "ok": true,
       "detail": ""
     },
@@ -471,11 +491,6 @@
       "ok": true
     },
     {
-      "id": "P President /unassigned-family",
-      "ok": true,
-      "detail": ""
-    },
-    {
       "id": "P President /junk",
       "ok": true,
       "detail": ""
@@ -501,7 +516,12 @@
       "detail": ""
     },
     {
-      "id": "P President /settings/data-boundary",
+      "id": "P President /approvals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P President /exceptions",
       "ok": true,
       "detail": ""
     },
@@ -527,6 +547,11 @@
     },
     {
       "id": "P President /does-not-exist",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin dashboard sections",
       "ok": true,
       "detail": ""
     },
@@ -603,11 +628,6 @@
       "ok": true
     },
     {
-      "id": "P Admin /unassigned-family",
-      "ok": true,
-      "detail": ""
-    },
-    {
       "id": "P Admin /junk",
       "ok": true,
       "detail": ""
@@ -633,7 +653,12 @@
       "detail": ""
     },
     {
-      "id": "P Admin /settings/data-boundary",
+      "id": "P Admin /approvals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "P Admin /exceptions",
       "ok": true,
       "detail": ""
     },
@@ -659,6 +684,11 @@
     },
     {
       "id": "P Admin /does-not-exist",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS dashboard sections",
       "ok": true,
       "detail": ""
     },
@@ -746,7 +776,12 @@
       "detail": ""
     },
     {
-      "id": "I IS /settings/data-boundary",
+      "id": "I IS /approvals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I IS /exceptions",
       "ok": true,
       "detail": ""
     },
@@ -777,6 +812,11 @@
     },
     {
       "id": "I IS /does-not-exist",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL dashboard sections",
       "ok": true,
       "detail": ""
     },
@@ -864,7 +904,12 @@
       "detail": ""
     },
     {
-      "id": "I TL /settings/data-boundary",
+      "id": "I TL /approvals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I TL /exceptions",
       "ok": true,
       "detail": ""
     },
@@ -895,6 +940,11 @@
     },
     {
       "id": "I TL /does-not-exist",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP dashboard sections",
       "ok": true,
       "detail": ""
     },
@@ -982,7 +1032,12 @@
       "detail": ""
     },
     {
-      "id": "I VP /settings/data-boundary",
+      "id": "I VP /approvals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I VP /exceptions",
       "ok": true,
       "detail": ""
     },
@@ -1013,6 +1068,11 @@
     },
     {
       "id": "I VP /does-not-exist",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President dashboard sections",
       "ok": true,
       "detail": ""
     },
@@ -1100,7 +1160,12 @@
       "detail": ""
     },
     {
-      "id": "I President /settings/data-boundary",
+      "id": "I President /approvals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I President /exceptions",
       "ok": true,
       "detail": ""
     },
@@ -1131,6 +1196,11 @@
     },
     {
       "id": "I President /does-not-exist",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin dashboard sections",
       "ok": true,
       "detail": ""
     },
@@ -1218,7 +1288,12 @@
       "detail": ""
     },
     {
-      "id": "I Admin /settings/data-boundary",
+      "id": "I Admin /approvals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "I Admin /exceptions",
       "ok": true,
       "detail": ""
     },

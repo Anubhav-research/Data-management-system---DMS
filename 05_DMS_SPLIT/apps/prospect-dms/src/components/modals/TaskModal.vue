@@ -1,6 +1,7 @@
 <script setup>
 // Create / Update Task (Fig 19482, 19339, 19586, 19706, 19841; D05 §3.5-3.9; TASK-002..008).
 // Creator edits details; assignee changes status only (TASK-007). Remark required for Completed/Rejected (TASK-006).
+import { timeOptions, TIME_FORMAT, todayIso, pastReason } from '@/utils/timeOptions'
 import { ref, computed, watch } from 'vue'
 import { Dialog, Button, FormControl, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
@@ -40,6 +41,8 @@ function save() {
   error.value = ''; remarkError.value = ''
   if (needsRemark.value && !f.value.remark?.trim()) { remarkError.value = 'Remark is required when completing or cancelling a task.'; return }
   const due = f.value.date ? combineDateTime(f.value.date, f.value.time || '18:00') : null
+  // nothing in the past: a new task, or an opened one whose due date or time was changed
+  if (due && (!props.task || due !== props.task.due)) { const why = f.value.time ? pastReason(due, 'Due date and time') : f.value.date < todayIso() ? 'Due date must be today or later.' : ''; if (why) { error.value = why; return } }
   try {
     if (!props.task) {
       createTask({ title: f.value.title.trim(), description: f.value.description, priority: f.value.priority, status: f.value.status, assignedTo: f.value.assignedTo, due, remark: f.value.remark })
@@ -63,9 +66,9 @@ function save() {
       <div class="grid grid-cols-2 gap-4">
         <FormControl v-model="f.priority" label="Priority" required type="select" :options="TASK_PRIORITIES" :disabled="detailsLocked" />
         <FormControl v-model="f.assignedTo" label="Assigned To" required type="select" :options="userOptions" :disabled="detailsLocked" />
-        <div class="flex gap-2">
-          <FormControl v-model="f.date" label="Due Date" type="date" class="flex-1" :disabled="detailsLocked" />
-          <FormControl v-model="f.time" label="Time" type="time" class="w-28" :disabled="detailsLocked" />
+        <div class="grid grid-cols-[minmax(0,1fr)_7.5rem] gap-2">
+          <FormControl v-model="f.date" label="Due Date" type="date" format="MMM D, YYYY" :min="todayIso()" class="min-w-0 [&_input]:w-full" :disabled="detailsLocked" />
+          <FormControl v-model="f.time" label="Time" type="time" :format="TIME_FORMAT" :options="timeOptions({ date: f.date, keep: f.time })" class="min-w-0 [&_input]:w-full" :disabled="detailsLocked" />
         </div>
         <FormControl v-model="f.status" label="Status" required type="select" :options="statusOptions" :disabled="statusLocked || !task" />
       </div>

@@ -8,6 +8,6 @@ export const SITE = {
   home: '/prospects',
   homeLabel: 'Prospects',
   homeIcon: 'lucide-users',
-  loginTitle: 'Login to Prospect DMS', // [wording TBD]
+  loginTitle: 'Login to Prospect DMS',
   other: 'Investor DMS',
 }

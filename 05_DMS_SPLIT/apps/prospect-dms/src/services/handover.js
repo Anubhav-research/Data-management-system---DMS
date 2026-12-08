@@ -7,7 +7,8 @@ import { transact } from '@/stores/sync'
 import { RuleError, clientName, fullName } from './lifecycle'
 import { notify } from './notify'
 import { bridge, tp, loadContract, INVESTOR_DATA_MODE } from './bridge'
-import { isInvestorMember, workableMembers, raiseException, normalize } from './family'
+import { isInvestorMember, workableMembers, raiseException, normalize, isFamilyComplete } from './family'
+export const familyDoneText = (c) => `Congratulations! You have registered every member of family ${c.familyId} (primary member: ${fullName(c.members[0])}) on the Money Honey Transaction Platform. The whole family is now in Investor DMS.`
 
 const db = () => useDb()
 const PRODUCT_LABEL = Object.fromEntries(PRODUCT_INTEREST.map((p) => [p.key, p.label]))
@@ -32,16 +33,21 @@ export async function verifyRow(row) {
 /**
  * Final state per row: verified · nomatch · invalid · other-advisor (already an investor with another advisor) ·
  * other-family (different family on the platform). Mutates rows.
+ * The people converted together must share one platform family (D03 §25.2). That family may differ from the one of
+ * this family's earlier investors: they are then converted as a SEPARATE investor group in Investor DMS
+ * (product owner, 13 Nov 2026) and r.separate is set.
  */
 export function classifyRows(c, rows) {
   const ownerMhf = db().userById(c.assignedTo)?.mhf_id
-  // reference platform family: the family's earlier conversion, else the first registered person in Data-tab order
-  let refFamily = c.platformFamilyId || null
+  // reference platform family: the first registered person in Data-tab order
+  let refFamily = null
   for (const r of rows) {
+    r.separate = false
     if (!['registered', 'verified', 'other-family', 'other-advisor'].includes(r.state) || !r.tp) continue
     if (r.tp.advisorMhfId && r.tp.advisorMhfId !== ownerMhf) { r.state = 'other-advisor'; continue } // D03 §25.4, from tp-sim data only
     if (!refFamily) refFamily = r.tp.platformFamilyId
     r.state = r.tp.platformFamilyId === refFamily ? 'verified' : 'other-family' // D03 §25.2
+    r.separate = r.state === 'verified' && !!c.platformFamilyId && r.tp.platformFamilyId !== c.platformFamilyId
   }
   return rows
 }
@@ -49,7 +55,7 @@ export const DIFFERENT_FAMILY_MSG = 'These members belong to different families 
 export function blockReason(rows) {
   if (rows.some((r) => r.state === 'other-family')) return DIFFERENT_FAMILY_MSG
   const adv = rows.find((r) => r.state === 'other-advisor')
-  if (adv) return `${adv.name} is already an investor with ${adv.tp.advisorName || adv.tp.advisorMhfId}. Conversion is blocked. [wording TBD]` // D03 §25.4 names the specialist
+  if (adv) return `${adv.name} is already an investor with ${adv.tp.advisorName || adv.tp.advisorMhfId}. Conversion is blocked.` // D03 §25.4 names the specialist
   if (!rows.some((r) => r.state === 'verified')) return 'At least one person must be verified on the Transaction Platform to continue.'
   return null
 }
@@ -81,7 +87,9 @@ export function buildPayload(c, verifiedRows, investorPrimaryKey, handoverId, co
     const m = c.members.find((x) => x.key === r.key)
     // DECISION-27 (default, confirm): relationship is recorded against the family primary; when someone else becomes the
     // investor primary it is not known, so "[to be confirmed]" is sent and Investor DMS completes it
-    const relationship = r.key === investorPrimaryKey ? 'Primary' : famPrimaryIsInvestorPrimary ? m.relationship : '[to be confirmed]'
+    // the family primary is already an investor: this person joins (or sits beside) that group, so the relationship to the
+    // family primary is known and is sent as it is (a daughter stays Daughter, not Primary)
+    const relationship = c.members[0].investor ? m.relationship || '' : r.key === investorPrimaryKey ? 'Primary' : famPrimaryIsInvestorPrimary ? m.relationship : '[to be confirmed]'
     return {
       personRef: ref(r.key), firstName: m.first_name, middleName: m.middle_name || '', lastName: m.last_name,
       gender: m.gender || null, dateOfBirth: val(m, 'date_of_birth'), language: m.language || null, nationality: val(m, 'nationality'),
@@ -95,6 +103,8 @@ export function buildPayload(c, verifiedRows, investorPrimaryKey, handoverId, co
   return {
     handoverId, idempotencyKey: handoverId, contractVersion, createdAt: istIso(), familyId: c.familyId,
     convertingAdvisorMhfId: owner?.mhf_id || null, convertingAdvisorName: owner?.name || null,
+    // contract 1.1.0: where the record came from (its import source, or Manual), for Admin's Sources view in Investor DMS
+    sourceName: c.source || 'Manual',
     actedByMhfId: me && me.id !== c.assignedTo ? me.mhf_id : null, convertedFromStage: c.stage,
     investorPrimary: ref(investorPrimaryKey), members,
   }
@@ -103,19 +113,19 @@ export function buildPayload(c, verifiedRows, investorPrimaryKey, handoverId, co
 /** Re-checks at the moment of Confirm (split prompt §5.3 step 1), on the data as it is now. */
 function recheckRecord(clientId, verifiedRows) {
   const c = db().clientById(clientId)
-  if (!c || !CONVERTIBLE_STAGES.includes(c.stage)) throw new RuleError('This record is no longer a Prospect, Lead or Investor Family. Nothing was converted. [wording TBD]')
-  if (verifiedRows.some((r) => c.members.find((m) => m.key === r.key)?.investor || !c.members.some((m) => m.key === r.key))) throw new RuleError('This family changed while converting. Nothing was converted. [wording TBD]')
+  if (!c || !CONVERTIBLE_STAGES.includes(c.stage)) throw new RuleError('This record is no longer a Prospect, Lead or Investor Family. Nothing was converted.')
+  if (verifiedRows.some((r) => c.members.find((m) => m.key === r.key)?.investor || !c.members.some((m) => m.key === r.key))) throw new RuleError('This family changed while converting. Nothing was converted.')
   // DECISION-12 (default, confirm): block while an approval request is pending on the record
-  if (db().approvals.some((a) => a.clientId === c.id && a.status === 'Pending')) throw new RuleError('Resolve the pending approval request before converting. [wording TBD]')
-  if (c.callLockBy || db().activeCall?.clientId === c.id) throw new RuleError('A call is in progress on this group. Convert after the call. [wording TBD]')
-  if (c.ownershipPending) throw new RuleError('Ownership update pending on this family. Contact Admin. [wording TBD]')
+  if (db().approvals.some((a) => a.clientId === c.id && a.status === 'Pending')) throw new RuleError('Resolve the pending approval request before converting.')
+  if (c.callLockBy || db().activeCall?.clientId === c.id) throw new RuleError('A call is in progress on this group. Convert after the call.')
+  if (c.ownershipPending) throw new RuleError('Ownership update pending on this family. Contact Admin.')
   return c
 }
 async function recheckPlatform(verifiedRows) {
   for (const r of verifiedRows) {
     const fresh = await tp('POST', '/tp/verify', { value: r.value })
-    if (!fresh.ok) throw new RuleError('The Transaction Platform is not reachable. Nothing was converted. Try again. [wording TBD]')
-    if (fresh.data.result !== 'registered' || fresh.data.cid !== r.tp.cid || fresh.data.platformFamilyId !== r.tp.platformFamilyId) throw new RuleError(`Platform details for ${r.name} changed. Verify again. [wording TBD]`)
+    if (!fresh.ok) throw new RuleError('The Transaction Platform is not reachable. Nothing was converted. Try again.')
+    if (fresh.data.result !== 'registered' || fresh.data.cid !== r.tp.cid || fresh.data.platformFamilyId !== r.tp.platformFamilyId) throw new RuleError(`Platform details for ${r.name} changed. Verify again.`)
   }
 }
 
@@ -150,13 +160,14 @@ function applyConversion(clientId, verifiedRows, investorPrimaryKey, contract) {
   })
   // 3. the whole record moves to Investor Family (same Client ID, history and advisor); 90/730-day timers stop
   if (fromStage !== 'Investor Family') { c.stage = 'Investor Family'; c.convertedAt = at; c.convertedFromStage = fromStage }
+  const separate = !!c.platformFamilyId && verifiedRows[0].tp.platformFamilyId !== c.platformFamilyId // not the earlier investors' platform family
   c.platformFamilyId = c.platformFamilyId || verifiedRows[0].tp.platformFamilyId
   // 4. tag the verified people INVESTOR
-  for (const r of verifiedRows) { const m = c.members.find((x) => x.key === r.key); m.investor = { handoverId, convertedAt: at, status: 'Pending', cid: r.tp.cid, dataRemoved: false }; m.pan = r.tp.pan }
+  for (const r of verifiedRows) { const m = c.members.find((x) => x.key === r.key); m.investor = { handoverId, convertedAt: at, status: 'Pending', cid: r.tp.cid, platformFamilyId: r.tp.platformFamilyId, separateFamily: separate, dataRemoved: false }; m.pan = r.tp.pan }
   // 5. future events: closed when only investors were on them, else the investors are taken off the client list
   for (const e of db().events.filter((x) => x.clientId === c.id && !x.cancelled && x.start > at)) {
     const left = (e.clientNames || []).filter((n) => !names.includes(n))
-    if ((e.clientNames || []).length && !left.length) { e.cancelled = true; e.closedReason = 'Closed – client converted [wording TBD]'; e.closedAt = at }
+    if ((e.clientNames || []).length && !left.length) { e.cancelled = true; e.closedReason = 'Closed – client converted'; e.closedAt = at }
     else e.clientNames = left
   }
   // 6. messaging windows: investors' numbers leave the selectors (calls.js); the record window stays for the other members
@@ -166,12 +177,14 @@ function applyConversion(clientId, verifiedRows, investorPrimaryKey, contract) {
   for (const o of db().clients) {
     if (o.id === c.id || !['Prospect', 'Lead'].includes(o.stage) || o.assignedTo === c.assignedTo) continue
     if (o.members.some((m) => (m.contacts || []).some((x) => nums.has(normalize(x.mobile))))) {
-      const e = raiseException('Two advisors on one family', `${clientName(o)} (${o.id}) holds a number of a person just converted from family ${c.familyId}. Calls blocked until resolved. [wording TBD]`, { clientId: o.id, ref: c.familyId })
-      o.callBlocked = { reason: 'Two advisors on one family', exceptionId: e?.id || null }
+      const e = raiseException('Two IS on one family', `${clientName(o)} (${o.id}) holds a number of a person just converted from family ${c.familyId}. Calls blocked until resolved.`, { clientId: o.id, ref: c.familyId })
+      o.callBlocked = { reason: 'Two IS on one family', exceptionId: e?.id || null }
     }
   }
   // 8. Activity
-  db().addActivity(c.id, 'stage', `${keys.length} member(s) converted to Investor and handed over to Investor DMS (${handoverId}). Family moved to Investor Family. [wording TBD]`)
+  db().addActivity(c.id, 'stage', separate
+    ? `converted ${names.join(', ')} to Investor. Registered in a different family on the Transaction Platform, so a separate investor group in Investor DMS.`
+    : `converted ${keys.length} member(s) to Investor. Family moved to Investor Family.`)
   return handoverId
 }
 
@@ -204,6 +217,13 @@ export async function processOutbox() {
 }
 
 /** Remove everything except name, Investor tag, handover ID and conversion date (DECISION-13, mode "remove"). */
+/** Mark the messages of an investor-to-be with their member key, so their chat stays visible after their numbers go. */
+function linkMessages(c, m) {
+  const nums = new Set((m.contacts || []).map((x) => normalize(x.mobile)).filter(Boolean))
+  const mails = new Set((m.emails || []).map((e) => String(e.email || '').toLowerCase()).filter(Boolean))
+  for (const w of db().wa) if (w.clientId === c.id && !w.memberKey && nums.has(normalize(w.mobile))) w.memberKey = m.key
+  for (const e of db().emails) if (e.clientId === c.id && !e.memberKey && mails.has(String(e.email || '').toLowerCase())) e.memberKey = m.key
+}
 function stripInvestorData(m) {
   const keep = { key: m.key, first_name: m.first_name, middle_name: m.middle_name || '', last_name: m.last_name, relationship: m.key === 'p' ? 'Primary' : '', investor: { ...m.investor, dataRemoved: true } }
   for (const k of Object.keys(m)) delete m[k]
@@ -218,15 +238,21 @@ export function applyAck(h, status, reasonCode = null) {
     h.status = 'Delivered'
     if (c) for (const m of c.members.filter((x) => x.investor?.handoverId === h.id)) {
       m.investor.status = 'Accepted'
+      linkMessages(c, m)
       if (INVESTOR_DATA_MODE === 'remove') stripInvestorData(m)
     }
     h.payload = null // the local copy of the sent personal data is not kept after acceptance
-    if (c) db().addActivity(c.id, 'stage', `Investor DMS accepted handover ${h.id}. [wording TBD]`)
+    if (c) db().addActivity(c.id, 'stage', 'Conversion confirmed by Investor DMS.')
+    // the last member accepted: the family leaves the Investor Family list; only the person who converted is told (product owner, 23 Nov 2026)
+    if (c && isFamilyComplete(c) && !c.completedAt) {
+      c.completedAt = now()
+      notify(h.actedBy || h.advisorId, 'FAM-DONE', familyDoneText(c), { path: `/record/${c.id}` })
+    }
   } else {
     h.status = 'Failed'
     if (c) for (const m of c.members.filter((x) => x.investor?.handoverId === h.id)) m.investor.status = 'Rejected'
-    if (c) db().addActivity(c.id, 'stage', `Investor DMS rejected handover ${h.id}${reasonCode ? ` (${reasonCode})` : ''}. [wording TBD]`)
-    notify(db().users.filter((u) => u.role === 'Admin').map((u) => u.id), 'HND-FAIL', `Handover ${h.id} failed${reasonCode ? ` (${reasonCode})` : ''}. Retry or revert it on the Data Boundary page. [wording TBD]`, { path: c ? `/record/${c.id}` : '/settings/data-boundary' })
+    if (c) db().addActivity(c.id, 'stage', `Conversion not accepted by Investor DMS${reasonCode ? ` (${reasonCode})` : ''}.`)
+    notify(db().users.filter((u) => u.role === 'Admin').map((u) => u.id), 'HND-FAIL', `Conversion of ${c ? clientName(c) : 'a client'} to Investor failed${reasonCode ? ` (${reasonCode})` : ''}.`, c ? { path: `/record/${c.id}` } : null)
   }
 }
 
@@ -237,11 +263,11 @@ export async function retryHandover(id) {
 }
 function markRetry(id) {
   const h = findH(id); if (!h || h.status !== 'Failed') throw new RuleError('Only a failed handover can be retried.')
-  if (!h.payload) throw new RuleError('The handover content is no longer held. Revert and convert again. [wording TBD]')
+  if (!h.payload) throw new RuleError('The handover content is no longer held. Revert and convert again.')
   h.status = 'Pending'; h.delivery = 'outbox'; h.retry = true; h.attempts = 0; h.nextTryAt = now(); h.reasonCode = null
   const c = db().clientById(h.clientId)
   if (c) for (const m of c.members.filter((x) => x.investor?.handoverId === id)) m.investor.status = 'Pending'
-  if (c) db().addActivity(c.id, 'stage', `Admin retried handover ${id}. [wording TBD]`)
+  if (c) db().addActivity(c.id, 'stage', 'Admin retried the conversion.')
 }
 /** Admin, DECISION-15 (default, confirm): remove the Investor tag and return the record to the stage it was converted from. */
 export function revertHandover(id) { return transact(() => applyRevert(id)) }
@@ -252,7 +278,7 @@ function applyRevert(id) {
   if (!c) return
   for (const m of c.members.filter((x) => x.investor?.handoverId === id)) delete m.investor // data is still there: it is removed only after acceptance
   if (!c.members.some(isInvestorMember) && c.stage === 'Investor Family') { c.stage = h.convertedFromStage === 'Investor Family' ? 'Lead' : h.convertedFromStage; c.convertedAt = null; c.platformFamilyId = null }
-  db().addActivity(c.id, 'stage', `Admin reverted handover ${id}. Record returned to ${c.stage}. [wording TBD]`)
+  db().addActivity(c.id, 'stage', `Admin reverted the conversion. Record returned to ${c.stage}.`)
 }
 export const handoversOf = (c) => db().handovers.filter((h) => h.clientId === c.id)
 export const pendingHandover = (c) => handoversOf(c).find((h) => h.status === 'Pending')
