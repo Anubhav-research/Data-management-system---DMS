@@ -58,7 +58,7 @@ const newOptions = () => props.newItems.map((x) => ({ label: x.label, icon: x.ic
       </Dropdown>
       </div>
     </div>
-    <nav v-if="tabs.length" class="dms-scroll mx-auto flex max-w-[1440px] gap-6 overflow-x-auto px-6" aria-label="Dashboard" data-testid="dash-tabs">
+    <nav v-if="tabs.length" class="dms-toolbar-scroll mx-auto flex max-w-[1440px] gap-6 overflow-x-auto px-6" aria-label="Dashboard" data-testid="dash-tabs">
       <button v-for="t in tabs" :key="t.key" type="button" class="dv-focus -mb-px shrink-0 border-b-2 pb-2.5 pt-0.5 text-[13px] font-medium transition-colors"
         :class="tab === t.key ? 'dv-ink' : 'border-transparent dv-muted hover:text-[var(--dv-ink)]'" :style="tab === t.key ? { borderColor: 'var(--dv-ink)' } : null"
         :aria-current="tab === t.key ? 'page' : undefined" :data-testid="`dash-tab-${t.key}`" @click="emit('tab', t.key)">{{ t.label }}</button>
