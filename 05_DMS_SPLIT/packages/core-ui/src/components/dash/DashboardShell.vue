@@ -313,10 +313,11 @@ function scopeTo(uid) { set({ scope: `user:${uid}` }); document.querySelector('[
         <!-- Requests (product owner, 8 Dec 2026): only for people who decide approvals (TL and above); one button with the
              count of what waits for this person, opening the requests list. Notifications stay in the left panel. -->
         <Tooltip v-if="requests" :text="requests.waiting.length ? `${requests.waiting.length} request${requests.waiting.length === 1 ? '' : 's'} waiting for you` : 'No requests waiting for you'" placement="bottom">
-          <button type="button" class="dv-focus relative inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium dv-ink" style="background: var(--dv-card); border-color: var(--dv-border)"
+          <!-- an icon only (product owner 8 Dec 2026); a red count on its corner when something waits -->
+          <button type="button" class="dv-focus relative flex size-8 items-center justify-center rounded-lg border" style="background: var(--dv-card); border-color: var(--dv-border)"
             :aria-label="`Requests · ${requests.waiting.length} waiting for you`" data-testid="dash-requests-btn" @click="reqOpen = true">
-            <span class="lucide-inbox size-4 dv-muted" aria-hidden="true" />Requests
-            <span class="min-w-[20px] rounded-full px-1.5 text-center text-[11px] font-semibold leading-5 dv-num" :style="requests.waiting.length ? { background: 'var(--dv-red)', color: '#fff' } : { background: 'var(--dv-line)', color: 'var(--dv-muted)' }" data-testid="dash-requests-count">{{ requests.waiting.length }}</span>
+            <span class="lucide-inbox size-4 dv-ink-2" aria-hidden="true" />
+            <span v-if="requests.waiting.length" class="absolute -right-1.5 -top-1.5 min-w-[18px] rounded-full px-1 text-center text-[11px] font-semibold leading-[18px] text-white dv-num" style="background: var(--dv-red)" data-testid="dash-requests-count">{{ requests.waiting.length }}</span>
           </button>
         </Tooltip>
       </template>
