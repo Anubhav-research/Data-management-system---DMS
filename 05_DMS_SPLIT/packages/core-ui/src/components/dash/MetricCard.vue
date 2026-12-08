@@ -167,7 +167,7 @@ const ratio = (i) => { const pa = props.card.items[i - 1]; const pb = props.card
             <span class="dash-num text-2xl font-semibold" :class="TONE[it.tone] || 'text-ink-gray-9'" data-value>{{ show(it.value, it.fmt) }}</span>
             <span v-if="it.delta != null" class="inline-flex h-5 items-center gap-0.5 rounded-full px-1.5 text-[11px] font-medium dv-num" :title="caption"
               :style="good(it) === null ? { background: 'var(--dv-gray-wash)', color: 'var(--dv-gray)' } : good(it) ? { background: 'var(--dv-green-wash)', color: 'var(--dv-green)' } : { background: 'var(--dv-red-wash)', color: 'var(--dv-red)' }">
-              <span :class="it.delta > 0 ? 'lucide-arrow-up-right' : it.delta < 0 ? 'lucide-arrow-down-right' : 'lucide-minus'" class="size-3" />{{ it.delta > 300 ? `×${(1 + it.delta / 100).toFixed(1)}` : `${Math.abs(it.delta)}%` }}
+              <span :class="it.delta > 0 ? 'lucide-arrow-up-right' : it.delta < 0 ? 'lucide-arrow-down-right' : 'lucide-minus'" class="size-3" />{{ Math.abs(it.delta) }}%
             </span>
           </div>
           <div v-if="it.sub" class="mt-0.5 flex items-center gap-1 truncate text-xs text-ink-gray-5"><span v-if="it.site" class="size-1.5 shrink-0 rounded-full" :style="{ background: SITE[it.site].color }" />{{ it.sub }}</div>

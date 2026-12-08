@@ -9,8 +9,8 @@ import { changeLine, opens, plain } from '../../dash/v2.js'
 const props = defineProps({ items: { type: Array, default: () => [] }, selected: String, caption: String })
 const emit = defineEmits(['open', 'select'])
 // the change: from the previous value when the service gives it (honest rules in dash/v2.js); otherwise from the
-// service's own % change, still never shown above +300% as a percentage
-const fromDelta = (it) => { const d = it.delta; if (d == null) return null; const tone = !d || it.judged === false ? null : (d > 0) !== !!it.bad ? 'good' : 'bad'; return { text: d > 300 ? `×${(1 + d / 100).toFixed(1)}` : d === 0 ? 'No change' : `${d > 0 ? '+' : '−'}${Math.abs(d)}%`, dir: Math.sign(d), tone } }
+// service's own % change (a plain percentage, however large - product owner 8 Dec 2026)
+const fromDelta = (it) => { const d = it.delta; if (d == null) return null; const tone = !d || it.judged === false ? null : (d > 0) !== !!it.bad ? 'good' : 'bad'; return { text: d === 0 ? 'No change' : `${d > 0 ? '+' : '−'}${Math.abs(d)}%`, dir: Math.sign(d), tone } }
 const ch = (it) => it.change || (it.prev !== undefined ? changeLine(it.value, it.prev, { fmt: it.fmt, bad: it.bad, judged: it.judged !== false }) : fromDelta(it))
 const PILL = { good: ['var(--dv-green)', 'var(--dv-green-wash)'], bad: ['var(--dv-red)', 'var(--dv-red-wash)'] }
 const split = (it) => (it.parts || []).map((p) => `${p.label.replace(/ DMS$/, '')} DMS ${Number(p.value || 0).toLocaleString('en-IN')}`).join(' · ')

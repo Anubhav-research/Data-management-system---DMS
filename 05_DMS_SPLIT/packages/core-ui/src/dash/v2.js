@@ -20,19 +20,17 @@ export function parts(v, fmt) {
 export const plain = (v, fmt) => parts(v, fmt).map((p) => p.t).join('').replace(/\s+/g, ' ').trim()
 
 /**
- * The change against the previous period, honestly (prompt §2): "New" when it was 0; the absolute change when the
- * previous value is tiny (under 10); "×4.2" above +300%; rates in percentage points. `bad`: a rise is worse.
+ * The change against the previous period (product owner, 8 Dec 2026: "just show in percentage only"): always the
+ * percentage change, however large ("+330%"), for counts, money, time and rates alike (a rate from 88.9% to 100%
+ * shows +12%); "New" when the previous value was 0, as no percentage can be worked out. `bad`: a rise is worse.
  * @returns { text, dir: 1 | -1 | 0, tone: 'good' | 'bad' | null } or null
  */
-export function changeLine(v, was, { fmt, bad = false, judged = true } = {}) {
+export function changeLine(v, was, { bad = false, judged = true } = {}) {
   if (v == null || was == null || typeof v !== 'number' || typeof was !== 'number') return null
   const toneOf = (d) => (!judged || !d ? null : (d > 0) !== bad ? 'good' : 'bad')
-  if (fmt === 'pct') { const d = Math.round((v - was) * 10) / 10; return { text: d === 0 ? 'No change' : `${d > 0 ? '+' : '−'}${Math.abs(d)} pp`, dir: Math.sign(d), tone: toneOf(d) } }
   if (was === 0) return v === 0 ? { text: 'No change', dir: 0, tone: null } : { text: 'New', dir: 1, tone: null }
   const d = v - was
-  if (Math.abs(was) < 10 && fmt !== 'money' && fmt !== 'time') return { text: d === 0 ? 'No change' : `${d > 0 ? '+' : '−'}${Math.abs(d)}`, dir: Math.sign(d), tone: toneOf(d) }
   const r = d / Math.abs(was)
-  if (r > 3) return { text: `×${(v / was).toFixed(1)}`, dir: 1, tone: toneOf(1) }
   const p = Math.round(r * 100)
   return { text: p === 0 ? 'No change' : `${p > 0 ? '+' : '−'}${Math.abs(p)}%`, dir: Math.sign(p), tone: toneOf(p) }
 }

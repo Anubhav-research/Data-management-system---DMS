@@ -70,13 +70,14 @@ for (const site of SITES) {
     await boxes.nth(0).click(); await sleep(400)
     check(results, `DV-11 ${site.tag} KPI box chooses the chart`, first && second && first !== second && sel === 'true', `"${first}" → "${second}", selected ${sel}`)
   }
-  // ---- DV-06 no "999+%" and no change above 300% shown as a percentage; rate changes in points
+  // ---- DV-06 changes as percentages only (product owner 8 Dec 2026): no "999+" cap, no "×", no "pp", no plain differences
   {
     const kpis = await pg.locator('[data-testid=dash-kpis]').innerText()
-    const big = [...kpis.matchAll(/([+−-])(\d+)%/g)].filter((m) => Number(m[2]) > 300)
+    const big = [...kpis.matchAll(/×\d/g)]
     const rate = await pg.locator('[data-testid=dash-kpi-rate]').innerText().catch(() => '')
-    const rateOk = !/[+−-]\d+(\.\d+)?%/.test(rate.replace(/^[\s\S]*?%/, ''))
-    check(results, `DV-06 ${site.tag} honest changes`, !/999\+/.test(kpis) && !big.length && rateOk, `no 999+ ${!/999\+/.test(kpis)}; over 300% as % ${big.length}; connect rate change "${(rate.match(/[+−-][\d.]+ pp|No change|New/) || ['–'])[0]}"`)
+    const pills = [...kpis.matchAll(/(?:^|\s)([+−-][\d.,]+(?: ?pp)?)(?=\s|$)/g)].map((m) => m[1])
+    const rateOk = !/\bpp\b/.test(kpis) && pills.every((t) => /%$/.test(t))
+    check(results, `DV-06 ${site.tag} honest changes`, !/999\+/.test(kpis) && !big.length && rateOk, `no 999+ ${!/999\+/.test(kpis)}; "×" shown ${big.length}; changes ${pills.join(' ') || 'none'}; connect rate change "${(rate.match(/[+−-][\d.]+%|No change|New/) || ['–'])[0]}"`)
   }
   // ---- DV-08 no gauge, pie or donut anywhere on the dashboard
   {
