@@ -17,7 +17,7 @@ import { toInputDate, toInputTime, combineDateTime } from '@/utils/format'
 import MeetPeoplePicker from '@/components/meetings/MeetPeoplePicker.vue'
 import { VC_KINDS, isOneToOne, meetingKind, meetWhen } from '@mh/core-ui/meet/rules.js'
 import { upcomingMeets, refreshMeets, createMonthlyEvent, updateMonthlyPeople, createOneToOneEvent, updateOneToOne, cancelMeetingEvent, canCancelMeeting, canCreateMeetingLink,
-  defaultOneToOneAttendees, invitesOfEvent, emailOf, sendLinkRoute } from '@/services/meetings'
+  defaultOneToOneAttendees, invitesOfEvent, emailOf, sendLinkRoute, meetingMessageText } from '@/services/meetings'
 import { useRouter } from 'vue-router'
 // PROMPT_MEETINGS_V3 §4: compact meeting rows (link, attendance, recording, outcome) above Description, only for meetings
 import MeetingRows from '@/components/meetings/MeetingRows.vue'
@@ -52,7 +52,7 @@ const blank = () => {
   const s = nextMinute() // never in the past
   const e = new Date(s.getTime() + 2 * 60000) // default length 2 minutes (product owner, 13 Nov 2026)
   return { type: 'Call Follow-up', title: '', allDay: false, date: toInputDate(s), startT: toInputTime(s), endT: toInputTime(e), clientId: props.clientId || '', clientNames: [], attendees: [db.sessionUserId], description: '', notifications: defaultNotifications(),
-    vc: '', meetId: '', people: [], memberKey: '', duration: 30, sendInvite: true }
+    vc: '', meetId: '', people: [], memberKey: '', extraKeys: [], duration: 30, sendInvite: true }
 }
 const f = ref(blank())
 const busyClash = computed(() => {
@@ -71,7 +71,7 @@ watch(open, (v) => {
     const m = e.meeting || {}
     f.value = { type: e.type, title: e.title, allDay: e.allDay, date: toInputDate(e.start), startT: toInputTime(e.start), endT: toInputTime(e.end), clientId: e.clientId || '', clientNames: [...(e.clientNames || [])], attendees: [...e.attendees], description: e.description || '', notifications: notificationsOf(e),
       vc: ['monthly', 'one_now', 'one_later'].includes(m.kind) ? m.kind : '', meetId: m.meetId || '', people: m.kind === 'monthly' ? (m.tba ? [...(m.pendingKeys || [])] : invitesOfEvent(e.id).map((i) => i.memberKey)) : [],
-      memberKey: m.clientMemberKey || '', duration: m.duration || Math.max(5, Math.round((e.end - e.start) / 60000)), sendInvite: !!m.sendClientInvite }
+      memberKey: m.clientMemberKey || '', extraKeys: (m.memberKeys || []).filter((k) => k !== m.clientMemberKey), duration: m.duration || Math.max(5, Math.round((e.end - e.start) / 60000)), sendInvite: !!m.sendClientInvite }
   } else f.value = blank()
 })
 // Bulk Meet is offered only while a meet is open for this client and this user (§5.2); an existing one keeps its type
@@ -116,6 +116,9 @@ const chosenMeet = computed(() => meets.value.find((m) => m.meetId === f.value.m
 const persons = computed(() => (client.value ? client.value.members.filter((m) => true) : []))
 const memberOptions = computed(() => persons.value.map((m) => ({ label: `${fullName(m)}${m.relationship ? ` (${m.relationship})` : ''}`, value: m.key })))
 const memberEmail = computed(() => emailOf(persons.value.find((m) => m.key === f.value.memberKey)))
+// 1-1: other people of the group joining too (product owner, 9 Dec 2026); the client above gets the calendar invite
+const extraOptions = computed(() => persons.value.filter((m) => m.key !== f.value.memberKey).map((m) => ({ label: `${fullName(m)}${m.relationship ? ` (${m.relationship})` : ''}`, value: m.key })))
+watch(() => f.value.memberKey, (k) => { if (Array.isArray(f.value.extraKeys)) f.value.extraKeys = f.value.extraKeys.filter((x) => x !== k) })
 const DURATIONS = [15, 30, 45, 60, 90, 120].map((n) => ({ label: n < 60 ? `${n} minutes` : n === 60 ? '1 hour' : `${n / 60} hours`, value: n }))
 watch(() => f.value.vc, (v, old) => {
   if (!v || v === old || props.event) return
@@ -197,6 +200,9 @@ function sendToClient() {
   done(); router.push(to)
 }
 function done() { open.value = false; emit('created', made.value) }
+async function copyMessage() {
+  try { const t = meetingMessageText(client.value, made.value.meeting.clientMemberKey, made.value.id); try { await navigator.clipboard.writeText(t) } catch { /* plain http */ } toast.success('Message copied') } catch (e) { toast.error(e.message) }
+}
 // ---------------------------------------------------------------- the Meeting ready sheet (§6.3)
 const readyWhen = computed(() => {
   const e = made.value; if (!e) return ''
@@ -220,14 +226,14 @@ async function submitMeeting() {
     if (props.event) {
       const e = props.event
       const r = isMonthly.value ? await updateMonthlyPeople(e, f.value.people)
-        : await updateOneToOne(e, { start: startOf(), duration: Number(f.value.duration), attendees: f.value.attendees, memberKey: f.value.memberKey, sendClientInvite: f.value.sendInvite, title: f.value.title.trim() || e.title, description: f.value.description })
+        : await updateOneToOne(e, { start: startOf(), duration: Number(f.value.duration), attendees: f.value.attendees, memberKey: f.value.memberKey, memberKeys: [f.value.memberKey, ...(f.value.extraKeys || [])], sendClientInvite: f.value.sendInvite, title: f.value.title.trim() || e.title, description: f.value.description })
       if (!r.ok) { error.value = r.message; retryable.value = r.code === 'PROVIDER_DOWN'; return }
       if (isMonthly.value) { e.title = f.value.title.trim() || e.title; e.description = f.value.description }
       toast.success('Meeting updated'); open.value = false; return
     }
     const r = isMonthly.value
       ? await createMonthlyEvent({ clientId: f.value.clientId, meetId: f.value.meetId || null, memberKeys: f.value.people, title: f.value.title, description: f.value.description })
-      : await createOneToOneEvent({ clientId: f.value.clientId, kind: f.value.vc, start: f.value.vc === 'one_now' ? null : startOf(), duration: Number(f.value.duration), memberKey: f.value.memberKey,
+      : await createOneToOneEvent({ clientId: f.value.clientId, kind: f.value.vc, start: f.value.vc === 'one_now' ? null : startOf(), duration: Number(f.value.duration), memberKey: f.value.memberKey, memberKeys: f.value.extraKeys || [],
         attendees: f.value.attendees, sendClientInvite: f.value.sendInvite, title: f.value.title, description: f.value.description, notifications: f.value.notifications.map((n) => ({ ...n })),
         askAdmin: askAdmin.value, clashes: clashOk.value ? avail.value.busy.map((b) => b.userId) : [] })
     if (!r.ok) { error.value = r.message; retryable.value = r.code === 'PROVIDER_DOWN'; return }
@@ -288,10 +294,7 @@ function cancel() { open.value = false; emit('cancel') }
     </div>
     <div v-else-if="isBulkEvent" class="space-y-4">
       <BulkMeetEvent :event="event" @navigate="open = false" @removed="open = false" />
-      <div class="grid grid-cols-1 gap-x-4 gap-y-1.5 text-base sm:grid-cols-[110px_1fr]">
-        <label class="self-start pt-1.5 text-ink-gray-6">Note</label>
-        <FormControl v-model="f.description" type="textarea" placeholder="Add a note." :rows="2" data-testid="bulk-note" />
-      </div>
+      <!-- no Note here (product owner, 9 Dec 2026) -->
     </div>
     <div v-else class="space-y-4">
       <div v-if="cancelling" class="space-y-2 rounded-6 border border-outline-gray-2 p-3" data-testid="meeting-cancel">
@@ -355,6 +358,10 @@ function cancel() { open.value = false; emit('cancel') }
         <template v-if="isOne">
           <label class="text-ink-gray-6">Client <span class="text-ink-red-5">*</span></label>
           <FormControl v-model="f.memberKey" type="select" :options="memberOptions" data-testid="one-member" />
+          <template v-if="extraOptions.length">
+            <label class="text-ink-gray-6">Also joining</label>
+            <MultiSelect v-model="f.extraKeys" :options="extraOptions" placeholder="Others from the family (optional)" data-testid="one-extra" />
+          </template>
           <span />
           <label class="flex items-start gap-2 text-sm" :class="memberEmail ? 'text-ink-gray-8' : 'text-ink-gray-5'">
             <input v-model="f.sendInvite" type="checkbox" class="mt-0.5" :disabled="!memberEmail" data-testid="one-invite" />
@@ -425,13 +432,14 @@ function cancel() { open.value = false; emit('cancel') }
       <div v-if="stage === 'result'" class="flex flex-wrap justify-end gap-2">
         <Button label="Done" data-testid="meeting-done" @click="done" />
         <Button v-if="made?.meeting?.kind === 'one_now'" label="Join now" icon-right="lucide-arrow-up-right" data-testid="one-join" @click="joinNow" />
-        <Button v-if="readyPerson" variant="solid" :label="`Send link to ${readyPerson.first_name || fullName(readyPerson)}`" data-testid="ready-send" @click="stage = 'compose'" />
+        <Button v-if="readyPerson" label="Copy message" icon-left="lucide-copy" data-testid="ready-copy-message" @click="copyMessage" />
+        <Button v-if="readyPerson" variant="solid" :label="`Send link to ${readyPerson.first_name || fullName(readyPerson)}`" data-testid="ready-send" @click="sendToClient" />
       </div>
       <div v-else-if="stage === 'compose' || stage === 'clash'" />
       <div v-else class="flex flex-wrap justify-end gap-2">
         <Button v-if="event && canCancelMeeting(event) && !cancelling" class="mr-auto" theme="red" variant="ghost" label="Cancel meeting" data-testid="meeting-cancel-open" @click="cancelling = true" />
-        <Button label="Cancel" @click="cancel" />
-        <Button variant="solid" :label="submitText" :loading="saving" :disabled="event?.cancelled || (isBulk && (!!bulkDup || !f.meetId))" data-testid="event-submit" @click="submit" />
+        <Button :label="isBulkEvent ? 'Close' : 'Cancel'" @click="cancel" />
+        <Button v-if="!isBulkEvent" variant="solid" :label="submitText" :loading="saving" :disabled="event?.cancelled || (isBulk && (!!bulkDup || !f.meetId))" data-testid="event-submit" @click="submit" />
       </div>
     </template>
   </Dialog>

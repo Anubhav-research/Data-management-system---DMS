@@ -80,6 +80,8 @@ export function makeMeetingClient(call) {
     /** This website's registrations only, plus participants Zoom could not match. @returns {Promise<{ok:true, status, actualStart, actualEnd,
      *   registrants: {registrationId, status, sessions: Session[]}[], unmatched: {displayName, email, sessions: Session[]}[]}|MeetError>} */
     getBulkMeetAttendance: (meetId) => go('GET', bulk(meetId, '/attendance')),
+    /** Who is in a running meet: { status, actualStart, now, registrants: [{ registrationId, sessions: [{ join, leave|null }] }] } (this website's people). */
+    getBulkMeetLive: (meetId) => go('GET', bulk(meetId, '/live')),
     /** @returns {Promise<{ok:true, recordings: Recording[]}|MeetError>} */
     getBulkMeetRecording: (meetId) => go('GET', bulk(meetId, '/recordings')),
     /** Counts only (by employee MHF ID and by schedule item), for the combined view. @returns {Promise<{ok:true}|MeetError>} */

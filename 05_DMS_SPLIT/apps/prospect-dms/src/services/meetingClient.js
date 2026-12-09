@@ -10,7 +10,7 @@ const client = makeMeetingClient(makeClient('', () => useDb().me))
 export const {
   createBulkMeet, updateBulkMeet, cancelBulkMeet, listBulkMeets,
   registerForBulkMeet, cancelRegistration,
-  getBulkMeetSummary, getBulkMeetAttendance, getBulkMeetRecording, putBulkMeetStats, getBulkMeetStats,
+  getBulkMeetSummary, getBulkMeetAttendance, getBulkMeetLive, getBulkMeetRecording, putBulkMeetStats, getBulkMeetStats,
   getBulkSettings, putBulkSettings, putDirectory, getDirectory,
   createOneToOneMeeting, updateOneToOneMeeting, cancelOneToOneMeeting, getOneToOneAttendance, getOneToOneRecording, getFreeBusy, sendTestMessage, getClock, setClock, demoStartMeet, demoEndMeet,
   uploadMeetingRecording, getRecordingPlayback,

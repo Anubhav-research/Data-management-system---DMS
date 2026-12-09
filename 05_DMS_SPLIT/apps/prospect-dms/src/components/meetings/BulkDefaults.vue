@@ -77,8 +77,7 @@ const NUMS = [
           <Checkbox v-model="draft.clientReminderOn" :disabled="!edit" /><TextInput v-model.number="draft.clientReminderMinutesBefore" type="number" class="w-20 text-right" :disabled="!edit" /><span class="text-sm text-ink-gray-6">minutes before</span>
           <label v-for="ch in ['wa', 'email']" :key="ch" class="flex items-center gap-1 text-sm"><Checkbox :model-value="draft.clientReminderChannels.includes(ch)" :disabled="!edit" @update:model-value="(v) => toggleCh('clientReminderChannels', ch, v)" />{{ CHANNEL_LABEL[ch] }}</label></div>
         <div class="flex flex-wrap items-center gap-2 py-2"><span class="w-60 text-ink-gray-7">Thank-you (present)</span>
-          <div class="w-48"><FormControl v-model="draft.thankYouMode" type="select" :options="[{ label: 'Right after the meet', value: 'after' }, { label: 'Off', value: 'off' }]" :disabled="!edit" /></div>
-          <Checkbox v-model="draft.thankYouLateMark" :disabled="!edit" /><span class="text-sm text-ink-gray-6">also when marked later, up to</span><TextInput v-model.number="draft.thankYouLateMarkDays" type="number" class="w-14 text-right" :disabled="!edit" /><span class="text-sm text-ink-gray-6">days</span></div>
+          <div class="w-48"><FormControl v-model="draft.thankYouMode" type="select" :options="[{ label: 'Right after the meet', value: 'after' }, { label: 'Off', value: 'off' }]" :disabled="!edit" /></div></div>
         <div class="flex flex-wrap items-center gap-2 py-2"><span class="w-60 text-ink-gray-7">Missed-you (absent)</span>
           <div class="w-40"><FormControl v-model="draft.missedYouMode" type="select" :options="[{ label: 'Off', value: 'off' }, { label: 'Next day at', value: 'at' }]" :disabled="!edit" /></div>
           <TextInput v-if="draft.missedYouMode === 'at'" v-model="draft.missedYouTime" type="time" class="w-28" :disabled="!edit" /></div>

@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-08T05:44:44.143Z",
+  "at": "2026-12-09T07:39:01.958Z",
   "suite": "split",
   "results": [
     {
@@ -35,12 +35,12 @@
     {
       "id": "TS-05",
       "ok": true,
-      "detail": "F1 hash c705008d80161e20…; extra fields stripped and logged: notes, callLogs, members[0].recording, members[0].mobiles[0].comment"
+      "detail": "F1 hash 79b54e08005f4178…; extra fields stripped and logged: notes, callLogs, members[0].recording, members[0].mobiles[0].comment"
     },
     {
       "id": "TS-06",
       "ok": true,
-      "detail": "Activity: Received from Prospect DMS on 08 Dec 2026. Converted by John Smith (MHF500007).; calls/notes/events/WhatsApp/emails: 0/0/0/0/0"
+      "detail": "Activity: Received from Prospect DMS on 09 Dec 2026. Converted by John Smith (MHF500007).; calls/notes/events/WhatsApp/emails: 0/0/0/0/0"
     },
     {
       "id": "TS-04",
@@ -105,7 +105,7 @@
     {
       "id": "TS-21",
       "ok": true,
-      "detail": "Prospect DMS dashboard, Investor DMS share {\"investors\":26,\"calls\":3}; Investor DMS dashboard {\"calls\":3,\"unassigned\":7} vs lists {\"investors\":26,\"unassigned\":7}; F5 answers in the audit log 2"
+      "detail": "Prospect DMS dashboard, Investor DMS share {\"investors\":26,\"calls\":4}; Investor DMS dashboard {\"calls\":4,\"unassigned\":7} vs lists {\"investors\":26,\"unassigned\":7}; F5 answers in the audit log 1"
     },
     {
       "id": "TS-22",
@@ -115,7 +115,7 @@
     {
       "id": "TS-23",
       "ok": true,
-      "detail": "58 entries, flows F4 F5 F2 F1_ACK F1 F3 -; chain intact true; PUT/DELETE on the log: 403/403"
+      "detail": "66 entries, flows F4 F5 F1_ACK F1 F2 F3 -; chain intact true; PUT/DELETE on the log: 403/403"
     }
   ],
   "problems": []

@@ -7,7 +7,7 @@ import { processInbox, sendAcks, pullInvestments } from './inbox'
 import { sendFamilyLog, sendSnapshot } from './familyLog'
 import { publishBusy } from './busy'
 import { runClocks } from './lifecycle'
-import { refreshMeets, pullMeetingData, publishDirectory, runBulkJobs } from './meetings'
+import { refreshMeets, pullMeetingData, publishDirectory, runBulkJobs, runLiveNudges } from './meetings'
 
 const db = () => useDb()
 const running = {}
@@ -42,6 +42,7 @@ export function startBackgroundJobs() {
   every('meets', 60000, refreshMeets, 4000) // the company's bulk meets and settings: new, moved or cancelled (PROMPT_MEETINGS_V2 §4.3, §12)
   every('meetDirectory', 300000, publishDirectory, 6000) // this website's employees for "Who can invite" (no client data)
   every('bulkSchedule', 60000, runBulkJobs, 8000) // each meet's reminders and automatic client messages, then the counts (PROMPT_MEETINGS_V2 Addendum A)
+  every('liveNudge', 60000, runLiveNudges, 10000) // a running meet: tell each IS who has not joined, 10 minutes in (9 Dec 2026)
   every('meetPulls', 60000, pullMeetingData, 9000) // attendance and recordings after meetings; the missing-recording reminder (§6, §8)
   every('daily', 600000, dailyIfDue, 20000)
 }

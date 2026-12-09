@@ -5,9 +5,10 @@
 // view already filtered (?meet=…&filter=…). Rows and counts: services/meetings.js (bulkViewRows, BULK_FILTERS).
 import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { FormControl, Button } from 'frappe-ui'
+import { FormControl, Button, toast } from 'frappe-ui'
+import LiveMeetBoard from './LiveMeetBoard.vue'
 import { isSupervisor, isAdmin } from '@/services/access'
-import { bulkViewMeets, bulkViewRows, BULK_FILTERS, meetById, bulkMeetPill, refreshMeets } from '@/services/meetings'
+import { bulkViewMeets, bulkViewRows, BULK_FILTERS, meetById, bulkMeetPill, refreshMeets, callGroup } from '@/services/meetings'
 import { dayMonth, clock12 } from '@mh/core-ui/meet/bulk.js'
 
 const route = useRoute(); const router = useRouter()
@@ -19,6 +20,8 @@ const meetId = computed({
 })
 const meet = computed(() => meetById(meetId.value))
 const ended = computed(() => meet.value?.status === 'ended')
+// while the meet runs, the live board replaces the list (product owner, 9 Dec 2026)
+const isLive = computed(() => meet.value?.status === 'live')
 const meetOptions = computed(() => meets.value.list.map((m) => ({ label: `${m.topic} · ${dayMonth(m.start)}${m.status === 'cancelled' ? ' · cancelled' : m.status === 'ended' ? ' · ended' : ''}`, value: m.meetId })))
 const filters = computed(() => BULK_FILTERS.filter((f) => (ended.value ? f.after || f.key === 'failed' : !f.after)))
 const filter = computed({ get: () => (BULK_FILTERS.some((f) => f.key === route.query.filter) ? route.query.filter : ''), set: (v) => router.replace({ query: { ...route.query, filter: v || undefined } }) })
@@ -37,6 +40,7 @@ const rows = computed(() => { const f = BULK_FILTERS.find((x) => x.key === filte
 const pill = computed(() => bulkMeetPill(meet.value))
 const openRow = (r) => router.push({ path: `/record/${r.clientId}`, query: { tab: 'events', event: r.id } })
 const doNext = (r) => (r.next?.key === 'follow' ? router.push({ path: `/record/${r.clientId}`, query: { tab: 'events', new: '1' } }) : openRow(r))
+function callRow(r) { try { callGroup(r.clientId); toast.success(`Calling ${r.clientName}`) } catch (e) { toast.error(e.message) } }
 const sentText = (r) => (r.registered ? `${r.sent} of ${r.registered}` : '–')
 </script>
 <template>
@@ -46,16 +50,17 @@ const sentText = (r) => (r.registered ? `${r.sent} of ${r.registered}` : '–')
       <span v-if="meet" class="text-sm text-ink-gray-6">{{ dayMonth(meet.start) }}, {{ clock12(meet.start) }} IST · <span data-testid="bulk-view-pill">{{ pill.text }}</span></span>
       <div v-if="sup && owners.length > 1" class="w-full sm:ml-auto sm:w-56"><FormControl v-model="owner" type="select" :options="[{ label: isAdmin() ? 'Everyone' : 'Everyone in my team', value: '' }, ...owners.map((o) => ({ label: o.name, value: o.id }))]" aria-label="Person" data-testid="bulk-view-owner" /></div>
     </div>
-    <div v-if="meet" class="flex flex-wrap gap-1.5 px-5 pb-2.5" role="group" aria-label="Quick filters">
+    <div v-if="meet && !isLive" class="flex flex-wrap gap-1.5 px-5 pb-2.5" role="group" aria-label="Quick filters">
       <button v-for="f in filters" :key="f.key" type="button" class="rounded-full border px-2.5 py-0.5 text-sm disabled:opacity-60" :class="filter === f.key ? 'border-outline-gray-5 bg-surface-gray-3 text-ink-gray-9' : 'border-outline-gray-2 text-ink-gray-7 hover:bg-surface-gray-1'"
         :disabled="!counts[f.key] && filter !== f.key" :aria-pressed="filter === f.key" :data-testid="`bulk-filter-${f.key}`" @click="filter = filter === f.key ? '' : f.key">{{ f.label }} <b class="ml-0.5 font-semibold tabular-nums">{{ counts[f.key] }}</b></button>
       <button v-if="filter" type="button" class="text-sm text-ink-gray-6 underline" data-testid="bulk-filter-clear" @click="filter = ''">Clear</button>
     </div>
-    <div v-if="silentIds" class="px-5 pb-2.5" data-testid="silent-filter"><div class="flex items-center gap-2 rounded-4 bg-surface-gray-2 px-3 py-1.5 text-sm text-ink-gray-8">
+    <div v-if="silentIds && !isLive" class="px-5 pb-2.5" data-testid="silent-filter"><div class="flex items-center gap-2 rounded-4 bg-surface-gray-2 px-3 py-1.5 text-sm text-ink-gray-8">
       <span class="min-w-0 truncate">Showing {{ silentPeople ? `${silentPeople} ${silentPeople === 1 ? 'person' : 'people'} in ${scoped.length} ${scoped.length === 1 ? 'group' : 'groups'}` : `${scoped.length} ${scoped.length === 1 ? 'group' : 'groups'}` }}<template v-if="route.query.from">: <b class="font-medium">{{ route.query.from }}</b></template></span>
       <button type="button" class="ml-auto shrink-0 font-medium underline" data-testid="bulk-silent-clear" @click="clearSilent">Remove filter</button>
     </div></div>
     <p v-if="!meet" class="px-5 py-10 text-center text-base text-ink-gray-6">No bulk meet yet. When Admin creates one, add interested clients with a Bulk Meet event.</p>
+    <LiveMeetBoard v-else-if="isLive" :key="meet.meetId" :meet="meet" :owner="owner" />
     <template v-else>
       <!-- phone: cards -->
       <ul class="divide-y divide-outline-gray-1 border-t border-outline-gray-1 sm:hidden" data-testid="bulk-view-cards">
@@ -64,7 +69,7 @@ const sentText = (r) => (r.registered ? `${r.sent} of ${r.registered}` : '–')
             <div class="truncate text-base text-ink-gray-9">{{ r.clientName }}</div>
             <div class="text-sm text-ink-gray-6">{{ r.stage }} · Registered {{ r.registered }} of {{ r.invitable }}<template v-if="ended"> · Attended {{ r.attended }}</template></div>
           </div>
-          <Button v-if="r.next" size="sm" :label="r.next.label" @click.stop="doNext(r)" />
+          <div class="flex shrink-0 items-center gap-1"><Button size="sm" variant="ghost" icon="lucide-phone" :aria-label="`Call ${r.clientName}`" @click.stop="callRow(r)" /><Button v-if="r.next" size="sm" :label="r.next.label" @click.stop="doNext(r)" /></div>
         </li>
         <li v-if="!rows.length" class="px-4 py-8 text-center text-sm text-ink-gray-6">No interested clients{{ filter ? ' match this filter' : ' yet' }}.</li>
       </ul>
@@ -87,7 +92,7 @@ const sentText = (r) => (r.registered ? `${r.sent} of ${r.registered}` : '–')
                 <td class="px-3 py-2 tabular-nums text-ink-gray-7">{{ r.avgMin != null ? `${r.avgMin} min avg` : '' }}</td>
                 <td class="px-3 py-2 text-ink-gray-7">{{ !r.attended ? '' : r.followDue ? `Due ${dayMonth(r.followBy)}` : r.followed ? 'Yes' : 'No' }}</td>
               </template>
-              <td class="px-3 py-2"><Button v-if="r.next" size="sm" :label="r.next.label" :data-testid="`bulk-view-next-${r.clientId}`" @click.stop="doNext(r)" /></td>
+              <td class="px-3 py-2"><div class="flex items-center gap-1"><Button size="sm" variant="ghost" icon="lucide-phone" :aria-label="`Call ${r.clientName}`" title="Call" :data-testid="`bulk-view-call-${r.clientId}`" @click.stop="callRow(r)" /><Button v-if="r.next" size="sm" :label="r.next.label" :data-testid="`bulk-view-next-${r.clientId}`" @click.stop="doNext(r)" /></div></td>
               <td v-if="sup" class="px-3 py-2 text-ink-gray-7">{{ r.ownerName }}</td>
             </tr>
             <tr v-if="!rows.length"><td :colspan="ended ? 8 : 5" class="px-4 py-10 text-center text-ink-gray-6">No interested clients{{ filter ? ' match this filter' : ' yet. Add them with a Bulk Meet event' }}.</td></tr>

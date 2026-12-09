@@ -69,11 +69,6 @@ const PREVIEW = { clientReminder: 'bulk_meet_today', thankYou: 'bulk_meet_thank_
         <Button v-if="PREVIEW[i.kind]" variant="ghost" size="sm" label="Preview" @click="emit('preview', PREVIEW[i.kind])" />
         <Button v-if="ITEM_KINDS[i.kind].multi && count(i.kind) > 1 && !locked(i)" variant="ghost" size="sm" icon="lucide-x" :aria-label="`Remove this ${ITEM_KINDS[i.kind].label}`" @click="remove(i)" />
       </div>
-      <!-- thank-you: also when an IS marks someone present later -->
-      <label v-if="i.kind === 'thankYou' && i.on" class="flex w-full flex-wrap items-center gap-1.5 pl-12 text-sm text-ink-gray-7">
-        <Checkbox :model-value="!!i.lateMark" :disabled="locked(i)" @update:model-value="(v) => (i.lateMark = v)" />Also send when an IS marks someone present later, up to
-        <input v-model.number="i.lateMarkDays" type="number" min="1" max="7" :disabled="locked(i) || !i.lateMark" class="h-7 w-14 rounded border-0 bg-surface-gray-2 px-2 text-sm" aria-label="Days" /> days after
-      </label>
     </div>
     <div v-if="!readonly" class="flex flex-wrap gap-2 px-3 py-2">
       <Button size="sm" variant="ghost" icon-left="lucide-plus" label="IS reminder" @click="add('isReminder')" />

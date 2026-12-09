@@ -35,7 +35,7 @@ export const BULK_DEFAULTS = Object.freeze({
   isReminderDays: 3, isReminderTime: '10:00',
   isDayCallTimes: ['10:00'], isDayCallHoursBefore: 1,
   clientReminderOn: true, clientReminderMinutesBefore: 60, clientReminderChannels: ['wa', 'email'],
-  thankYouMode: 'after', thankYouLateMark: true, thankYouLateMarkDays: 2, thankYouChannels: ['wa', 'email'],
+  thankYouMode: 'after', thankYouLateMark: false, thankYouLateMarkDays: 2, thankYouChannels: ['wa', 'email'],
   missedYouMode: 'off', missedYouTime: '11:00', missedYouChannels: ['wa', 'email'],
 })
 export const bulkSettingsOf = (stored) => ({ ...BULK_DEFAULTS, ...(stored || {}) })
@@ -134,7 +134,7 @@ export function defaultSchedule(start, duration, s, cal = s) {
   for (const t of s.isDayCallTimes) items.push(newItem('isDayCall', { at: atClock(start, t) }))
   if (s.isDayCallHoursBefore) items.push(newItem('isDayCall', { at: start - s.isDayCallHoursBefore * 3600000 }))
   items.push(newItem('clientReminder', { on: !!s.clientReminderOn, at: start - s.clientReminderMinutesBefore * MIN, channels: [...s.clientReminderChannels] }))
-  items.push(newItem('thankYou', { on: s.thankYouMode !== 'off', mode: s.thankYouMode === 'at' ? 'at' : 'after', at: atClock(end + DAY, '11:00'), lateMark: !!s.thankYouLateMark, lateMarkDays: s.thankYouLateMarkDays, channels: [...s.thankYouChannels] }))
+  items.push(newItem('thankYou', { on: s.thankYouMode !== 'off', mode: s.thankYouMode === 'at' ? 'at' : 'after', at: atClock(end + DAY, '11:00'), channels: [...s.thankYouChannels] }))
   items.push(newItem('missedYou', { on: s.missedYouMode !== 'off', at: atClock(end + DAY, s.missedYouTime), channels: [...s.missedYouChannels] }))
   // a day-call time already past the start (e.g. 10:00 for a 9:00 meet) is dropped, and duplicates are removed
   const seen = new Set()
@@ -242,14 +242,16 @@ export function whenWord(start, now = Date.now()) {
 /** The variables of a meet message for one person. `link` is that person's own link (or the common link). */
 export function bulkVars(meet, { link, now = Date.now() } = {}) {
   const ms = meet.messages || {}
-  const topic = ms.waVars?.topic || meet.topic
+  const topic = ms.waVars?.topic || meet.topic // waVars: older meets only (the wizard asks topic, agenda and hosted by once since 9 Dec 2026)
   const base = {
     meet_type: meet.type, topic, meet_date: fullDate(meet.start), meet_time: clock12(meet.start), duration: durationText(meet.duration),
     join_link: link || meet.commonJoinLink || SAMPLE_LINK, meeting_id: formatMeetingId(meet.meetingNumber), passcode: meet.passcode || '',
     when: whenWord(meet.start, now), hosted_by: ms.waVars?.hostedBy || meet.hostedBy || '', agenda_line: ms.waVars?.agendaLine || firstLine(meet.agenda),
   }
   const fill = (t) => String(t || '').replace(/\{(\w+)\}/g, (m, k) => (base[k] != null && base[k] !== '' ? String(base[k]) : m))
-  return { ...base, intro: fill(ms.email?.intro || DEFAULT_EMAIL_INTRO), agenda: ms.email?.agenda ? `\n${fill(ms.email.agenda)}\n` : '' }
+  // the agenda: the meet's own (asked once in the wizard, 9 Dec 2026); a separate email agenda only on older meets
+  const agenda = ms.email?.agenda || meet.agenda
+  return { ...base, intro: fill(ms.email?.intro || DEFAULT_EMAIL_INTRO), agenda: agenda ? `\n${fill(agenda)}\n` : '' }
 }
 export const firstLine = (s) => String(s || '').split(/\n|(?<=\.)\s/)[0].trim()
 export const formatMeetingId = (n) => String(n || '').replace(/^(\d{3})(\d{4})(\d+)$/, '$1 $2 $3')

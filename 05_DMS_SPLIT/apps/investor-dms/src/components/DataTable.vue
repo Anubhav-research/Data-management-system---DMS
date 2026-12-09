@@ -16,6 +16,7 @@ const props = defineProps({
   loading: Boolean,
   rowClass: Function,
   uppercase: Boolean,
+  dense: Boolean, // tighter cells for wide lists (Events: every column fits, 9 Dec 2026)
   bulkOptions: { type: Array, default: () => [] }, // Admin bulk "…" menu (BULK-001)
 })
 const emit = defineEmits(['row-click'])
@@ -38,14 +39,14 @@ const to = computed(() => Math.min(page.value * pageSize.value, props.rows.lengt
 <template>
   <div class="relative flex min-h-0 flex-1 flex-col">
     <div class="dms-scroll min-h-0 flex-1 overflow-auto">
-      <table class="w-full min-w-max border-separate border-spacing-0 text-base">
+      <table class="w-full min-w-max border-separate border-spacing-0" :class="dense ? 'text-sm' : 'text-base'">
         <thead class="sticky top-0 z-10 bg-surface-gray-2">
           <tr>
             <th v-if="selectable" class="w-10 border-b px-3 py-2 text-left">
               <Checkbox :model-value="allChecked" @update:model-value="toggleAll" />
             </th>
             <th v-for="c in columns" :key="c.key" :style="c.width ? { width: c.width, minWidth: c.width } : {}"
-              class="whitespace-nowrap border-b px-3 py-2.5 text-left text-sm font-medium text-ink-gray-6" :class="[uppercase && 'uppercase tracking-wide text-xs', c.align === 'right' && 'text-right']">
+              class="whitespace-nowrap border-b py-2.5 text-left text-sm font-medium text-ink-gray-6" :class="[dense ? 'px-1.5 first:pl-4' : 'px-3', uppercase && 'uppercase tracking-wide text-xs', c.align === 'right' && 'text-right']">
               <span v-if="c.icon" :class="c.icon" class="inline-block size-3.5 align-middle" :title="c.title" :aria-label="c.title" />{{ c.label }}
             </th>
           </tr>
@@ -55,7 +56,7 @@ const to = computed(() => Math.min(page.value * pageSize.value, props.rows.lengt
             <td v-if="selectable" class="border-b px-3 py-2.5" @click.stop>
               <Checkbox :model-value="selection.includes(row[rowKey])" @update:model-value="toggle(row[rowKey])" />
             </td>
-            <td v-for="c in columns" :key="c.key" class="border-b px-3 py-2.5 align-middle text-ink-gray-8" :class="[c.class, c.align === 'right' && 'text-right']">
+            <td v-for="c in columns" :key="c.key" class="border-b align-middle text-ink-gray-8" :class="[dense ? 'px-1.5 py-2 first:pl-4' : 'px-3 py-2.5', c.class, c.align === 'right' && 'text-right']">
               <slot :name="`cell-${c.key}`" :row="row" :value="row[c.key]">{{ row[c.key] ?? '-' }}</slot>
             </td>
           </tr>

@@ -266,12 +266,47 @@ function summary(req, id) {
   const m = meetFor(req, id)
   return { meetId: id, status: m.status, actualStart: m.actualStart, actualEnd: m.actualEnd, totalParticipants: m.totalParticipants, peakParticipants: m.peakParticipants }
 }
+/**
+ * Who is in a running meet (product owner, 9 Dec 2026). Zoom sends "participant joined / left" events to our back end in
+ * production; the simulator plays a fixed profile per registration (minutes from the actual start), so a demo shows every
+ * case within the first quarter of an hour: never joins, on time, late, left early, left and came back, keeps dropping.
+ */
+function liveProfile(r) {
+  const k = bucket(r.registrationId); const v = k % 4
+  if (k < 15) return [] // never joins
+  if (k < 50) return [[0.5 + v * 0.5, null]] // on time, stays
+  if (k < 60) return [[6 + v * 2, null]] // joins late
+  if (k < 70) return [[1, 5 + v]] // left early, not back
+  if (k < 78) return [[1, 7], [15 + v, null]] // left, came back later
+  if (k < 90) return [[1, 3.5], [4, 6.5], [7, 9.5], [10, null]] // keeps dropping (connection trouble)
+  return [[2, 20 + v * 3]] // in for a while, then left
+}
+/** A registration's sessions up to `upTo` (ms): leave is null while the person is still in. */
+function liveSessions(r, start, upTo) {
+  return liveProfile(r).map(([j, l]) => ({ join: Math.round(start + j * MIN), leave: l == null ? null : Math.round(start + l * MIN) }))
+    .filter((x) => x.join <= upTo).map((x) => ({ join: x.join, leave: x.leave != null && x.leave <= upTo ? x.leave : null }))
+}
+/** What Zoom reports about a participant who joined (participant_joined: email and phone_number, neither guaranteed). */
+function zoomContact(r) {
+  const k = bucket(r.registrationId + ':contact')
+  const phone = k % 3 === 0 ? '9' + String((bucket(r.registrationId + ':p1') * 10000000 + bucket(r.registrationId + ':p2') * 100000 + k * 1000 + bucket(r.registrationId + ':p3')) % 1e9).padStart(9, '0') : null
+  return { email: r.email || null, phone: phone ? '91' + phone : null }
+}
+function live(req, id) {
+  const m = meetFor(req, id)
+  if (m.status !== 'live') return { status: m.status, registrants: [] }
+  const now = Date.now()
+  return {
+    status: m.status, actualStart: m.actualStart, now,
+    registrants: db.registrations.filter((r) => r.meetId === id && r.site === req.site && r.status === 'approved').map((r) => { const sessions = liveSessions(r, m.actualStart, now); return { registrationId: r.registrationId, sessions, ...(sessions.length ? zoomContact(r) : {}) } }),
+  }
+}
 function attendance(req, id) {
   const m = meetFor(req, id)
   if (m.status !== 'ended') return { status: m.status, registrants: [], unmatched: [] }
   return {
     status: m.status, actualStart: m.actualStart, actualEnd: m.actualEnd,
-    registrants: db.registrations.filter((r) => r.meetId === id && r.site === req.site).map((r) => ({ registrationId: r.registrationId, status: r.status, sessions: r.sessions })),
+    registrants: db.registrations.filter((r) => r.meetId === id && r.site === req.site).map((r) => ({ registrationId: r.registrationId, status: r.status, sessions: r.sessions, ...(r.sessions?.length ? zoomContact(r) : {}) })),
     // people Zoom could not match to a registration: the name they typed, the email they used (if any), their sessions
     unmatched: db.unregistered.filter((u) => u.meetId === id).map((u) => ({ displayName: u.displayName, email: u.email || null, sessions: u.sessions })),
   }
@@ -373,13 +408,15 @@ function oneAttendance(req, id) {
 function endMeet(m, b = {}) {
   if (m.status === 'cancelled') throw fail('MEET_CANCELLED', 'This bulk meet was cancelled.')
   // ending it now means it has just happened (a meet that ends never ends in the future); it runs a little over, as real ones do
+  const wasLive = m.status === 'live' && Number.isFinite(m.actualStart)
   const start = m.actualStart || Math.min(m.start + 2 * MIN, Date.now() - (m.duration + 9) * MIN)
-  const end = start + (m.duration + 9) * MIN
+  const end = wasLive ? Math.max(start + MIN, Math.min(Date.now(), start + (m.duration + 9) * MIN)) : start + (m.duration + 9) * MIN
   const L = end - start
   m.actualStart = start; m.actualEnd = end; m.status = 'ended'
   let attended = 0
   const regs = db.registrations.filter((x) => x.meetId === m.meetId && x.status === 'approved')
   for (const r of regs) {
+    if (wasLive) { r.sessions = liveSessions(r, start, end).map((x) => ({ join: x.join, leave: x.leave ?? end })); if (r.sessions.length) attended++; continue }
     const k = bucket(r.registrationId); const at = (f) => Math.round(start + f * L)
     let s = []
     if (k < 15) s = [] // no-show
@@ -488,6 +525,7 @@ serve({
     ['POST', /^\/meet\/bulk\/([\w-]+)\/registrants\/([\w-]+)\/cancel$/, api(async (req, m) => cancelRegistration(req, m[1], m[2]))],
     ['GET', /^\/meet\/bulk\/([\w-]+)\/summary$/, api(async (req, m) => summary(req, m[1]))],
     ['GET', /^\/meet\/bulk\/([\w-]+)\/attendance$/, api(async (req, m) => attendance(req, m[1]))],
+    ['GET', /^\/meet\/bulk\/([\w-]+)\/live$/, api(async (req, m) => live(req, m[1]))], // who is in a running meet
     ['GET', /^\/meet\/bulk\/([\w-]+)\/recordings$/, api(async (req, m) => ({ recordings: meetFor(req, m[1]).recordings.map(recView) }))],
     ['PUT', /^\/meet\/bulk\/([\w-]+)\/stats$/, api(async (req, m) => putStats(req, m[1], await readBody(req)))],
     ['GET', /^\/meet\/bulk\/([\w-]+)\/stats$/, api(async (req, m) => getStats(req, m[1]))],
@@ -534,9 +572,10 @@ serve({
     // demo / QA: a busy slot in someone's Google Calendar (shown by getFreeBusy), or clear them all
     ['POST', /^\/console\/free-busy$/, consoleAct(async (req) => { const b = await readBody(req); if (b.clear) { db.freeBusy = {}; return } db.freeBusy = db.freeBusy || {}; const k = String(b.email || '').toLowerCase(); (db.freeBusy[k] = db.freeBusy[k] || []).push({ from: num(b.from), to: num(b.to) }) })],
     ['GET', /^\/console\/state$/, (req, res) => send(res, 200, { ...db, tokens: undefined })],
-    ['POST', /^\/console\/meets\/([\w-]+)\/start$/, consoleAct((req, m) => {
+    ['POST', /^\/console\/meets\/([\w-]+)\/start$/, consoleAct(async (req, m) => {
       const x = meetById(m[1]); if (x.status !== 'scheduled') throw fail('BAD_REQUEST', `The meet is ${x.status}.`)
-      x.status = 'live'; x.actualStart = Date.now()
+      const b = await readBody(req).catch(() => ({})); const ago = Math.max(0, Math.min(180, Number(b?.minutesAgo) || 0))
+      x.status = 'live'; x.actualStart = Date.now() - ago * MIN
     })],
     // demo data only: a bulk meet on any date (the contract route refuses a start in the past)
     ['POST', /^\/console\/meets$/, consoleAct(async (req) => {

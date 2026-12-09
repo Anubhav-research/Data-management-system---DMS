@@ -11,7 +11,7 @@ import { useDb } from '@/stores/db'
 import SendLinkComposer from '@/components/meetings/SendLinkComposer.vue'
 import RecordingList from '@/components/meetings/RecordingList.vue'
 import { meetById, bulkEventPeople, bulkMeetPill, registrationOpen, registrationClosedText, registerPeople, retryInvite, removeFromBulkMeet, confirmAttendance,
-  callInvited, attendedText, canInviteFor, recordingCellOf, inviteResult } from '@/services/meetings'
+  attendedText, canInviteFor, recordingCellOf, inviteResult } from '@/services/meetings'
 import { clock12, dayMonth } from '@mh/core-ui/meet/bulk.js'
 
 const props = defineProps({ event: { type: Object, required: true } })
@@ -111,12 +111,11 @@ function saveMark(r) {
   delete marks[r.key]; toast.success('Attendance saved')
 }
 function accept(r, sug) { const x = confirmAttendance(r.invite.id, 'yes', sug); if (!x.ok) toast.error(x.message); else toast.success('Matched') }
-function call(r) { try { callInvited(r.invite); toast.success(`Calling ${r.name}`) } catch (e) { toast.error(e.message) } }
 const timeOf = (f) => (f?.minutes != null ? `${f.minutes} min` : '')
-const followText = (f) => (!f || f.attended !== true ? '' : f.followedUp ? 'Yes' : f.followDue ? `Due ${dayMonth(f.windows.follow[1])}` : 'No')
 const meetRec = computed(() => recordingCellOf(props.event))
 
-// ---- More: remove from the bulk meet (cancels registrations after confirming), open the client record
+// ---- More: remove from the bulk meet (cancels registrations after confirming). No "Open client record", Call or
+// "Followed up" here (product owner, 9 Dec 2026)
 const removing = ref(null)
 async function remove(confirmed = false) {
   const r = await removeFromBulkMeet(props.event, { cancelRegistrations: confirmed })
@@ -126,7 +125,6 @@ async function remove(confirmed = false) {
 }
 const moreMenu = computed(() => [
   ...(can.value && !ended.value ? [{ label: 'Remove from bulk meet', icon: 'lucide-user-minus', onClick: () => remove(false) }] : []),
-  { label: 'Open client record', icon: 'lucide-square-arrow-out-up-right', onClick: () => { emit('navigate'); router.push(`/record/${props.event.clientId}`) } },
 ])
 </script>
 <template>
@@ -141,7 +139,7 @@ const moreMenu = computed(() => [
         <div class="mt-0.5 text-lg font-semibold text-ink-gray-9" data-testid="bulk-topic">{{ meet.topic }}</div>
         <div class="text-sm text-ink-gray-7">{{ when }}</div>
       </div>
-      <Dropdown :options="moreMenu" align="end"><Button variant="ghost" icon="lucide-ellipsis" aria-label="More" data-testid="bulk-more" /></Dropdown>
+      <Dropdown v-if="moreMenu.length" :options="moreMenu" align="end"><Button variant="ghost" icon="lucide-ellipsis" aria-label="More" data-testid="bulk-more" /></Dropdown>
     </div>
     <p v-if="removing" class="flex flex-wrap items-center gap-2 rounded-6 border border-outline-red-2 bg-surface-red-1 px-3 py-2 text-sm text-ink-red-7" role="alert" data-testid="bulk-remove-confirm">
       {{ removing }}
@@ -160,7 +158,7 @@ const moreMenu = computed(() => [
       <table class="w-full min-w-[620px] text-sm" data-testid="bulk-people">
         <thead class="text-left text-ink-gray-6">
           <tr v-if="!ended" class="border-b border-outline-gray-1"><th class="w-8 px-3 py-2 font-normal" /><th class="px-3 py-2 font-normal">Member</th><th class="px-3 py-2 font-normal">Email</th><th class="px-3 py-2 font-normal">Status</th><th class="px-3 py-2 text-right font-normal">Action</th></tr>
-          <tr v-else class="border-b border-outline-gray-1"><th class="px-3 py-2 font-normal">Member</th><th class="px-3 py-2 font-normal">Attended</th><th class="px-3 py-2 font-normal">Time</th><th class="px-3 py-2 font-normal">Followed up</th><th class="px-3 py-2 text-right font-normal">Action</th></tr>
+          <tr v-else class="border-b border-outline-gray-1"><th class="px-3 py-2 font-normal">Member</th><th class="px-3 py-2 font-normal">Attended</th><th class="px-3 py-2 font-normal">Time</th><th class="px-3 py-2 text-right font-normal"><span class="sr-only">Mark attendance</span></th></tr>
         </thead>
         <tbody>
           <template v-for="r in rows" :key="r.key">
@@ -215,19 +213,17 @@ const moreMenu = computed(() => [
               <td class="px-3 py-2" :class="r.facts?.toConfirm ? 'text-ink-amber-8' : 'text-ink-gray-8'" :data-testid="`bulk-attended-${r.key}`">{{ registered(r) ? attendedText(r.facts, meet) : 'Not registered' }}
                 <span v-for="(sg, i) in (r.facts?.toConfirm ? r.invite.suggestions || [] : []).slice(0, 1)" :key="i" class="block text-xs text-ink-gray-6">Possible match: "{{ sg.displayName }}" – {{ sg.minutes }} min</span></td>
               <td class="px-3 py-2 tabular-nums text-ink-gray-7">{{ timeOf(r.facts) }}</td>
-              <td class="px-3 py-2 text-ink-gray-7">{{ followText(r.facts) }}</td>
               <td class="whitespace-nowrap px-3 py-2 text-right">
                 <template v-if="can && registered(r)">
                   <template v-if="r.facts?.toConfirm">
                     <Button v-if="(r.invite.suggestions || []).length" size="sm" label="Accept suggestion" class="mr-1" :data-testid="`bulk-accept-${r.key}`" @click="accept(r, r.invite.suggestions[0])" />
                     <Button size="sm" variant="solid" label="Mark" :data-testid="`bulk-mark-${r.key}`" @click="startMark(r)" />
                   </template>
-                  <Button v-else size="sm" label="Call" icon-left="lucide-phone" @click="call(r)" />
                 </template>
               </td>
             </tr>
             <tr v-if="ended && marks[r.key]" class="border-b border-outline-gray-1 bg-surface-gray-1" :data-testid="`bulk-markform-${r.key}`">
-              <td colspan="5" class="px-3 py-2.5">
+              <td colspan="4" class="px-3 py-2.5">
                 <div class="flex flex-wrap items-center gap-3 text-sm">
                   <label class="flex items-center gap-1.5"><input v-model="marks[r.key].answer" type="radio" value="yes" :name="`mark-${r.key}`" />Present</label>
                   <label class="flex items-center gap-1.5"><input v-model="marks[r.key].answer" type="radio" value="no" :name="`mark-${r.key}`" />Absent</label>

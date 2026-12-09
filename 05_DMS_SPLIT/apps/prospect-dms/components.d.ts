@@ -39,6 +39,7 @@ declare module 'vue' {
     ImportDialog: typeof import('./src/components/modals/ImportDialog.vue')['default']
     JunkDialog: typeof import('./src/components/modals/JunkDialog.vue')['default']
     ListToolbar: typeof import('./src/components/ListToolbar.vue')['default']
+    LiveMeetBoard: typeof import('./src/components/meetings/LiveMeetBoard.vue')['default']
     LogCallModal: typeof import('./src/components/modals/LogCallModal.vue')['default']
     MeetingRows: typeof import('./src/components/meetings/MeetingRows.vue')['default']
     MeetPeoplePicker: typeof import('./src/components/meetings/MeetPeoplePicker.vue')['default']

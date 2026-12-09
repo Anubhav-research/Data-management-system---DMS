@@ -18,6 +18,7 @@ import AttachMenu from '@mh/core-ui/content/AttachMenu.vue'
 import DocPreview from '@mh/core-ui/content/DocPreview.vue'
 // meeting links (PROMPT_MEETINGS §4.3): the two meeting templates carry ONE person's own link and go only to that person
 import SendLinkComposer from '@/components/meetings/SendLinkComposer.vue'
+import { composerFor, sendFromComposer, contactsOf, meetingPeople, meetingMessageText } from '@/services/meetings'
 import { meetingTemplateFor, sendMeetingLink, memberKeyOfNumber, bulkTemplatesFor, autoSentOf } from '@/services/meetings'
 import { useRouter, useRoute } from 'vue-router'
 import { bulkMeetEventOf } from '@/services/meetings'
@@ -55,6 +56,50 @@ function goRegister(meetId) {
   router.push({ path: `/record/${props.client.id}`, query: e ? { tab: 'events', event: e.id } : { tab: 'events', new: '1' } })
 }
 function registerFirst(t, close) { const x = bulkNow.value.find((y) => y.name === t.name); close?.(); if (x) goRegister(x.meet.meetId) }
+// ---- a 1-1 meeting link ready in the box (product owner, 9 Dec 2026): "Send link" opens this tab on the person's first
+// number with the pre-written message; the IS presses Send. The other people of the meeting and their other numbers are one
+// tap each, and Copy message copies it. Outside the client's 24-hour reply window WhatsApp uses the approved message (read-only).
+const draftQ = computed(() => (route.query.tpl === 'instant_meeting' && route.query.person ? { key: String(route.query.person), eventId: route.query.event ? String(route.query.event) : null } : null))
+const draft = computed(() => (draftQ.value ? composerFor({ client: props.client, memberKey: draftQ.value.key, eventId: draftQ.value.eventId }) : null))
+const curMobile = () => selected.value
+const pickNumber = (mobile) => { selected.value = mobile }
+const draftSent = ref([])
+watch(draftQ, (q, old) => {
+  if (!q) return
+  const cx = draft.value
+  if (!cx?.ok) { toast.error(cx?.block || 'This meeting link cannot be sent.'); clearDraft(); return }
+  const own = contactsOf(props.client, q.key).numbers
+  if (own[0] && memberKeyOfNumber(props.client, curMobile()) !== q.key) pickNumber(own[0])
+  if (!old || old.key !== q.key || old.eventId !== q.eventId) { text.value = meetingMessageText(props.client, q.key, cx.event.id); nextTick(grow) }
+}, { immediate: true })
+// choosing a number of another person of the meeting moves the draft to them; anyone else ends it
+watch(() => curMobile(), (mobile) => {
+  if (!draftQ.value || !draft.value?.ok) return
+  const key = memberKeyOfNumber(props.client, mobile)
+  if (key === draftQ.value.key) return
+  if (key && meetingPeople(draft.value.event).includes(key)) router.replace({ query: { ...route.query, person: key } })
+  else clearDraft()
+})
+const draftOn = computed(() => !!draftQ.value && !!draft.value?.ok)
+const draftLocked = computed(() => draftOn.value && !draft.value.waFreeText)
+const draftBlock = computed(() => (draftOn.value ? draft.value.channels.wa.block || '' : ''))
+// the other people of the meeting and their numbers, one tap each
+const draftOthers = computed(() => {
+  if (!draftOn.value) return []
+  return meetingPeople(draft.value.event).flatMap((k) => { const m = props.client.members.find((x) => x.key === k); return contactsOf(props.client, k).numbers.map((n) => ({ key: k, mobile: n, label: `${m ? fullName(m) : ''} +91 ${n}`, sent: draftSent.value.includes(`${draft.value.event.id}:${n}`) })) })
+    .filter((o) => o.mobile !== curMobile())
+})
+function clearDraft() { text.value = ''; const { tpl: _t, person: _p, event: _e, ...rest } = route.query; router.replace({ query: rest }) }
+async function copyDraft() { try { await navigator.clipboard.writeText(text.value) } catch { /* plain http on a LAN address */ } toast.success('Message copied') }
+function sendDraft() {
+  try {
+    const out = sendFromComposer({ client: props.client, memberKey: draftQ.value.key, eventId: draft.value.event.id, channels: ['wa'], waTo: curMobile(), waText: draft.value.waFreeText ? text.value : '' })
+    if (!out[0]?.ok) { toast.error(out[0]?.text || 'The link could not be sent.'); return }
+    draftSent.value = [...draftSent.value, `${draft.value.event.id}:${curMobile()}`]
+    toast.success(`Meeting link sent to ${draft.value.firstName}`)
+    if (!draftOthers.value.some((o) => !o.sent)) clearDraft()
+  } catch (e) { toast.error(e.message) }
+}
 /** Why a meeting template cannot go to the chosen number (null = it can). */
 function tplHint(t) {
   if (!t.meeting) return null
@@ -84,15 +129,18 @@ const full = (d) => { const lib = library.value.docs.find((x) => x.id === d.docI
 function attach(d) { attached.value = d.local ? { ...d } : full({ docId: d.docId || d.id, name: d.name, mime: d.mime, size: d.size }); nextTick(() => box.value?.focus()) }
 function onPaste(e) { const d = docFromPaste(e.clipboardData?.getData('text')); if (d) { e.preventDefault(); attach(d) } }
 // a document needs 'Send Documents'; a typed message (alone or with the document) needs 'Send Custom Message'
-const canSend = computed(() => (attached.value ? !docBlock.value && (!text.value.trim() || !customBlock.value) : !customBlock.value && !!text.value.trim()))
-const boxBlock = computed(() => (attached.value ? (customBlock.value ? 'Free text is off for you: the document is sent on its own.' : '') : customBlock.value))
+const canSendPlain = computed(() => (attached.value ? !docBlock.value && (!text.value.trim() || !customBlock.value) : !customBlock.value && !!text.value.trim()))
+const canSend = computed(() => (draftOn.value ? !draftBlock.value && !!text.value.trim() : canSendPlain.value))
+const boxBlockPlain = computed(() => (attached.value ? (customBlock.value ? 'Free text is off for you: the document is sent on its own.' : '') : customBlock.value))
 // typing blocked but documents allowed: the box stays read-only (not disabled) so Ctrl+V of a copied document still works
 const placeholder = computed(() => {
   if (attached.value) return boxBlock.value || 'Add a message (optional)...'
   if (customBlock.value && !docBlock.value) return 'Paste a copied document (Ctrl+V) or use the paperclip'
   return 'Type your message here...'
 })
+const boxBlock = computed(() => (draftOn.value ? '' : boxBlockPlain.value))
 function sendText() {
+  if (draftOn.value) return canSend.value ? sendDraft() : draftBlock.value && toast.error(draftBlock.value)
   if (!canSend.value) return
   const doc = attached.value
   try {
@@ -143,7 +191,7 @@ const statusIcon = { Sent: 'lucide-check', Delivered: 'lucide-check-check', Read
       </div>
     </div>
 
-    <SendLinkComposer v-if="!readonly" :client="client" from-route />
+    <SendLinkComposer v-if="!readonly && !draftOn" :client="client" from-route />
     <div class="dms-scroll flex-1 space-y-2 overflow-y-auto py-2">
       <div v-if="!msgs.length" class="flex h-full flex-col items-center justify-center gap-2 py-16 text-center">
         <span class="icon-whatsapp size-8" />
@@ -171,10 +219,25 @@ const statusIcon = { Sent: 'lucide-check', Delivered: 'lucide-check-check', Read
       <span class="min-w-0 flex-1"><span class="block truncate text-sm font-medium text-ink-gray-8">{{ attached.name }}</span><span class="block text-xs text-ink-gray-5">{{ fmtSize(attached.size) }} · {{ customBlock ? 'ready to send' : 'add a message below (optional), then send' }}</span></span>
       <Button variant="ghost" icon="lucide-x" @click="attached = null" />
     </div>
+    <!-- the meeting link ready to send (9 Dec 2026) -->
+    <div v-if="draftOn" class="mt-2 space-y-1.5 rounded-6 border border-outline-gray-2 bg-surface-gray-1 px-3 py-2 text-sm" data-testid="wa-draft">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="lucide-video size-4 text-ink-gray-6" aria-hidden="true" />
+        <span class="min-w-0 flex-1 text-ink-gray-8">Meeting link for <b class="font-medium">{{ draft.name }}</b> · +91 {{ curMobile() }}. Press Send.</span>
+        <Button size="sm" variant="ghost" icon-left="lucide-copy" label="Copy message" data-testid="wa-draft-copy" @click="copyDraft" />
+        <Button size="sm" variant="ghost" icon="lucide-x" aria-label="Close" data-testid="wa-draft-close" @click="clearDraft" />
+      </div>
+      <p v-if="draftLocked" class="text-xs text-ink-gray-6">WhatsApp will use the approved meeting message (the client hasn't messaged in the last 24 hours).</p>
+      <p v-if="draftBlock" class="text-xs text-ink-amber-8">{{ draftBlock }}</p>
+      <div v-if="draftOthers.length" class="flex flex-wrap items-center gap-1.5" data-testid="wa-draft-others">
+        <span class="text-xs text-ink-gray-6">Also send to:</span>
+        <button v-for="o in draftOthers" :key="o.mobile" type="button" class="rounded-full border border-outline-gray-2 bg-surface-base px-2 py-0.5 text-xs text-ink-gray-8 hover:bg-surface-gray-2" :data-testid="`wa-draft-to-${o.mobile}`" @click="pickNumber(o.mobile)">{{ o.label }}<span v-if="o.sent" class="text-ink-green-7"> · sent</span></button>
+      </div>
+    </div>
     <div class="mt-2 flex items-center gap-2">
       <AttachMenu :client-id="client.id" :disabled="!!docBlock" :tooltip="docBlock || 'Attach a file'" testid="wa-attach" @pick="attach" />
       <div class="min-w-0 flex-1"><Tooltip :text="boxBlock || undefined" :disabled="!boxBlock || !docBlock">
-        <textarea ref="box" v-model="text" rows="1" :disabled="!!boxBlock && !!docBlock" :readonly="!!boxBlock" :placeholder="placeholder" data-testid="wa-box"
+        <textarea ref="box" v-model="text" rows="1" :disabled="!!boxBlock && !!docBlock" :readonly="!!boxBlock || draftLocked" :placeholder="placeholder" data-testid="wa-box"
           class="max-h-32 w-full resize-none overflow-hidden rounded-4 border-0 bg-surface-gray-2 px-2.5 py-1.5 text-base placeholder:text-ink-gray-4 focus:bg-surface-base focus:ring-1 focus:ring-outline-gray-3 disabled:cursor-not-allowed"
           @input="grow" @paste="onPaste" @keydown.enter.exact.prevent="sendText" />
       </Tooltip></div>

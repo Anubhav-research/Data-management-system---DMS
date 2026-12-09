@@ -12,7 +12,7 @@ import { newMeetDraft, meetDraft, saveMeetDraft, discardMeetDraft, syncDraftSche
   draftStart, createBulkMeet, updateBulkMeet, loadDirectory, audienceCounts, inviteChoices, inviterNames, bulkSettings, accessLoss, registeredTotals, meetById,
   canManageBulkMeets, refreshMeets, sendTestToMe } from '@/services/meetings'
 import { AUDIENCES, WHO_MODES, DURATIONS, BULK_TEMPLATES, ITEM_KINDS, CHANNEL_LABEL, newItem, itemLocked, atClock, fullDate, clock12, durationText, audienceLabel,
-  formatMeetingId, bulkMessage, SAMPLE_LINK } from '@mh/core-ui/meet/bulk.js'
+  formatMeetingId, bulkMessage, firstLine, SAMPLE_LINK } from '@mh/core-ui/meet/bulk.js'
 import { timeOptions, TIME_FORMAT, todayIso } from '@/utils/timeOptions'
 
 const props = defineProps({ mode: { type: String, default: 'create' }, meetId: { type: String, default: null } }) // create | duplicate | edit
@@ -49,6 +49,9 @@ const types = computed(() => bulkSettings().types.map((t) => ({ label: t, value:
 const start = computed(() => (d.value ? draftStart(d.value) : NaN))
 const asMeet = computed(() => (d.value ? draftAsMeet(d.value) : null))
 const detailsProblems = computed(() => (d.value ? draftDetailsProblems(d.value) : []))
+// Step 1 asks everything but topic and hosted by (they are on Step 2, checked there by messageProblems)
+const STEP2_ONLY = ['Topic is required.', 'Hosted by is required.']
+const step1Problems = computed(() => detailsProblems.value.filter((p) => !STEP2_ONLY.includes(p)))
 const dayWarning = computed(() => (d.value ? draftDayWarning(d.value) : null))
 const scheduleProblems = computed(() => (d.value?.schedule ? draftScheduleProblems(d.value) : []))
 const choices = computed(() => inviteChoices())
@@ -71,21 +74,38 @@ function insertVar(name) { const f = focusField.value; const em = d.value.messag
 function next() {
   error.value = ''
   if (d.value.step === 1) {
-    if (detailsProblems.value.length) { error.value = detailsProblems.value[0]; return }
+    if (step1Problems.value.length) { error.value = step1Problems.value[0]; return }
     syncDraftSchedule(d.value)
   } else if (d.value.step === 2) {
+    if (messageProblems.value.length) { error.value = messageProblems.value[0]; return }
     if (scheduleProblems.value.length) { error.value = scheduleProblems.value[0]; return }
     if (!String(d.value.messages.email.subject || '').trim()) { error.value = 'The email subject is required.'; return }
   }
   d.value.step++; window.scrollTo?.(0, 0)
 }
 function back() { error.value = ''; d.value.step-- }
-function goTo(n) { error.value = ''; if (n === 2 || n === 3) { if (detailsProblems.value.length) { error.value = detailsProblems.value[0]; d.value.step = 1; return } syncDraftSchedule(d.value) } d.value.step = n }
+function goTo(n) {
+  error.value = ''
+  if (n === 2 || n === 3) { if (step1Problems.value.length) { error.value = step1Problems.value[0]; d.value.step = 1; return } syncDraftSchedule(d.value) }
+  if (n === 3 && messageProblems.value.length) { error.value = messageProblems.value[0]; d.value.step = 2; return }
+  d.value.step = n
+}
 function saveDraftNow() { if (editing.value) return; saveMeetDraft(d.value); untouched = JSON.stringify(d.value); toast.success('Draft saved. Continue it from Settings → Bulk Meets.') }
 function discard() { discardMeetDraft(); leave.value.ok = true; router.push('/bulk-meets') }
 
 // ---------------------------------------------------------------- Step 2: invitation, reminders to employees, automatic messages to clients
-const WA_FIELDS = [{ key: 'topic', label: 'Topic', max: 60, example: () => d.value.topic || 'Year Ahead 2027: Where to Invest' }, { key: 'agendaLine', label: 'Agenda line', max: 120, example: () => (d.value.agenda || '').split('\n')[0] || 'Markets in 2027 and where to invest' }, { key: 'hostedBy', label: 'Hosted by', max: 60, example: () => d.value.hostedBy }]
+// Topic, agenda and hosted by are asked once, here beside the preview (product owner, 9 Dec 2026), within the WhatsApp
+// template's limits: 60 characters, the agenda's first line 120 (it is the only line WhatsApp shows)
+const LIMIT = { topic: 60, agendaLine: 120, hostedBy: 60 }
+const agendaLine = computed(() => firstLine(d.value?.agenda))
+const messageProblems = computed(() => {
+  if (!d.value) return []
+  const out = []; const topic = d.value.topic.trim(); const host = String(d.value.hostedBy || '').trim()
+  if (!topic) out.push('Topic is required.'); else if (topic.length > LIMIT.topic) out.push(`Topic must be ${LIMIT.topic} characters or fewer (WhatsApp limit).`)
+  if (agendaLine.value.length > LIMIT.agendaLine) out.push(`The agenda's first line must be ${LIMIT.agendaLine} characters or fewer (WhatsApp limit).`)
+  if (!host) out.push('Hosted by is required.'); else if (host.length > LIMIT.hostedBy) out.push(`Hosted by must be ${LIMIT.hostedBy} characters or fewer (WhatsApp limit).`)
+  return out
+})
 const waPersonal = BULK_TEMPLATES.filter((t) => t.link === 'personal').map((t) => ({ label: t.name, value: t.name }))
 const waCommon = BULK_TEMPLATES.filter((t) => t.link === 'common').map((t) => ({ label: t.name, value: t.name }))
 const EMP = ['isReminder', 'isDayCall']; const CLIENT = ['clientReminder', 'thankYou', 'missedYou']
@@ -140,7 +160,7 @@ const expand = ref(false)
 const reviewMsgs = computed(() => (d.value && asMeet.value ? bulkMessage(d.value.messages.waTemplatePersonal, asMeet.value, { link: SAMPLE_LINK }) : null))
 const checklist = computed(() => [
   { ok: BULK_TEMPLATES.some((t) => t.name === d.value?.messages.waTemplatePersonal), text: 'WhatsApp template approved', fix: 2 },
-  { ok: !detailsProblems.value.length && !scheduleProblems.value.length, text: !detailsProblems.value.length && !scheduleProblems.value.length ? 'All times are valid' : (detailsProblems.value[0] || scheduleProblems.value[0]), fix: detailsProblems.value.length ? 1 : 2 },
+  (() => { const p = [...step1Problems.value, ...messageProblems.value, ...scheduleProblems.value]; return { ok: !p.length, text: p.length ? p[0] : 'All details and times are valid', fix: step1Problems.value.length ? 1 : 2 } })(),
   { ok: true, text: editing.value ? 'The Zoom meeting will be updated (links stay the same)' : 'The Zoom meeting will be created' },
   { ok: true, text: `${notifiedTotal.value} employees will be ${editing.value ? 'able to see it' : 'notified'}` },
 ])
@@ -219,8 +239,6 @@ const title = computed(() => (made.value ? 'Meet created' : editing.value ? 'Edi
             <div class="grid grid-cols-1 items-start gap-x-4 gap-y-3 sm:grid-cols-[150px_1fr]">
               <label class="pt-1.5 text-ink-gray-6">Meet type <span class="text-ink-red-5">*</span></label>
               <div class="w-48"><FormControl v-model="d.type" type="select" :options="types" data-testid="bm-type" /></div>
-              <label class="pt-1.5 text-ink-gray-6">Topic <span class="text-ink-red-5">*</span></label>
-              <div><FormControl v-model="d.topic" placeholder="e.g. Year Ahead 2027: Where to Invest" data-testid="bm-topic" /><p v-if="error && !d.topic.trim()" class="mt-0.5 text-sm text-ink-red-7">Topic is required.</p></div>
               <label class="pt-1.5 text-ink-gray-6">Date and start <span class="text-ink-red-5">*</span></label>
               <div>
                 <div class="flex flex-wrap items-center gap-2">
@@ -231,13 +249,11 @@ const title = computed(() => (made.value ? 'Meet created' : editing.value ? 'Edi
                 </div>
                 <p v-if="dayWarning" class="mt-1 text-sm text-ink-amber-8" data-testid="bm-day-warning">{{ dayWarning }}</p>
               </div>
-              <label class="pt-1.5 text-ink-gray-6">Hosted by <span class="text-ink-red-5">*</span></label>
-              <FormControl v-model="d.hostedBy" data-testid="bm-hosted" />
               <label class="pt-1.5 text-ink-gray-6">Speaker(s)</label>
               <FormControl v-model="d.speakers" placeholder="Names and titles (optional)" />
-              <label class="pt-1.5 text-ink-gray-6">Agenda</label>
-              <div><FormControl v-model="d.agenda" type="textarea" :rows="2" placeholder="One short paragraph (optional)" /><p class="mt-0.5 text-xs text-ink-gray-5">Used in the email; the first line is used on WhatsApp.</p></div>
             </div>
+            <!-- topic, agenda and hosted by are asked once, on the next step beside the message preview (product owner, 9 Dec 2026) -->
+            <p class="text-sm text-ink-gray-6">Topic, agenda and hosted by are on the next step, beside the message preview.</p>
           </section>
           <section class="space-y-3">
             <h2 class="text-base font-semibold text-ink-gray-9">Who it's for</h2>
@@ -279,7 +295,7 @@ const title = computed(() => (made.value ? 'Meet created' : editing.value ? 'Edi
               </div>
             </div>
           </section>
-          <p v-for="p in detailsProblems.filter(() => error)" :key="p" class="text-sm text-ink-red-7">{{ p }}</p>
+          <p v-for="p in step1Problems.filter(() => error)" :key="p" class="text-sm text-ink-red-7">{{ p }}</p>
         </div>
 
         <!-- Step 2: Messages & reminders (two columns, preview sticky on the right) -->
@@ -298,18 +314,28 @@ const title = computed(() => (made.value ? 'Meet created' : editing.value ? 'Edi
                   <div class="w-72"><FormControl v-model="d.messages.waTemplateCommon" type="select" :options="waCommon" label="WhatsApp template (common link)" /></div>
                   <span class="mb-1.5 rounded-full bg-surface-green-1 px-2 py-0.5 text-xs text-ink-green-7">Approved by Meta</span>
                 </div>
-                <div v-for="f in WA_FIELDS" :key="f.key">
-                  <div class="mb-1 flex items-baseline justify-between text-sm"><label class="text-ink-gray-7">{{ f.label }}</label><span class="tabular-nums text-xs" :class="(d.messages.waVars[f.key] || '').length > f.max ? 'text-ink-red-7' : 'text-ink-gray-5'">{{ (d.messages.waVars[f.key] || '').length }}/{{ f.max }}</span></div>
-                  <TextInput v-model="d.messages.waVars[f.key]" class="w-full" :placeholder="f.example()" :data-testid="`bm-var-${f.key}`" />
-                  <p class="mt-0.5 text-xs text-ink-gray-5">Example: {{ f.example() }} · Empty uses the example.</p>
+                <!-- the meet's topic, agenda and hosted by: asked only here, used in WhatsApp, email and everywhere the meet shows -->
+                <div>
+                  <div class="mb-1 flex items-baseline justify-between text-sm"><label class="text-ink-gray-7" for="bm-topic">Topic <span class="text-ink-red-5">*</span></label><span class="tabular-nums text-xs" :class="d.topic.trim().length > LIMIT.topic ? 'text-ink-red-7' : 'text-ink-gray-5'">{{ d.topic.trim().length }}/{{ LIMIT.topic }}</span></div>
+                  <TextInput id="bm-topic" v-model="d.topic" class="w-full" placeholder="e.g. Year Ahead 2027: Where to Invest" data-testid="bm-topic" />
                 </div>
+                <div>
+                  <div class="mb-1 flex items-baseline justify-between text-sm"><span class="text-ink-gray-7">Agenda</span><span class="tabular-nums text-xs" :class="agendaLine.length > LIMIT.agendaLine ? 'text-ink-red-7' : 'text-ink-gray-5'" title="The first line, which goes on WhatsApp">{{ agendaLine.length }}/{{ LIMIT.agendaLine }}</span></div>
+                  <FormControl v-model="d.agenda" type="textarea" :rows="2" placeholder="One short paragraph (optional)" aria-label="Agenda" data-testid="bm-agenda" />
+                  <p class="mt-0.5 text-xs text-ink-gray-5">The first line goes on WhatsApp; all of it goes in the email.</p>
+                </div>
+                <div>
+                  <div class="mb-1 flex items-baseline justify-between text-sm"><label class="text-ink-gray-7" for="bm-hosted">Hosted by <span class="text-ink-red-5">*</span></label><span class="tabular-nums text-xs" :class="String(d.hostedBy || '').trim().length > LIMIT.hostedBy ? 'text-ink-red-7' : 'text-ink-gray-5'">{{ String(d.hostedBy || '').trim().length }}/{{ LIMIT.hostedBy }}</span></div>
+                  <TextInput id="bm-hosted" v-model="d.hostedBy" class="w-full" data-testid="bm-hosted" />
+                </div>
+                <p v-if="error && messageProblems.length" class="text-sm text-ink-red-7">{{ messageProblems[0] }}</p>
                 <p class="text-xs text-ink-gray-6">WhatsApp wording is fixed by Meta approval. Only these values change.</p>
                 <div class="border-t border-outline-gray-1 pt-3">
                   <FormControl v-model="d.messages.email.subject" label="Email subject" data-testid="bm-email-subject" @focus="focusField = 'subject'" />
                   <div class="mt-3"><label class="mb-1 block text-sm text-ink-gray-7">Email message</label>
                     <div class="rounded-6 border border-outline-gray-2">
                       <textarea v-model="d.messages.email.intro" rows="3" class="block w-full resize-y border-0 bg-transparent px-3 pt-2 text-base text-ink-gray-9 focus:ring-0" placeholder="Opening paragraph" aria-label="Opening paragraph" data-testid="bm-email-intro" @focus="focusField = 'intro'" />
-                      <textarea v-model="d.messages.email.agenda" rows="2" class="block w-full resize-y border-0 bg-transparent px-3 text-base text-ink-gray-9 focus:ring-0" :placeholder="d.agenda || 'Agenda (optional)'" aria-label="Agenda" @focus="focusField = 'agenda'" />
+                      <p v-if="d.agenda.trim()" class="whitespace-pre-line px-3 pb-1 text-base text-ink-gray-6" title="From the Agenda above">{{ d.agenda.trim() }}</p>
                       <div class="px-3 pb-2 text-sm text-ink-gray-8">Join: <span class="inline-flex items-center gap-1 rounded-4 bg-surface-gray-2 px-1.5 py-0.5 text-xs text-ink-gray-7" title="Each person's own link; it can't be removed"><span class="lucide-lock size-3" />join link</span></div>
                     </div>
                     <div class="mt-1 flex flex-wrap items-center gap-1 text-xs text-ink-gray-6">Insert:
@@ -355,8 +381,6 @@ const title = computed(() => (made.value ? 'Meet created' : editing.value ? 'Edi
                         <label class="flex items-center gap-1.5"><input type="radio" :checked="i.mode === 'at'" :disabled="locked(i) || !i.on" :name="`ty-${i.id}`" @change="i.mode = 'at'; i.at = i.at || atClock(start + 86400000, '11:00')" />At a time</label>
                       </div>
                       <RelativeWhen v-if="i.mode === 'at'" class="mt-1.5" :item="i" :start="start" :disabled="locked(i) || !i.on" />
-                      <label class="mt-1.5 flex flex-wrap items-center gap-1.5 text-sm text-ink-gray-7"><Checkbox :model-value="!!i.lateMark" :disabled="locked(i) || !i.on" @update:model-value="(v) => (i.lateMark = v)" />Also when an IS marks present later, up to
-                        <input v-model.number="i.lateMarkDays" type="number" min="1" max="7" :disabled="locked(i) || !i.lateMark" class="h-7 w-14 rounded border-0 bg-surface-gray-2 px-2 text-sm" aria-label="Days" /> days</label>
                     </template>
                     <RelativeWhen v-else :item="i" :start="start" :disabled="locked(i) || !i.on" />
                   </div>

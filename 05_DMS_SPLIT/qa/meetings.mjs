@@ -12,6 +12,12 @@ const PHASE = Number(process.env.MEET_PHASE || 5) // the phases built so far
 const results = []
 const problems = []
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+/** The wizard asks the topic on Step 2, beside the preview (product owner, 9 Dec 2026): go there, type it, come back to Step 1. */
+async function wizardTopic(page, text) {
+  await page.locator('[data-testid=wizard-next]').click(); await page.locator('[data-testid=bm-topic]').first().waitFor({ timeout: 8000 })
+  await page.locator('[data-testid=bm-topic] input, input[data-testid=bm-topic]').first().fill(text); await sleep(200)
+  await page.locator('[data-testid=wizard-back]').click(); await sleep(300)
+}
 const SIM = `http://127.0.0.1:${env.MEET_SIM_PORT}`
 const DAY = 86400000
 const shot = (page, name) => page.screenshot({ path: `${SHOTS}/meet_${name}.png` })
@@ -392,8 +398,8 @@ if (PHASE >= 3) {
   await go(pIS, P, '/bulk-meets', 1500)
   const isCreate = await pIS.locator('[data-testid=meet-create]').count()
   await go(pA, P, '/bulk-meets', 1500)
-  await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-topic]').first().waitFor({ timeout: 8000 })
-  await pA.locator('[data-testid=bm-topic] input, input[data-testid=bm-topic]').first().fill('QA January meet')
+  await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-type]').first().waitFor({ timeout: 8000 })
+  await wizardTopic(pA, 'QA January meet')
   await pA.locator('[data-testid=wizard-next]').click(); await sleep(300); await pA.locator('[data-testid=wizard-next]').click(); await sleep(300)
   await pA.locator('[data-testid=wizard-confirm]').click()
   await pA.locator('[data-testid=meet-created]').waitFor({ timeout: 15000 })
@@ -812,12 +818,12 @@ if (PHASE >= 5) {
 
   // ---- BM-02 wizard: back and forth keeps everything; closing asks "Discard this draft?"; a kept draft reopens where it was
   {
-    await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-topic]').first().waitFor({ timeout: 8000 })
-    await pA.locator('[data-testid=bm-topic] input, input[data-testid=bm-topic]').first().fill('QA wizard draft')
+    await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-type]').first().waitFor({ timeout: 8000 })
+    await wizardTopic(pA, 'QA wizard draft')
     await pA.locator('[data-testid=wizard-next]').click(); await sleep(400)
     await pA.locator('[data-testid=wizard-back]').click(); await sleep(300)
-    const kept = await pA.locator('[data-testid=bm-topic] input, input[data-testid=bm-topic]').first().inputValue()
     await pA.locator('[data-testid=wizard-next]').click(); await sleep(400)
+    const kept = await pA.locator('[data-testid=bm-topic] input, input[data-testid=bm-topic]').first().inputValue()
     await go(pA, P, '/bulk-meets', 1200) // leave: the draft is kept by itself (V3 §8.1)
     const createLabel = await pA.locator('[data-testid=meet-create]').innerText()
     await pA.locator('[data-testid=meet-create]').click(); await sleep(1200)
@@ -831,8 +837,8 @@ if (PHASE >= 5) {
 
   // ---- BM-03 Messages step: WhatsApp and email previews filled; personal / common toggle; email edits update the preview
   {
-    await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-topic]').first().waitFor({ timeout: 8000 })
-    await pA.locator('[data-testid=bm-topic] input, input[data-testid=bm-topic]').first().fill('QA preview meet')
+    await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-type]').first().waitFor({ timeout: 8000 })
+    await wizardTopic(pA, 'QA preview meet')
     await pA.locator('[data-testid=bm-allow-common]').click(); await sleep(200) // the common link preview shows only when it is allowed
     await pA.locator('[data-testid=wizard-next]').click(); await sleep(600)
     const wa = await pA.locator('[data-testid=pv-wa-text]').first().innerText()
@@ -864,8 +870,8 @@ if (PHASE >= 5) {
   // ---- BM-05 Send circular: Content Hub → New circular, pre-filled, for the "Who can invite" people only
   {
     await go(pA, P, '/bulk-meets', 1200)
-    await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-topic]').first().waitFor({ timeout: 8000 })
-    await pA.locator('[data-testid=bm-topic] input, input[data-testid=bm-topic]').first().fill('QA circular meet')
+    await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-type]').first().waitFor({ timeout: 8000 })
+    await wizardTopic(pA, 'QA circular meet')
     await pA.locator('[data-testid=bm-who-teams]').click(); await sleep(300)
     await pA.locator('[data-testid=bm-pick-MHF500004]').click(); await sleep(300)
     await pA.locator('[data-testid=wizard-next]').click(); await sleep(400); await pA.locator('[data-testid=wizard-next]').click(); await sleep(400)
@@ -893,8 +899,8 @@ if (PHASE >= 5) {
   // ---- BM-27 (Phase 1 part) the wizard's schedule is kept on the meet and the Review timeline matches it
   {
     await go(pA, P, '/bulk-meets', 1200)
-    await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-topic]').first().waitFor({ timeout: 8000 })
-    await pA.locator('[data-testid=bm-topic] input, input[data-testid=bm-topic]').first().fill('QA schedule meet')
+    await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-type]').first().waitFor({ timeout: 8000 })
+    await wizardTopic(pA, 'QA schedule meet')
     await pA.locator('[data-testid=wizard-next]').click(); await sleep(400); await pA.locator('[data-testid=wizard-next]').click(); await sleep(400)
     const timeline = (await pA.locator('[data-testid=bm-timeline]').innerText()).split('\n').filter(Boolean)
     await pA.locator('[data-testid=wizard-confirm]').click(); await pA.locator('[data-testid=meet-created]').waitFor({ timeout: 15000 }); await pA.locator('[data-testid=created-done]').click()
@@ -1143,10 +1149,11 @@ if (PHASE >= 5) {
     const noInvite = Object.values(after.tpl).every((l) => !l.some((n) => n.startsWith('bulk_meet_invite')))
     const right = after.invs.every((i) => i.att === true ? after.tpl[i.key].includes('bulk_meet_thank_you') : i.att === false ? after.tpl[i.key].includes('bulk_meet_missed_you') : !after.tpl[i.key].length)
     check(results, 'BM-15 after the meet', before15.some((n) => n.startsWith('bulk_meet_invite')) && noInvite && right, `before: ${before15.join(', ')}; after: ${Object.entries(after.tpl).map(([k, l]) => `${k} ${l.join('/') || 'none'}`).join(' · ')}`)
-    // BM-29: the common-link person marked present later gets the thank-you (tick box on, within 2 days)
+    // BM-29: the thank-you right after goes to Zoom-tracked people only; a common-link person marked present later gets none
+    // (product owner, 9 Dec 2026: it would arrive too late)
     const common = after.invs.find((i) => i.type === 'common')
     const late = common ? await inPage(pIS, (db, S, id) => { S('meetings').confirmAttendance(id, 'yes'); return db.wa.filter((m) => m.auto && m.meetInviteId === id && m.template === 'bulk_meet_thank_you').length }, common.id) : -1
-    check(results, 'BM-29 thank-you right after', okThanks && late === 1, `thanked automatically: ${after.thanked.length} = Zoom-tracked present ${tracked.length}; common-link person marked present later → thank-you ${late}`)
+    check(results, 'BM-29 thank-you right after', okThanks && late === 0, `thanked automatically: ${after.thanked.length} = Zoom-tracked present ${tracked.length}; common-link person marked present later → thank-you ${late} (none, as it would be late)`)
     // BM-30: missed-you goes to the absent, never to people still "To mark"
     const held = (await meetP('GET', '/meet/bulk', null, 'Admin')).data.meets.find((x) => x.meetId === m27.meetId).schedule
     await meetP('PATCH', `/meet/bulk/${m27.meetId}`, { schedule: [...held, { id: 'my27', kind: 'missedYou', on: true, at: Date.now() - 60000, channels: ['wa'] }] }, 'Admin')
@@ -1195,9 +1202,9 @@ if (PHASE >= 2) {
   const recHead = await pIS.locator('[data-testid=events-table] thead th[title=Recording], [data-testid=events-table] thead [title=Recording]').count()
   const internal = await rowOf(pIS, 'QA V3 internal')
   await shot(pIS, 'v3_01_events_all')
-  check(results, 'V3-01 Events, All view', /CLIENT ID/i.test(heads1) && /CLIENT NAME/i.test(heads1) && /CLIENT STAGE/i.test(heads1) && /EVENT TYPE/i.test(heads1) && /TITLE/i.test(heads1) && /DATE & TIME/i.test(heads1)
-    && !/MEETING|ATTENDANCE/i.test(heads1.replace(/EVENT TYPE/i, '')) && recHead >= 1 && internal && internal.cells.slice(0, 3).every((t) => t === ''),
-    `headers: ${heads1.trim()} + recording icon ${recHead >= 1}; Internal Meeting row client cells: ${JSON.stringify(internal?.cells.slice(0, 3))}`)
+  check(results, 'V3-01 Events, All view', /CLIENT ID/i.test(heads1) && /CLIENT NAME/i.test(heads1) && /CLIENT STAGE/i.test(heads1) && /EVENT TYPE/i.test(heads1) && /TITLE/i.test(heads1) && /DATE & TIME/i.test(heads1) && /ATTENDEES/i.test(heads1) && /CREATED BY/i.test(heads1) && /CREATED DATE/i.test(heads1)
+    && !/MEETING|ATTENDANCE/i.test(heads1.replace(/EVENT TYPE/i, '')) && recHead === 0 && internal && internal.cells.slice(0, 3).every((t) => t === ''),
+    `headers: ${heads1.trim()} ; no recording column ${recHead === 0}; Internal Meeting row client cells: ${JSON.stringify(internal?.cells.slice(0, 3))}`)
 
   // ---- V3-02 the recording cell: blank for follow-ups and upcoming meetings; Upload only for the people allowed
   const c2 = { fu: await cellOf(pIS, v3.fu), up: await cellOf(pIS, v3.up), ip: await cellOf(pIS, v3.ip), other: await cellOf(pOther, v3.ip) }
@@ -1522,7 +1529,7 @@ if (PHASE >= 2) {
   // ---- V3-13 the composer, 1-1: editable text, locked link, channel ticks change the button, status updates live
   const one13 = await inPage(pIS, async (db, S, cid, key) => (await S('meetings').createOneToOneEvent({ clientId: cid, kind: 'one_later', start: Date.now() + 5 * 86400000, duration: 30, memberKey: key, attendees: [] })).event?.id, c3.id, c3.key)
   await go(pIS, P, `/record/${c3.id}?tab=events&event=${one13}`, 2000); await closePanel3(pIS)
-  await pIS.locator('[data-testid=meet-send-client]').click(); await sleep(900)
+  await pIS.locator('[data-testid=meet-send-email]').click(); await sleep(900)
   const lbl = async () => (await pIS.locator('[data-testid=composer-send]').innerText()).trim()
   const labels = [await lbl()]
   await composerOnly(pIS, ['wa']); labels.push(await lbl())
@@ -1548,7 +1555,7 @@ if (PHASE >= 2) {
   // ---- V3-14 outside the 24-hour WhatsApp window: WhatsApp uses the approved message; email keeps the edits
   await inPage(pIS, (db, S, cid) => { const c = db.clientById(cid); c.replyWindowUntil = 0; c.msgWindowUntil = 0 }, c3.id)
   await go(pIS, P, `/record/${c3.id}?tab=events&event=${one13}`, 2000); await closePanel3(pIS)
-  await pIS.locator('[data-testid=meet-send-client]').click(); await sleep(900)
+  await pIS.locator('[data-testid=meet-send-email]').click(); await sleep(900)
   const note14 = await pIS.locator('[data-testid=composer-wa-note]').innerText().catch(() => '')
   await pIS.locator('[data-testid=composer-see]').click().catch(() => {}); await sleep(300)
   const approved = await pIS.locator('[data-testid=composer-approved]').innerText().catch(() => '')
@@ -1572,11 +1579,11 @@ if (PHASE >= 2) {
   // ---- V3-15 the wizard: a full page; the draft saves itself; variable fields not truncated; a test reaches the simulator;
   // the Review timeline shows real dates; leaving an edit with changes asks first
   await go(pA, P, '/bulk-meets', 1200); await closeP4(pA)
-  await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-topic]').first().waitFor({ timeout: 8000 })
+  await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-type]').first().waitFor({ timeout: 8000 })
   const page15 = pA.url().includes('/bulk-meets/new') && !(await pA.getByRole('dialog').count())
-  await pA.locator('[data-testid=bm-topic] input, input[data-testid=bm-topic]').first().fill('QA V3 wizard page')
+  await wizardTopic(pA, 'QA V3 wizard page')
   await pA.locator('[data-testid=wizard-next]').click(); await sleep(700)
-  const varW = await pA.locator('[data-testid=bm-var-agendaLine]').first().evaluate((e) => (e.querySelector('input') || e).getBoundingClientRect().width)
+  const varW = await pA.locator('[data-testid=bm-topic]').first().evaluate((e) => (e.querySelector('input') || e).getBoundingClientRect().width)
   const relReal = await pA.locator('[data-testid=rel-real]').first().innerText().catch(() => '')
   await shot(pA, 'v3_15_step2')
   await pA.evaluate(() => window.__qa.flush()) // the draft is saved as Admin works; save now so another page's save cannot win (R5)
@@ -1596,7 +1603,7 @@ if (PHASE >= 2) {
   // an edit with changes asks before leaving
   const e15 = await call(pA, 'meetings', 'createBulkMeet', bm('QA V3 edit me', Date.now() + 11 * 86400000, 60))
   await go(pA, P, `/bulk-meets/${e15.meetId}/edit`, 1500)
-  await pA.locator('[data-testid=bm-topic] input, input[data-testid=bm-topic]').first().fill('QA V3 edit me (changed)')
+  await wizardTopic(pA, 'QA V3 edit me (changed)')
   await pA.locator('nav >> text=Events').first().click().catch(() => {}); await sleep(800)
   const askLeave = await pA.locator('[data-testid=wizard-leave]').isVisible().catch(() => false)
   const stayed = pA.url().includes('/edit')
@@ -1744,6 +1751,186 @@ if (PHASE >= 2) {
     `an IS cannot move it (${refused.status || refused.code}); reminder day: every tab and the simulator moved (${j1.ok}), strip "${strip.trim().split('\n')[0]}", "${(rem[0] || '').slice(0, 70)}…" (${rem.length}); ${reg} registered; meet day 4:05 pm: client reminder sent to ${cr.res?.sent} (${cr.auto} automatic WhatsApp); after the end: attendance for ${ty.pulled}, ${ty.present} present, thank-you to ${ty.thanked}; back to real time: strip ${stripAfter}, offset ${offAfter}; simulator clock off by ${Math.round(Math.abs((simNow.now || 0) - (S19 - 2 * DAY + 60000)) / 1000)} s; end ${ended?.ok} ${ended?.code || ""}; thank-you job ${ty.job}; tab back ${back}; jumps ${[j1, j2, j3].map((j) => j.why).join(" | ")}`)
 }
 await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // never leave the demo clock moved
+
+// ================================================================ Product owner changes, 9 Dec 2026
+{
+  // the demo-clock test above closed the shared tabs: fresh ones for these checks
+  const pA = await openAs(browser, P, 'MHF500001', problems, 'P-Admin-po'); const pIS = await openAs(browser, P, 'MHF500007', problems, 'P-IS-po'); const iIS = await openAs(browser, I, 'MHF500007', problems, 'I-IS-po')
+  for (const [pg, base] of [[pA, P], [pIS, P], [iIS, I]]) await go(pg, base, '/dashboard', 1200)
+  // ---- PO-01 the wizard asks topic, agenda and hosted by once, on Step 2 beside the preview; no "marked later" thank-you option
+  await go(pA, P, '/bulk-meets', 1200)
+  await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-type]').first().waitFor({ timeout: 8000 })
+  const n = async (id) => pA.locator(`[data-testid=${id}]`).count()
+  const step1 = (await n('bm-topic')) + (await n('bm-hosted')) + (await n('bm-agenda'))
+  await pA.locator('[data-testid=wizard-next]').click(); await pA.locator('[data-testid=bm-topic]').first().waitFor({ timeout: 8000 })
+  const step2 = { topic: await n('bm-topic'), hosted: await n('bm-hosted'), agenda: await n('bm-agenda'), vars: await pA.locator('[data-testid^=bm-var-]').count() }
+  const lateOpt = await pA.getByText(/present later/i).count()
+  await pA.locator('[data-testid=bm-topic] input, input[data-testid=bm-topic]').first().fill('')
+  await pA.locator('[data-testid=wizard-next]').click(); await sleep(400)
+  const err = await pA.locator('[data-testid=wizard-error]').innerText().catch(() => '')
+  const stayed = await n('wizard-messages')
+  await pA.locator('[data-testid=bm-topic] input, input[data-testid=bm-topic]').first().fill('QA PO one topic')
+  await pA.locator('[data-testid=bm-agenda] textarea, textarea[data-testid=bm-agenda]').first().fill('Markets in 2027.\nA second line for the email.'); await sleep(500)
+  const wa = await pA.locator('[data-testid=pv-wa-text]').first().innerText()
+  await pA.locator('[data-testid=pv-email]').click(); await sleep(300)
+  const email = await pA.locator('[data-testid=pv-email-text]').first().innerText()
+  await shot(pA, 'po_01_step2')
+  await pA.locator('[data-testid=wizard-discard-yes]').click(); await sleep(600)
+  check(results, 'PO-01 topic, agenda and hosted by asked once', step1 === 0 && step2.topic === 1 && step2.hosted === 1 && step2.agenda === 1 && step2.vars === 0 && lateOpt === 0
+    && /Topic is required/.test(err) && stayed === 1 && /QA PO one topic/.test(wa) && /A second line for the email/.test(email),
+    `Step 1 fields ${step1}; Step 2 topic ${step2.topic}, agenda ${step2.agenda}, hosted by ${step2.hosted}, separate WhatsApp values ${step2.vars}; "marked later" option ${lateOpt}; empty topic: "${err.trim()}" (stayed on Step 2 ${stayed === 1}); WhatsApp and email use the one topic and agenda`)
+
+  // ---- PO-02 when Admin updates a meet, everyone who can invite is told what changed (both websites), once per change
+  const S2 = Date.now() + 12 * DAY
+  const m2 = await call(pA, 'meetings', 'createBulkMeet', bm('QA PO update me', S2, 60))
+  for (const pg of [pIS, iIS]) await inPage(pg, async (db, S) => S('meetings').refreshMeets())
+  const upd = async (topic) => inPage(pA, async (db, S, id, t) => { const M = S('meetings'); const d = M.newMeetDraft(M.meetById(id)); d.topic = t; d.agenda = 'A new agenda'; return M.updateBulkMeet(id, d) }, m2.meetId, topic)
+  const u1 = await upd('QA PO updated topic'); await sleep(1500)
+  const told = async (pg) => inPage(pg, async (db, S, id) => { await S('meetings').refreshMeets(); return db.notifications.filter((x) => x.code === 'MEET-UPDATED' && x.to === db.sessionUserId && x.link?.query?.meet === id).map((x) => x.text) }, m2.meetId)
+  const pNotes = await told(pIS); const iNotes = await told(iIS)
+  const again = await told(pIS)
+  check(results, 'PO-02 meet updated: employees told', u1.ok && pNotes.length === 1 && iNotes.length === 1 && again.length === 1 && /was updated: new topic \(was 'QA PO update me'\); new agenda/.test(pNotes[0] || ''),
+    `update ${u1.ok}; Prospect DMS IS: "${(pNotes[0] || '').slice(0, 140)}" (${pNotes.length}); Investor DMS IS ${iNotes.length}; read again: still ${again.length}`)
+
+  // ================================================================ the live bulk meet (product owner, 9 Dec 2026)
+  const { liveStateOf } = await import('../packages/core-ui/src/meet/live.js')
+  // two of John's families, every person with their own email (personal links, so Zoom can track them) and a WhatsApp number
+  const prepFamilies = () => inPage(pIS, (db) => {
+    const out = []
+    for (const c of db.clients) {
+      if (out.length === 3) break
+      const ms = c.members.filter((m) => !m.investor)
+      if (c.assignedTo !== 'u_is1' || !['Prospect', 'Lead'].includes(c.stage) || ms.length < 2 || c.callBlocked || c.ownershipPending) continue
+      if (db.events.some((e) => e.type === 'Bulk Meet' && e.clientId === c.id && !e.cancelled)) continue
+      const pick = ms.slice(0, 4)
+      pick.forEach((m, i) => { m.noMeetInvites = false; m.emails = [{ id: 'qa-lv-' + i, type: 'Personal', email: 'qa.lv.' + c.id.slice(-5) + '.' + i + '@examplemail.in' }]; m.contacts = (m.contacts || []).map((x, j) => (j === 0 ? { ...x, is_whatsapp: true, pendingAdd: false } : x)) })
+      c.msgWindowUntil = Date.now() + 12 * 3600000; c.replyWindowUntil = Date.now() + 24 * 3600000
+      out.push({ id: c.id, keys: pick.map((m) => m.key) })
+    }
+    return out
+  })
+  const LS = Date.now() + 3 * 3600000
+  const lm = (await meetP('POST', '/meet/bulk', { ...simBody(bm('QA live meet', LS)), schedule: [] }, 'Admin')).data
+  for (const pg of [pA, pIS]) await inPage(pg, async (db, S) => S('meetings').refreshMeets())
+  const fams = await prepFamilies()
+  for (const fm of fams) await inPage(pIS, async (db, S, cid, mid, keys) => S('meetings').createMonthlyEvent({ clientId: cid, meetId: mid, memberKeys: keys }), fm.id, lm.meetId, fm.keys)
+  const invs = await inPage(pIS, (db, S, mid) => db.meetInvites.filter((i) => i.meetId === mid && i.state === 'active').map((i) => ({ id: i.id, reg: i.registrationId, type: i.linkType, clientId: i.clientId, name: i.personName })), lm.meetId)
+
+  // ---- LV-06 before the meet: a Call button on each row of the Bulk Meet list
+  await go(pIS, P, '/events?view=bulk&meet=' + lm.meetId, 2000)
+  const callBtns = await pIS.locator('[data-testid^=bulk-view-call-]').count()
+  const liveBefore = await pIS.locator('[data-testid=live-board]').count()
+
+  // the meet started 12 minutes ago
+  await sim('/console/meets/' + lm.meetId + '/start', { minutesAgo: 12 })
+  // ---- LV-01 the meeting service tells each website who is in a running meet (its own people only)
+  const raw = (await meetP('GET', '/meet/bulk/' + lm.meetId + '/live', null, 'IS')).data
+  const rawI = (await api(I_ORIGIN, 'GET', '/meet/bulk/' + lm.meetId + '/live', null, as('IS'))).data
+  const byReg = Object.fromEntries((raw.registrants || []).map((x) => [x.registrationId, x.sessions]))
+  const shapeOk = raw.status === 'live' && (raw.registrants || []).every((x) => x.sessions.every((y) => Number.isFinite(y.join) && (y.leave === null || y.leave > y.join)))
+  const mine = invs.filter((i) => i.type === 'personal' && i.reg)
+  check(results, 'LV-01 live data from the meeting service', shapeOk && mine.length >= 2 && mine.every((i) => byReg[i.reg]) && !(rawI.registrants || []).some((x) => byReg[x.registrationId]),
+    'status ' + raw.status + '; ' + (raw.registrants || []).length + ' registrants with sessions (leave empty while in); John registered ' + mine.length + ' with personal links; Investor DMS sees none of them: ' + !(rawI.registrants || []).some((x) => byReg[x.registrationId]))
+
+  // ---- LV-02 the live board: groups and counts match what Zoom reports, most urgent first
+  await inPage(pIS, async (db, S) => S('meetings').refreshMeets())
+  await go(pIS, P, '/events?view=bulk&meet=' + lm.meetId, 1500)
+  await pIS.locator('[data-testid=live-board]').waitFor({ timeout: 15000 }); await pIS.locator('[data-testid^=live-row-]').first().waitFor({ timeout: 15000 })
+  const now2 = Date.now()
+  const expected = Object.fromEntries(mine.map((i) => [i.id, liveStateOf(byReg[i.reg], now2).state]))
+  const shown = await pIS.$$eval('[data-testid^=live-row-]', (els) => els.map((e) => ({ id: e.dataset.testid.replace('live-row-', ''), state: e.dataset.state })))
+  const counts = {}; for (const k of ['not_joined', 'left', 'trouble', 'in']) counts[k] = Number(await pIS.locator('[data-testid=live-count-' + k + ']').innerText())
+  const want = {}; for (const st of Object.values(expected)) want[st] = (want[st] || 0) + 1
+  const order = ['not_joined', 'left', 'trouble', 'in', 'untracked']
+  const sorted = shown.every((r, i) => !i || order.indexOf(shown[i - 1].state) <= order.indexOf(r.state))
+  const same = shown.filter((r) => expected[r.id]).every((r) => r.state === expected[r.id])
+  await shot(pIS, 'live_board')
+  check(results, 'LV-02 live board groups', same && sorted && ['not_joined', 'left', 'trouble', 'in'].every((k) => counts[k] === (want[k] || 0)) && liveBefore === 0,
+    'shown ' + JSON.stringify(counts) + ' = expected from Zoom ' + JSON.stringify(want) + '; every row in its group ' + same + '; most urgent first ' + sorted + '; before the start the usual list (live board ' + liveBefore + ')')
+
+  // ---- LV-03 call, resend the join link on WhatsApp, quick note
+  const target = shown.find((r) => ['not_joined', 'left', 'trouble'].includes(r.state)) || shown[0]
+  await pIS.locator('[data-testid=live-call-' + target.id + ']').click(); await sleep(400)
+  const calling = await inPage(pIS, (db) => !!db.activeCall)
+  await inPage(pIS, (db, S) => S('calls').endCall({ connected: false, reason: 'Busy' })); await sleep(300)
+  const resent = await inPage(pIS, (db, S, id) => { try { S('meetings').resendLiveLink(id) } catch (e) { return 'error: ' + e.message } return db.wa.filter((m) => m.meetInviteId === id && m.template === 'bulk_meet_today').length }, target.id)
+  await inPage(pIS, (db, S, id) => S('meetings').setLiveNote(id, "Can't join today"), target.id); await sleep(600)
+  const rowText = await pIS.locator('[data-testid=live-row-' + target.id + ']').innerText()
+  check(results, 'LV-03 call, resend link, note', calling && resent === 1 && /Can't join today/.test(rowText) && /Called (just now|\d+ min ago) by John Smith/.test(rowText),
+    'Call started a call ' + calling + '; join link resent on WhatsApp: ' + resent + '; row now says "' + rowText.replace(/\s+/g, ' ').slice(0, 160) + '"')
+
+  // ---- LV-04 ten minutes in: one notification per IS with the people who have not joined, once
+  const nudge = async () => inPage(pIS, async (db, S, mid) => { await S('meetings').refreshMeets(); await S('meetings').runLiveNudges(); return db.notifications.filter((n) => n.code === 'MEET-LIVE' && n.to === 'u_is1' && n.link?.query?.meet === mid).map((n) => n.text) }, lm.meetId)
+  const n1 = await nudge(); const n2 = await nudge()
+  const notJoined = Object.values(expected).filter((x) => x === 'not_joined').length
+  check(results, 'LV-04 nudge 10 minutes in', notJoined ? n1.length === 1 && n2.length === 1 && n1[0].startsWith(notJoined + ' of your ' + mine.length) : n1.length === 0,
+    notJoined ? '"' + (n1[0] || '') + '" (' + n1.length + ', again ' + n2.length + ')' : 'everyone joined: no notification (' + n1.length + ')')
+
+  // ---- LV-05 after the meet: attendance is what the live board showed; the usual list comes back
+  await sim('/console/meets/' + lm.meetId + '/end', { unmatched: [], recording: false })
+  const att = await inPage(pIS, async (db, S, mid) => { await S('meetings').refreshMeets(); await S('meetings').pullMeet(mid); return Object.fromEntries(db.meetInvites.filter((i) => i.meetId === mid && i.state === 'active').map((i) => [i.id, S('meetings').inviteFacts(i)?.attended])) }, lm.meetId)
+  const agree = mine.every((i) => (expected[i.id] === 'not_joined') === (att[i.id] === false))
+  await go(pIS, P, '/events?view=bulk&meet=' + lm.meetId, 1500)
+  const boardAfter = await pIS.locator('[data-testid=live-board]').count()
+  check(results, 'LV-05 attendance matches the live view', agree && boardAfter === 0 && callBtns >= fams.length,
+    'not joined = absent, everyone else present: ' + agree + '; live board after the end ' + boardAfter + '; Call buttons on the list before the meet ' + callBtns + ' for ' + fams.length + ' families')
+
+  // ---- ZC-01 Zoom's participant phone / email goes onto the person's record when missing (through the usual approval)
+  const tenD = (x) => String(x || '').replace(/\D/g, '').slice(-10)
+  const withPhone = (raw.registrants || []).filter((x) => x.phone && mine.some((i) => i.reg === x.registrationId))
+  const zc = await inPage(pIS, (db, S, mid, regs) => regs.map((x) => { const inv = db.meetInvites.find((i) => i.meetId === mid && i.registrationId === x.registrationId); const c = db.clientById(inv.clientId); const m = c.members.find((y) => y.key === inv.memberKey); const ph = String(x.phone).replace(/\D/g, '').slice(-10); return { on: (m.contacts || []).some((y) => String(y.mobile).replace(/\D/g, '').slice(-10) === ph), pending: (m.contacts || []).some((y) => String(y.mobile).replace(/\D/g, '').slice(-10) === ph && y.pendingAdd), req: db.approvals.some((a) => a.clientId === c.id && a.changes.some((ch) => ch.new === ph)) } }), lm.meetId, withPhone)
+  check(results, 'ZC-01 Zoom contact details to the record', zc.every((x) => x.on && (x.req || !x.pending)),
+    withPhone.length ? withPhone.length + ' joined with a phone number Zoom reported (' + withPhone.map((x) => tenD(x.phone)).join(', ') + '): on the record ' + zc.filter((x) => x.on).length + ', sent for approval ' + zc.filter((x) => x.req).length : 'Zoom gave no phone number this time (profiles vary by registration); the rule ran on ' + (raw.registrants || []).length + ' registrants')
+
+  // ---- BE-01 the Bulk Meet event after the meet: no Call, no Followed up, no Open client record, no Note
+  const ev1 = await inPage(pIS, (db, S, mid, cid) => db.events.find((e) => e.type === 'Bulk Meet' && e.bulkMeetId === mid && e.clientId === cid && !e.cancelled)?.id, lm.meetId, fams[0].id)
+  await go(pIS, P, '/record/' + fams[0].id + '?tab=events&event=' + ev1, 2500)
+  await pIS.locator('[data-testid=bulk-event]').waitFor({ timeout: 10000 })
+  const dlg = await pIS.getByRole('dialog').innerText()
+  const moreBtn = await pIS.locator('[data-testid=bulk-more]').count()
+  const noteBox = await pIS.locator('[data-testid=bulk-note]').count()
+  const updateBtn = await pIS.getByRole('dialog').getByRole('button', { name: 'Update' }).count()
+  await shot(pIS, 'bulk_event_after')
+  check(results, 'BE-01 Bulk Meet event after the meet', !/Followed up/.test(dlg) && !/\bCall\b/.test(dlg) && moreBtn === 0 && noteBox === 0 && updateBtn === 0 && /Attended/.test(dlg),
+    'columns: ' + (dlg.match(/Member[\s\S]*?Time/) || [''])[0].replace(/\s+/g, ' ') + '; Call ' + /\bCall\b/.test(dlg) + '; Followed up ' + /Followed up/.test(dlg) + '; ⋯ menu ' + moreBtn + ' (it only held Open client record after the meet); Note ' + noteBox + '; Update ' + updateBtn)
+  await pIS.keyboard.press('Escape'); await sleep(400)
+
+  // ---- OO-01 a 1-1 meeting with two people of the group: Send link opens the WhatsApp tab with the message in the box
+  const oo = await inPage(pIS, (db) => {
+    const c = db.clients.find((x) => x.assignedTo === 'u_is1' && ['Prospect', 'Lead'].includes(x.stage) && !x.callBlocked && !x.ownershipPending && x.members.filter((m) => !m.investor && (m.contacts || []).some((y) => y.mobile)).length >= 2)
+    const ms = c.members.filter((m) => !m.investor && (m.contacts || []).some((y) => y.mobile)).slice(0, 2)
+    ms.forEach((m) => { m.contacts = m.contacts.map((y, j) => (j === 0 ? { ...y, is_whatsapp: true, pendingAdd: false } : y)) })
+    c.msgWindowUntil = Date.now() + 12 * 3600000
+    return { id: c.id, keys: ms.map((m) => m.key), mobiles: ms.map((m) => m.contacts[0].mobile) }
+  })
+  const made1 = await inPage(pIS, async (db, S, cid, keys) => S('meetings').createOneToOneEvent({ clientId: cid, kind: 'one_later', start: Date.now() + 26 * 3600000, duration: 30, memberKey: keys[0], memberKeys: [keys[1]], attendees: [], title: 'QA two people' }), oo.id, oo.keys)
+  const e1 = made1.event
+  await go(pIS, P, '/record/' + oo.id + '?tab=events&event=' + e1.id, 2500)
+  await pIS.locator('[data-testid=meeting-link-row]').waitFor({ timeout: 10000 })
+  const peopleLine = await pIS.locator('[data-testid=meeting-people]').innerText().catch(() => '')
+  const copyBtn = await pIS.locator('[data-testid=meet-copy-message]').count()
+  await pIS.locator('[data-testid=meet-send-client]').click(); await sleep(1500)
+  const onWa = /tab=whatsapp/.test(pIS.url())
+  await pIS.locator('[data-testid=wa-draft]').waitFor({ timeout: 8000 }).catch(() => {})
+  const draftShown = await pIS.locator('[data-testid=wa-draft]').count()
+  const boxText = await pIS.locator('[data-testid=wa-box]').inputValue().catch(() => '')
+  const others = await pIS.locator('[data-testid^=wa-draft-to-]').count()
+  await shot(pIS, 'wa_draft')
+  await pIS.locator('[data-testid=wa-send]').click(); await sleep(800)
+  const sent1 = await inPage(pIS, (db, S, eid) => db.wa.filter((m) => m.meetEventId === eid).map((m) => m.mobile), e1.id)
+  check(results, 'OO-01 1-1 with several people, sent from the WhatsApp box', made1.ok && e1.meeting.memberKeys.length === 2 && peopleLine.includes('·') && copyBtn === 1 && onWa && draftShown === 1 && boxText.includes(e1.meeting.meetLink) && sent1.includes(oo.mobiles[0]) && others >= 1,
+    'meeting with ' + (e1.meeting.memberKeys || []).length + ' people ("' + peopleLine + '"); Copy message ' + copyBtn + '; Send link opened the WhatsApp tab ' + onWa + ' with the message and link in the box ' + boxText.includes(e1.meeting.meetLink) + '; sent to the first person\'s first number ' + sent1.includes(oo.mobiles[0]) + '; "Also send to" ' + others + ' other number(s)')
+
+  // ---- OO-02 an older Video Conference without a link: Create meeting link, then the link row (Join, Copy message, Send)
+  const legacy = await inPage(pIS, (db, S, cid) => S('work').createEvent({ type: 'Video Conference', title: 'QA old video call', allDay: false, start: Date.now() + 30 * 3600000, end: Date.now() + 31 * 3600000, clientId: cid, clientNames: [], attendees: [db.sessionUserId], description: '', notifications: [], reminders: [] }).id, oo.id)
+  await go(pIS, P, '/record/' + oo.id + '?tab=events&event=' + legacy, 2500)
+  await pIS.locator('[data-testid=meet-create-link]').waitFor({ timeout: 10000 })
+  await pIS.locator('[data-testid=meet-create-link]').click(); await sleep(1500)
+  const linkRow = await pIS.locator('[data-testid=meeting-link-row]').count()
+  const link2 = await inPage(pIS, (db, S, id) => db.events.find((e) => e.id === id)?.meeting?.meetLink || '', legacy)
+  check(results, 'OO-02 Create meeting link on an older Video Conference', !!link2 && linkRow === 1, 'link ' + link2 + '; link row with Join / Copy message / Send ' + linkRow)
+  await pIS.keyboard.press('Escape'); await sleep(300)
+}
 
 await browser.close()
 // the refused uploads above (3 GB, .exe, 5 hours) answer 413 / 415 on purpose

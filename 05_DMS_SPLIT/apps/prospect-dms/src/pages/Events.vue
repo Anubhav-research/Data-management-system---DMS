@@ -12,7 +12,8 @@ import { EVENT_TYPES, EVENT_COLOR } from '@/data/masters'
 import { visibleUserIds, isAdmin, isSupervisor } from '@/services/access'
 import { clientName } from '@/services/lifecycle'
 import { eventTypeLabel, meetingStatusOf, clientMinutesOf, meetingEventsFilter, recordingCellOf } from '@/services/meetings'
-import { fmtDateTime, fmtDate, DAY } from '@/utils/format'
+import { fmtDateTime, fmtDate, initials, DAY } from '@/utils/format'
+import PersonTip from '@/components/PersonTip.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import ListToolbar from '@/components/ListToolbar.vue'
 import SilentFilterBar from '@/components/SilentFilterBar.vue'
@@ -39,7 +40,7 @@ const source = () => visible()
   .filter(({ e }) => view.value === 'all' || meetingEventsFilter(e))
   .map(({ e, c }) => ({
     id: e.id, e, clientId: c?.id || '', clientName: c ? clientName(c) : '', stage: c?.stage || '', // an Internal Meeting leaves the client cells blank
-    type: e.type, typeLabel: eventTypeLabel(e), title: e.title, start: e.start, createdByName: db.userById(e.createdBy)?.name, assignedTo: c?.assignedTo || null,
+    type: e.type, typeLabel: eventTypeLabel(e), title: e.title, start: e.start, attendees: e.attendees || [], createdBy: e.createdBy, createdByName: db.userById(e.createdBy)?.name, createdAt: e.createdAt, assignedTo: c?.assignedTo || null,
     status: view.value === 'meetings' ? meetingStatusOf(e) : '', clientMin: view.value === 'meetings' ? clientMinutesOf(e) : null,
   }))
 // the Meetings view's quick filters, with counts (V3 §3.3)
@@ -74,9 +75,10 @@ const columns = computed(() => (view.value === 'meetings'
   ? [{ key: 'client', label: 'Client' }, { key: 'typeLabel', label: 'Event Type' }, { key: 'title', label: 'Title' }, { key: 'start', label: 'Date & Time' }, { key: 'status', label: 'Status' }, { key: 'clientMin', label: 'Client time', align: 'right' },
     ...(isSupervisor() ? [{ key: 'assignedTo', label: 'Assigned To' }] : []), REC]
   : [{ key: 'clientId', label: 'Client ID' }, { key: 'clientName', label: 'Client Name' }, { key: 'stage', label: 'Client Stage' }, { key: 'typeLabel', label: 'Event Type' }, { key: 'title', label: 'Title' }, { key: 'start', label: 'Date & Time' },
-    ...(isSupervisor() ? [{ key: 'assignedTo', label: 'Assigned To' }] : []), REC]))
+    { key: 'attendees', label: 'Attendees' }, { key: 'createdBy', label: 'Created By' }, { key: 'createdAt', label: 'Created Date' }, // as before Meetings V3 (9 Dec 2026)
+    ...(isSupervisor() ? [{ key: 'assignedTo', label: 'Assigned To' }] : [])])) // the recording is inside the event (and in the Meetings view), not here
 const filterFields = [{ key: 'clientName', label: 'Client Name' }, { key: 'type', label: 'Event Type' }, { key: 'title', label: 'Title' }, { key: 'stage', label: 'Client Stage' }, { key: 'createdByName', label: 'Created By' }]
-const sortFields = [{ key: 'start', label: 'Date & Time' }, { key: 'clientName', label: 'Client Name' }]
+const sortFields = [{ key: 'start', label: 'Date & Time' }, { key: 'createdAt', label: 'Created Date' }, { key: 'clientName', label: 'Client Name' }]
 const STATUS_TONE = { Held: 'bg-surface-green-1 text-ink-green-7', 'To close': 'bg-surface-amber-1 text-ink-amber-8', Cancelled: 'bg-surface-red-1 text-ink-red-7' }
 const createOpen = ref(false)
 const edit = ref({ open: false, event: null })
@@ -116,8 +118,8 @@ const when = (r) => (r.e.allDay ? `${fmtDate(r.start)} · All Day` : fmtDateTime
       </li>
       <li v-if="!L.rows.value.length" class="px-4 py-8 text-center text-sm text-ink-gray-6">No events found</li>
     </ul>
-    <DataTable class="hidden sm:flex" :columns="columns" :rows="L.rows.value" :loading="L.loading.value" uppercase empty-text="No events found" data-testid="events-table" @row-click="openRow">
-      <template #cell-clientId="{ row }"><span class="tabular text-ink-gray-6">{{ row.clientId }}</span></template>
+    <DataTable class="hidden sm:flex" :columns="columns" :rows="L.rows.value" :loading="L.loading.value" uppercase dense empty-text="No events found" data-testid="events-table" @row-click="openRow">
+      <template #cell-clientId="{ row }"><span class="tabular whitespace-nowrap text-xs text-ink-gray-6">{{ row.clientId }}</span></template>
       <template #cell-clientName="{ row }">{{ row.clientName }}</template>
       <template #cell-stage="{ row }">{{ row.stage }}</template>
       <template #cell-client="{ row }"><span v-if="row.clientName" class="block text-ink-gray-8">{{ row.clientName }}</span><span class="block text-xs tabular-nums text-ink-gray-5">{{ row.clientId }}</span></template>
@@ -125,7 +127,16 @@ const when = (r) => (r.e.allDay ? `${fmtDate(r.start)} · All Day` : fmtDateTime
       <template #cell-start="{ row }"><span class="whitespace-nowrap text-sm">{{ when(row) }}</span></template>
       <template #cell-status="{ row }"><span class="whitespace-nowrap rounded-full px-2 py-0.5 text-xs" :class="STATUS_TONE[row.status] || 'bg-surface-gray-2 text-ink-gray-7'" data-testid="events-status">{{ row.status }}</span></template>
       <template #cell-clientMin="{ row }"><span class="tabular-nums">{{ row.clientMin != null ? `${row.clientMin} min` : '' }}</span></template>
-      <template #cell-assignedTo="{ row }"><UserChip v-if="row.assignedTo" :user-id="row.assignedTo" /></template>
+      <template #cell-attendees="{ row }">
+        <span class="flex -space-x-1.5">
+          <PersonTip v-for="a in row.attendees.slice(0, 3)" :key="a" :user-id="a"><span class="flex size-6 items-center justify-center rounded-full border-2 border-white bg-surface-gray-3 text-2xs font-medium">{{ initials(db.userById(a)?.name) }}</span></PersonTip>
+          <PersonTip v-if="row.attendees.length > 3" :text="row.attendees.slice(3).map((a) => (db.userById(a) ? `${db.userById(a).name} (${db.userById(a).mhf_id})` : '')).join(', ')"><span class="flex size-6 items-center justify-center rounded-full border-2 border-white bg-surface-gray-2 text-2xs">+{{ row.attendees.length - 3 }}</span></PersonTip>
+        </span>
+      </template>
+      <template #cell-createdBy="{ row }"><span><PersonTip v-if="row.createdBy" :user-id="row.createdBy"><span class="whitespace-nowrap">{{ String(row.createdByName || '').split(' ')[0] }}</span></PersonTip></span></template>
+      <template #cell-title="{ row }"><span class="block max-w-[200px] truncate" :title="row.title">{{ row.title }}</span></template>
+      <template #cell-createdAt="{ row }"><span class="whitespace-nowrap">{{ row.createdAt ? fmtDate(row.createdAt) : '' }}</span></template>
+      <template #cell-assignedTo="{ row }"><span><UserChip v-if="row.assignedTo" :user-id="row.assignedTo" /></span></template>
       <template #cell-rec="{ row }"><RecordingCell :event="row.e" /></template>
     </DataTable>
     </template>
