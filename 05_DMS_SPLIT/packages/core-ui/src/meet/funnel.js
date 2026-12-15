@@ -105,26 +105,6 @@ export function qualityOf(facts) {
   }
 }
 
-/** The IS's "what to do now" list for one meet (§9.3), in the order of the meet's life. */
-export const ACTION_GROUPS = [
-  { key: 'send', label: 'Send link', hint: 'Link not sent yet, it failed, or the date changed', test: (f) => f.sendDue, action: 'send' },
-  { key: 'reminder', label: 'Reminder call due', hint: 'Call the family once before the meet day', test: (f) => f.reminderDue, action: 'call' },
-  { key: 'dayOf', label: 'Call before the meet', hint: 'On the meet day, before the start', test: (f) => f.dayOfDue, action: 'call' },
-  { key: 'confirm', label: 'Confirm attendance', hint: 'They joined with the common link: did they attend?', test: (f) => f.toConfirm, action: 'confirm' },
-  { key: 'follow', label: 'Follow up attendees', hint: 'They attended: call within the follow-up window', test: (f) => f.followDue, action: 'call' },
-  { key: 'missed', label: 'Call those who missed', hint: 'They did not attend: call within the follow-up window', test: (f) => f.missedDue, action: 'call' },
-]
-export const actionsOf = (facts) => ACTION_GROUPS.map((g) => ({ ...g, people: facts.filter(g.test) }))
-
-/** The quick filters of the People tab (§9.2). */
-export const QUICK_FILTERS = [
-  { key: 'notSent', label: 'Link not sent', test: (f) => f.live && !f.linkSent },
-  { key: 'reminderDue', label: 'Reminder due', test: (f) => f.reminderDue },
-  { key: 'attendedNotFollowed', label: 'Attended – not followed up', test: (f) => f.attended === true && !f.followedUp },
-  { key: 'didNotAttend', label: "Didn't attend", test: (f) => f.attended === false },
-  { key: 'confirm', label: 'Common link – confirm attendance', test: (f) => f.toConfirm },
-]
-
 /** Status of a meet as people read it (§9.2): Scheduled / Today / Live / Ended / Cancelled. */
 export function meetStatusOf(meet, now = Date.now()) {
   if (meet.status === 'cancelled') return 'Cancelled'

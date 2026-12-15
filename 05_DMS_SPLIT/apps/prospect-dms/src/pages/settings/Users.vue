@@ -5,6 +5,7 @@
 // Money Honey user master. Admin edits an existing person's details and Screen Access Privileges here.
 import { ref, computed } from 'vue'
 import { Dialog, Button, FormControl, Switch, TabButtons, TextInput, Badge, Tooltip, toast } from 'frappe-ui'
+import PersonSelect from '@mh/core-ui/components/PersonSelect.vue'
 import { useDb } from '@/stores/db'
 import { settingsFilter } from '@/composables/settings'
 import { ROLES, USER_SWITCHES } from '@/data/masters'
@@ -24,7 +25,7 @@ const editingId = ref(null)
 const f = ref(null)
 const err = ref('')
 const isSelf = computed(() => editingId.value === db.sessionUserId)
-const reportsOptions = computed(() => db.users.filter((u) => u.id !== editingId.value).map((u) => ({ label: `${u.name} (${u.role})`, value: u.id })))
+const reportsOptions = computed(() => db.users.filter((u) => u.id !== editingId.value))
 
 function edit(u) { editingId.value = u.id; f.value = JSON.parse(JSON.stringify(u)); tab.value = 'details'; platform.value = 'dms'; err.value = ''; open.value = true }
 function save() {
@@ -88,7 +89,7 @@ function save() {
           <FormControl v-model="f.name" label="Name" required :disabled="isSelf" />
           <FormControl class="col-span-2" :model-value="f.email || '-'" label="Work email" disabled description="Used for Google Meet invites and attendance (from the company directory in production)" />
           <FormControl v-model="f.role" label="Role" type="select" required :options="ROLES" :disabled="isSelf" />
-          <FormControl v-model="f.reportsTo" label="Reports To" type="select" :required="f.role !== 'Admin'" :options="reportsOptions" description="Defines the approval chain and visibility" :disabled="isSelf" />
+          <PersonSelect v-model="f.reportsTo" label="Reports To" :required="f.role !== 'Admin'" :people="reportsOptions" :users="db.users" description="Defines the approval chain and visibility" :disabled="isSelf" />
           <FormControl v-model="f.availability" label="Availability" type="select" :options="['Present', 'Absent']" required description="Absent approvers are skipped in the approval chain (APP-007)" :disabled="isSelf" />
         </div>
         <div v-else>

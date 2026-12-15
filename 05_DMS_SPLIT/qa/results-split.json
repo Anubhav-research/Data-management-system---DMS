@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-09T07:39:01.958Z",
+  "at": "2026-12-15T08:17:47.692Z",
   "suite": "split",
   "results": [
     {
@@ -35,12 +35,12 @@
     {
       "id": "TS-05",
       "ok": true,
-      "detail": "F1 hash 79b54e08005f4178…; extra fields stripped and logged: notes, callLogs, members[0].recording, members[0].mobiles[0].comment"
+      "detail": "F1 hash 9c83d332f216f5c8…; extra fields stripped and logged: notes, callLogs, members[0].recording, members[0].mobiles[0].comment"
     },
     {
       "id": "TS-06",
       "ok": true,
-      "detail": "Activity: Received from Prospect DMS on 09 Dec 2026. Converted by John Smith (MHF500007).; calls/notes/events/WhatsApp/emails: 0/0/0/0/0"
+      "detail": "Activity: Received from Prospect DMS on 15 Dec 2026. Converted by John Smith (MHF500007).; calls/notes/events/WhatsApp/emails: 0/0/0/0/0"
     },
     {
       "id": "TS-04",
@@ -115,7 +115,7 @@
     {
       "id": "TS-23",
       "ok": true,
-      "detail": "66 entries, flows F4 F5 F1_ACK F1 F2 F3 -; chain intact true; PUT/DELETE on the log: 403/403"
+      "detail": "53 entries, flows F4 F5 F1_ACK F1 F2 F3 -; chain intact true; PUT/DELETE on the log: 403/403"
     }
   ],
   "problems": []

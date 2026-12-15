@@ -12,7 +12,7 @@ import { useDb } from '@/stores/db'
 import { perRun, byPerson, plainStore } from '@mh/core-ui/dash/data.js'
 import { visibleUserIds, isAdmin, isSupervisor, downline } from './access'
 import { myPendingApprovals, approve, reject } from './approvals'
-import { STAGE_ROUTE, LIMITS, CALL_OUTCOMES, AUM_BANDS } from '@/data/masters'
+import { STAGE_ROUTE, LIMITS, CALL_OUTCOMES, AUM_BANDS, MEET_CALL_OUTCOMES } from '@/data/masters'
 import { remDays, addMonths, clientName, fullName } from './lifecycle'
 import { investmentSignals } from './investorSignals'
 import { DEF } from '@/data/dashboardDefinitions'
@@ -307,7 +307,7 @@ function heatOf(p, users) {
 }
 function calling(p, users) {
   const c = callsIn(p, users); const conn = c.filter(isConnected)
-  const ended = [...CALL_OUTCOMES.Investor.map((o) => [o, ids(conn.filter((x) => x.subStatus === o))]), ['Not connected', ids(c.filter((x) => !isConnected(x)))]].filter(([, l]) => l.length).sort((a, b) => b[1].length - a[1].length)
+  const ended = [...[...CALL_OUTCOMES.Investor, ...Object.values(MEET_CALL_OUTCOMES)].map((o) => [o, ids(conn.filter((x) => x.subStatus === o))]), ['Not connected', ids(c.filter((x) => !isConnected(x)))]].filter(([, l]) => l.length).sort((a, b) => b[1].length - a[1].length)
   const heat = heatOf(p, users)
   const byHour = Array.from({ length: 24 }, () => []); for (const x of c) byHour[new Date(x.at).getHours()].push(x)
   const hours = heat.cols.map(({ h, label }) => { const l = byHour[h]; return { key: h, label, title: label, segments: [

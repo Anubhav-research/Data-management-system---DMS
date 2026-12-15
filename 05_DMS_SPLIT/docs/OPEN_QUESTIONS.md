@@ -50,7 +50,7 @@ For the product owner and the compliance owner. Section A lists the defaults tha
 
 Earlier analysis (first prompt): `docs/split/IMPACT_ANALYSIS.md` and `docs/split/OPEN_QUESTIONS.md` at the repository root. Questions there that the final prompt answered are closed here. The rest are carried into section B.
 
-## C. Meetings: defaults to confirm (`PROMPT_MEETINGS.md`, plan `docs/MEETINGS_PLAN.md`)
+## C. Meetings: defaults to confirm (`prompts/PROMPT_MEETINGS.md`, plan `docs/MEETINGS_PLAN.md`)
 
 Each default is marked in the code as `DECISION-MEET-xx (default, confirm)`. MEET-01 to MEET-13 come from the prompt. MEET-14 to MEET-29 came out of planning. The product owner accepted the plan's defaults with "go" on 3 Dec 2026.
 
@@ -94,10 +94,15 @@ Replaces section C where they disagree. Code markers: `DECISION-MEET-xx (default
 
 | ID | Question | Default used | Alternative |
 |---|---|---|---|
+| MEET-LIVE-01 | Resend link during the live meet (14 Dec 2026) | Allowed right after a connected call, without the IS's 12-hour template window (as the 1-1 link, MEET-21); the WhatsApp permission still applies | Keep the 12-hour window |
+| MEET-LIVE-02 | Calls from the live board (14 Dec 2026) | Saved to Call Logs at once (no pop-up); no Pool after-call rules (Inactive Pool, Junk rules, Convert decision) and no message window; the 90-day clock restarts | Apply the Pool rules |
+| MEET-RESEND-01 | Sending a bulk meet link again after the last send failed (14 Dec 2026) | Not held back by the 12-hour-after-Followup-call window (WhatsApp and email), in the bulk meet Send dialog | Keep the window for resends too |
+| MEET-ZOOM-01 | Zoom's phone / email added to the record without approval (14 Dec 2026, product owner) | Added at once when no record in this website has it, and for a number when Investor DMS / the Transaction Platform (F3) says No; a value held elsewhere is not added and is noted on the record; when F3 can't answer, the number waits for the next read | Add even when held elsewhere; or ask Admin in that case |
+| MEET-CALL-01 | Bulk meet outcome on the call log (14 Dec 2026, product owner: in a meet, 5 days before to 3 days after) | With several meets in that window, the next one (else the one that ended last) is the meet the call is about; the outcome opens the 12-hour message window; no event needed | Let the IS pick the meet; ask for an event as for Followup |
 | MEET-01 | Thank-you and missed-you templates | On, available to the IS for 7 days after the meet | Off |
 | MEET-02 | Hindi templates | Off until Hindi templates are approved | By the client's Language field |
 | MEET-03 | "Mark interested" from the client record (without an event) | On | Only on events |
-| MEET-04 | "Doesn't want meet invitations" flag per person | On | – |
+| MEET-04 | "Doesn't want meet invitations" flag per person | Removed (product owner, 14 Dec 2026): not on the Data tab; ticks saved before are cleared | – |
 | MEET-05 | Attendance levels | Full ≥ 75%, Partial 25–74%, Brief < 25% (Settings → Bulk Meets → Defaults) | – |
 | MEET-06 | Working days | Monday to Saturday, plus the holiday list (25 Dec 2026 seeded). The 3rd working day before Wed 16 Dec is therefore **Sat 12 Dec** (the prompt's examples say 11 Dec, which assumes Monday–Friday) | Monday–Friday |
 | MEET-07 | Investor DMS sees meets created in Prospect DMS when the audience includes investors | Yes, read-only (Settings → Bulk Meets) | – |
@@ -121,3 +126,30 @@ Replaces section C where they disagree. Code markers: `DECISION-MEET-xx (default
 | MEET-28 | "Send a test to me" (V3) | Lands in the simulator's Test inbox; never a real send | Real send to the Admin |
 
 Section C (V1) used MEET-14 to MEET-29 for other defaults; those code markers read DECISION-MEET-V1-xx, so the numbers above mean only these V2/V3 defaults.
+
+## 22. Broadcasts: defaults to confirm (`PROMPT_BROADCAST.md`, plan `docs/BROADCAST_PLAN.md`)
+
+Code markers read `DECISION-BC-xx (default, confirm)`. BC-01 to BC-06 come from the prompt (§15); BC-07 to BC-12 were added in the plan.
+
+| ID | Question | Default used | Alternative |
+|---|---|---|---|
+| DECISION-BC-01 | Stop sending to a number after repeated "not on WhatsApp" failures | After the last 2 broadcast sends to the number failed that way | Another count |
+| DECISION-BC-02 | Templates need compliance approval as well as Meta approval | Yes: only templates approved by both can be picked | Meta approval only |
+| DECISION-BC-03 | Approved broadcasts go outside the 12-hour-after-call rule | Yes. **Compliance to confirm.** | Only inside the window |
+| DECISION-BC-04 | Most people in one broadcast | 1,000 (Settings → Broadcasts). Adding to a list has no limit; the limit is checked when a broadcast is requested | Other number |
+| DECISION-BC-05 | TL and above need approval for their own broadcasts | No (Admin can switch it on) | Yes |
+| DECISION-BC-06 | Email broadcasts | Not in this release (WhatsApp only) | – |
+| DECISION-BC-07 | Who approves | The first person above the requester who is Present and active. If the direct senior is absent or inactive, it goes up at once. At 3 days waiting, the next level is told, but the request stays with the approver | Wait for the direct senior |
+| DECISION-BC-08 | Sender | The company WhatsApp number. Replies show on the client record and notify the client's IS | The IS's own number |
+| DECISION-BC-09 | A person with several reasons not to receive | Counted once, under the first reason in the §6 order, so the counts add up | Show every reason |
+| DECISION-BC-10 | Reply notifications | Grouped per IS per hour | One per reply |
+| DECISION-BC-11 | The approver takes a person out of a broadcast | Only from that broadcast; they stay in the list | Also from the list |
+| DECISION-BC-12 | Team lists | Only a TL creates one. Their team sees it; each IS adds only their own clients | Anyone creates team lists |
+| BC-R3 | "No broadcast messages" switch on the person (Data → Contact) | Built as the prompt asks (§6). Note: the earlier "Doesn't want meet invitations" flag was removed on request (MEET-04); this one is separate and only stops broadcasts | Remove it and rely on STOP replies only |
+| BC-P2-01 | Who can pick rows on Prospects / Leads / Investor Family (Investor DMS: Investors) | Everyone, for "Add to broadcast list". The Admin's Assign / Move / Release / Junk stay under "⋯" and only the Admin sees them | Admin and TL+ only |
+| BC-P2-02 | Investor Family record whose primary is an investor | The record dialog pre-ticks the first person who can be added (the investor primary is not offered) | Nothing pre-ticked |
+| BC-P2-03 | Turning "No broadcast messages" back on | Only the client's IS (or Admin), with a reason; logged on the record | Their seniors too |
+| BC-P5-01 | Whose people the Sent tab and the report count | Only the people the viewer may see: the IS their own clients, seniors their team, Admin everyone. The requester and the approver see the broadcast; anyone whose client got it sees it too, with only their clients | Everyone who can see the broadcast sees every person |
+| BC-P5-02 | The report's row action for a failed message | "Fix in Data" only when the number is not on WhatsApp. A provider error has no action (the provider is retried by the next broadcast) | Fix in Data for every failure |
+| BC-P5-03 | Call from the report | Same rules as the record: the client's IS, their seniors and Admin; not while the record is call-blocked or another call is on | Only the client's IS |
+| BC-P5-04 | Broadcast messages in WhatsApp Logs | Shown to the client's IS and their seniors (they are sent by DMS, not a person). Sent By reads "DMS (broadcast)" | Only Admin |

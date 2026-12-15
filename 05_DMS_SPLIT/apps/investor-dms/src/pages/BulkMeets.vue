@@ -10,7 +10,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import BulkDefaults from '@/components/meetings/BulkDefaults.vue'
 import { SITE } from '@/site'
 import { refreshMeets, meetListCounts, canManageBulkMeets, meetDraft } from '@/services/meetings'
-import { audienceLabel, STATUS_LABEL, WHO_MODES, fullDate, clock12, audienceHasSite } from '@mh/core-ui/meet/bulk.js'
+import { audienceLabel, STATUS_LABEL, fullDate, clock12, audienceHasSite } from '@mh/core-ui/meet/bulk.js'
 
 const db = useDb(); const route = useRoute(); const router = useRouter()
 const manage = computed(() => canManageBulkMeets())
@@ -28,7 +28,6 @@ const counts = computed(() => Object.fromEntries(list.value.map((m) => [m.meetId
 const whoText = (w) => (w?.mode === 'all' ? 'All employees' : w?.mode === 'teams' ? `${w.teams.length} team${w.teams.length === 1 ? '' : 's'}` : `${(w?.people || []).length} people`)
 const open = (m, query = {}) => router.push({ path: `/bulk-meets/${m.meetId}`, query })
 const openIds = (m, v, label) => (v?.to ? router.push(v.to) : v?.ids?.length && open(m, { tab: 'people', ids: v.ids.join(','), from: label })) // Interested opens Events → Bulk Meet (V3 §5.4)
-const wizard = ref(false)
 const hasDraft = computed(() => manage.value && !!meetDraft())
 const COLS = [['interested', 'Interested'], ['registered', 'Registered'], ['linkSent', 'Link sent'], ['attended', 'Attended']]
 </script>
@@ -70,7 +69,7 @@ const COLS = [['interested', 'Interested'], ['registered', 'Registered'], ['link
             </tbody>
           </table>
         </div>
-        <p class="mt-2 text-xs text-ink-gray-6">Numbers are people in {{ SITE.key === 'investor' ? 'Investor' : 'Prospect' }} DMS. Interested counts client groups with a Bulk Meet event.</p>
+        <p class="mt-2 text-xs text-ink-gray-6">Numbers are people in {{ SITE.key === 'investor' ? 'Investor' : 'Prospect' }} DMS. Interested counts client groups ticked as interested.</p>
       </template>
     </div>
   </div>

@@ -4,10 +4,10 @@
 //   figures - a few numbers as tiles (an icon, the change vs the previous period, status colours per §2.5)
 //   steps   - a path from left to right (first call to deal), each step's share of the step before it
 //   bars    - ranked bars, one per group (outcome, product, template, source ...); the count opens that group
-//   donut   - a share of a whole with a few parts (DonutChart)
+//   donut   - a share of a whole with a few parts (ProportionBlocks)
 //   columns - a column chart, e.g. calls per day (ColumnChart)
 //   heatmap - weekday × hour, coloured by connect rate or by calls (HeatmapChart)
-//   gauge   - a rate against its target (GaugeChart)
+//   gauge   - a rate against its target: the figure and a pill
 //   table   - one row per person, A–Z, no sorting by numbers, totals at the bottom (§2.4)
 //   list    - a short list of records
 //   actions - "Focus today": things to act on (ActionList)

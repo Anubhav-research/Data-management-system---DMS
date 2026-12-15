@@ -98,7 +98,6 @@ watch(() => props.filters.scope, async (v, was) => {
   const n = (x) => (String(x || '').match(/^(users|teams):(.+)$/)?.[2].split(',').filter(Boolean).length || 0)
   if (n(v) > 1 && n(v) !== n(was)) { await nextTick(); setTimeout(() => document.querySelector('[data-testid=dash-section-compare]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150) }
 })
-const hello = computed(() => { const h = new Date().getHours(); return `${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}${props.name ? `, ${props.name}` : ''}` })
 
 // ---- V2 header: the action sentence (the two most urgent to-do items with a number), the period pill and its menu
 // how each to-do item reads in the sentence: [one, many]
@@ -124,7 +123,6 @@ const periodDates = computed(() => {
   const from = new Date(d); if (r === 'This week') from.setDate(d.getDate() - ((d.getDay() + 6) % 7)); else if (r === 'This month') from.setDate(1); else if (/(\d+) days/.test(r)) from.setDate(d.getDate() - Number(r.match(/(\d+)/)[1]) + 1)
   return r === 'Today' ? f(d) : `${f(from)} – ${f(d)}`
 })
-const periodOpen = ref(false)
 const customOpen = ref(false)
 // drill-down: one place -> go there; several -> choose
 const menu = ref({ open: false, items: [], x: 0, y: 0 })
@@ -198,8 +196,6 @@ function jump(key) {
 onMounted(() => { scroller.value?.addEventListener('scroll', spy, { passive: true }); spy() })
 onBeforeUnmount(() => scroller.value?.removeEventListener('scroll', spy))
 watch(() => props.sections.length, () => nextTick(spy))
-const INSIGHT = { good: { bg: 'var(--viz-accent-wash)', fg: 'var(--viz-good)' }, warn: { bg: 'var(--viz-warn-wash)', fg: 'var(--viz-warn)' }, bad: { bg: 'var(--viz-crit-wash)', fg: 'var(--viz-crit)' }, info: { bg: 'var(--viz-accent-wash)', fg: 'var(--viz-accent)' } }
-const insightClickable = (x) => !!(x.drill && x.drill.some((d) => d.count && d.to))
 function scopeTo(uid) { set({ scope: `user:${uid}` }); document.querySelector('[data-testid=dash-scroll]')?.scrollTo({ top: 0, behavior: 'smooth' }) }
 </script>
 <template>

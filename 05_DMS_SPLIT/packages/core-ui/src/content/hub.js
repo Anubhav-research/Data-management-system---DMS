@@ -94,11 +94,14 @@ export function kindOf(mime = '', name = '') {
   if (/sheet|excel|csv/.test(mime) || /\.(xlsx?|csv)$/i.test(name)) return 'sheet'
   if (/presentation|powerpoint/.test(mime) || /\.pptx?$/i.test(name)) return 'slides'
   if (mime.startsWith('video/')) return 'video'
+  if (mime.startsWith('audio/')) return 'audio' // meeting recordings (product owner, 9 Dec 2026)
   return 'file'
 }
-export const KIND_ICON = { image: 'lucide-image', pdf: 'lucide-file-text', word: 'lucide-file-type', sheet: 'lucide-file-spreadsheet', slides: 'lucide-presentation', video: 'lucide-file-video', file: 'lucide-file' }
-export const KIND_COLOR = { image: 'text-ink-violet-6 bg-surface-violet-1', pdf: 'text-ink-red-6 bg-surface-red-1', word: 'text-ink-blue-6 bg-surface-blue-1', sheet: 'text-ink-green-6 bg-surface-green-1', slides: 'text-ink-amber-6 bg-surface-amber-1', video: 'text-ink-cyan-6 bg-surface-cyan-1', file: 'text-ink-gray-6 bg-surface-gray-2' }
-export const KIND_LABEL = { image: 'Image', pdf: 'PDF', word: 'Word', sheet: 'Excel', slides: 'PowerPoint', video: 'Video', file: 'File' }
+export const KIND_ICON = { image: 'lucide-image', pdf: 'lucide-file-text', word: 'lucide-file-type', sheet: 'lucide-file-spreadsheet', slides: 'lucide-presentation', video: 'lucide-file-video', audio: 'lucide-file-audio', file: 'lucide-file' }
+export const KIND_COLOR = { image: 'text-ink-violet-6 bg-surface-violet-1', pdf: 'text-ink-red-6 bg-surface-red-1', word: 'text-ink-blue-6 bg-surface-blue-1', sheet: 'text-ink-green-6 bg-surface-green-1', slides: 'text-ink-amber-6 bg-surface-amber-1', video: 'text-ink-cyan-6 bg-surface-cyan-1', audio: 'text-ink-violet-6 bg-surface-violet-1', file: 'text-ink-gray-6 bg-surface-gray-2' }
+export const KIND_LABEL = { image: 'Image', pdf: 'PDF', word: 'Word', sheet: 'Excel', slides: 'PowerPoint', video: 'Video', audio: 'Audio', file: 'File' }
+/** Largest file the Document Repository takes: 10 MB, audio and video (meeting recordings) 100 MB. */
+export const maxFileBytes = (name = '') => (/\.(mp4|webm|mov|m4a|mp3|wav|ogg|aac)$/i.test(name) ? 100 : 10) * 1024 * 1024
 export function fmtSize(n) {
   if (!n) return '-'
   if (n < 1024) return `${n} B`

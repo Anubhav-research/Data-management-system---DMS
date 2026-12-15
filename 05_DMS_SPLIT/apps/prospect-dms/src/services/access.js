@@ -53,6 +53,7 @@ export const NAV = [
   { key: 'prospects', label: 'Prospects', icon: 'lucide-users', to: '/prospects' },
   { key: 'leads', label: 'Leads', icon: 'lucide-user', to: '/leads' },
   { key: 'investor-family', label: 'Investor Family', icon: 'lucide-house', to: '/investor-family' },
+  { key: 'broadcasts', label: 'Broadcasts', icon: 'lucide-megaphone', to: '/broadcasts' }, // PROMPT_BROADCAST.md §2; badge: requests waiting for me
   { key: 'notes', label: 'Notes', icon: 'lucide-file-text', to: '/notes' },
   { key: 'tasks', label: 'Tasks', icon: 'lucide-circle-check', to: '/tasks' },
   { key: 'events', label: 'Events', icon: 'lucide-calendar-clock', to: '/events' },
@@ -73,6 +74,7 @@ export const SETTINGS_TABS = [
   { label: 'System Configuration', admin: true, items: [
     { key: 'defaults', label: 'Defaults', icon: 'lucide-monitor-cog' },
     { key: 'calendar', label: 'Calendar', icon: 'lucide-calendar' },
+    { key: 'broadcasts', label: 'Broadcasts', icon: 'lucide-megaphone' }, // PROMPT_BROADCAST.md §8.4
     { key: 'meetings', label: 'Meetings', icon: 'lucide-video' },
     // PROMPT_MEETINGS_V2 §4: opens the Bulk Meets page (Admin; in Investor DMS read-only, while a meet reaches investors)
     { key: 'bulk-meets', label: 'Bulk Meets', icon: 'lucide-presentation', to: '/bulk-meets', when: 'bulkMeets' },
@@ -104,7 +106,6 @@ export function canAccessPath(path) {
     return !!page && (!page.admin || u.role === 'Admin')
   }
   if (path.startsWith('/unassigned-family') || path.startsWith('/junk')) return u.role === 'Admin'
-  if (path.startsWith('/dashboard-lab')) return u.role === 'Admin' // design review page
   if (path === '/bulk-meets' || path.startsWith('/bulk-meets?')) return u.role === 'Admin' // Settings → Bulk Meets (PROMPT_MEETINGS_V2 §4)
   if (path.startsWith('/exceptions')) return u.role === 'Admin' // Dashboard drill-down, Admin operations
   return true

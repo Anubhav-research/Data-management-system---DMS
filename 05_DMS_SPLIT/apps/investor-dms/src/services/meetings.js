@@ -8,13 +8,14 @@ import { useDb } from '@/stores/db'
 import { LIVE_RULES, LIVE_GROUPS, liveStateOf, liveLine } from '@mh/core-ui/meet/live.js'
 import { SITE } from '@/site'
 import { hasSwitch, isAdmin, approvalChain } from '@/services/access'
+import { api as hubApi, library as hubLibrary, loadLibrary } from '@mh/core-ui/content/hub.js'
 import { notify } from '@/services/notify'
 import { transact } from '@/stores/sync'
 import { createEvent } from '@/services/work'
 import { publishBusy, otherBusyOf } from '@/services/busy'
 import { sendWhatsApp, sendEmail, waNumbers, sendSystemMessage, messagingBlockReason, replyOpen } from '@/services/calls'
 import { RuleError, clientName, fullName } from '@/services/lifecycle'
-import { WA_TEMPLATES, EMAIL_TEMPLATES } from '@/data/masters'
+import { WA_TEMPLATES, EMAIL_TEMPLATES, MEET_CALL_OUTCOMES } from '@/data/masters'
 import { meetSettingsOf } from '@mh/core-ui/meet/settings.js'
 import { MEET_ERROR_TEXT } from '@mh/core-ui/meet/client.js'
 import { fillTemplate, linkSentOf, meetDate, meetTime, meetWhen, isOneToOne, meetingKind, validEmail } from '@mh/core-ui/meet/rules.js'
@@ -29,8 +30,7 @@ import { MEDIA_EXTENSIONS } from '@mh/core-ui/meet/client.js'
 import { downline } from '@/services/access'
 import { FUNNEL_STEPS } from '@mh/core-ui/meet/funnel.js'
 import { startOfDay } from '@mh/core-ui/dash/rules.js'
-import { audienceHasSite, inviterIds, teamChoices, directoryAsUsers, bulkSettingsOf, bulkSettingsProblems, detailsProblems, scheduleProblems, defaultSchedule,
-  shiftSchedule, duplicateStart, nonWorkingReason, isWorkingDay, fullDate, dayMonth, clock12, bulkTemplate, bulkMessage, bulkVars, icsOf, DEFAULT_EMAIL_INTRO, SAMPLE_LINK } from '@mh/core-ui/meet/bulk.js'
+import { audienceHasSite, inviterIds, teamChoices, directoryAsUsers, bulkSettingsOf, bulkSettingsProblems, detailsProblems, scheduleProblems, defaultSchedule, shiftSchedule, duplicateStart, nonWorkingReason, isWorkingDay, fullDate, dayMonth, clock12, bulkTemplate, bulkMessage, icsOf, DEFAULT_EMAIL_INTRO, SAMPLE_LINK } from '@mh/core-ui/meet/bulk.js'
 
 const DAY = 86400000
 const MIN = 60000
@@ -164,6 +164,7 @@ export function newMeetDraft(base = null, { duplicate = false } = {}) {
     allowCommonLink: !!base?.allowCommonLink, // DECISION-MEET-22 (default off, confirm)
     messages: {
       waTemplatePersonal: ms.waTemplatePersonal || 'bulk_meet_invite_personal', waTemplateCommon: ms.waTemplateCommon || 'bulk_meet_invite_common',
+      waTemplateLive: ms.waTemplateLive || 'bulk_meet_live_link', // Resend link on the live board, after a connected call (14 Dec 2026)
       waVars: { topic: '', agendaLine: '', hostedBy: '' }, // WhatsApp now uses the meet's own topic, agenda and hosted by
       email: { subject: ms.email?.subject || bulkTemplate('bulk_meet_invite_personal').subject, intro: ms.email?.intro || DEFAULT_EMAIL_INTRO, agenda: '' },
     },
@@ -256,11 +257,13 @@ export async function updateMeetSchedule(meetId, schedule) {
   if (r.ok) await refreshMeets()
   return r
 }
-/** Cancel (§4.3, Addendum B): a reason, and Admin's answer to "Send a cancellation message to N registered clients?". */
-export async function cancelBulkMeet(meetId, reason, notice = { send: false }) {
+/**
+ * Cancel a bulk meet (10 Dec 2026): Admin confirms, with "Send the cancellation notification to each IS involved" ticked
+ * (notice.notifyIs). The reason and an automatic message to the clients stay possible for older callers, not in the pop-up.
+ */
+export async function cancelBulkMeet(meetId, reason = '', notice = { send: false, notifyIs: true }) {
   if (!canManageBulkMeets()) return denied('Only Admin in Prospect DMS can cancel a bulk meet.')
-  if (!String(reason || '').trim()) return invalid('A reason is required.')
-  const r = await MC.cancelBulkMeet(meetId, reason.trim(), notice)
+  const r = await MC.cancelBulkMeet(meetId, String(reason || '').trim(), notice)
   if (r.ok) await refreshMeets()
   return r
 }
@@ -305,7 +308,8 @@ export const pendingEmailOf = (m) => (m?.emails || []).find((e) => e.email && e.
 const memberOf = (c, key) => (c?.members || []).find((m) => m.key === key) || null
 /** Opaque reference sent to the meeting service: website + record + person. */
 export const externalRef = (clientId, memberKey) => `${SITE.key}:${clientId}:${memberKey}`
-const nameParts = (m) => ({ firstName: m.first_name || fullName(m) || 'Guest', lastName: [m.middle_name, m.last_name].filter(Boolean).join(' ') })
+// the name Zoom shows, as on the client record; one name only -> it is the last name too (14 Dec 2026: Zoom needs both)
+const nameParts = (m) => { const firstName = m.first_name || fullName(m) || 'Guest'; return { firstName, lastName: [m.middle_name, m.last_name].filter(Boolean).join(' ') || firstName } }
 
 /** Can the signed-in user work on this event (its creator, the client's IS, the people above them, Admin)? */
 export function canManageEvent(e) {
@@ -545,13 +549,18 @@ export async function updateOneToOne(e, { start, duration, attendees, memberKey,
 
 // ---------------------------------------------------------------- cancelling a meeting
 /** DECISION-MEET-V1-18 (default, confirm): Video Conference and In-Person events can be cancelled, with a reason. */
-export const canCancelMeeting = (e) => !!e && !e.cancelled && ['Video Conference', 'In-Person Meeting'].includes(e.type) && canManageEvent(e)
+export const canCancelMeeting = (e) => !!e && !e.cancelled && (['Video Conference', 'In-Person Meeting'].includes(e.type) || e.meeting?.kind === 'internal') && canManageEvent(e)
 export async function cancelMeetingEvent(e, reason) {
   if (!canCancelMeeting(e)) return fail('NO_PERMISSION')
   if (!String(reason || '').trim()) return fail('BAD_REQUEST', 'A reason is required.')
   const kind = meetingKind(e)
   if (kind === 'monthly') {
     for (const inv of invitesOfEvent(e.id)) { const r = await cancelInvite(inv); if (!r.ok) return fail(r.code, 'An invitation could not be cancelled, so the meeting is not cancelled yet. Try again.') }
+  }
+  if (kind === 'internal' && e.meeting?.providerId) {
+    const r = await MC.cancelOneToOneMeeting(e.meeting.providerId)
+    if (!r.ok && r.code !== 'MEET_CANCELLED') return r
+    notify(e.attendees.filter((id) => id !== db().sessionUserId), 'MEET-CANCELLED', `'${e.title}' on ${meetDate(e.start)} was cancelled${reason.trim() ? `: ${reason.trim()}` : ''}.`, eventLink(e), null, { tab: 'Events' }) // copy: docs/COPY_FOR_APPROVAL.md
   }
   if (isOneToOne(kind) && e.meeting?.providerId) {
     const r = await MC.cancelOneToOneMeeting(e.meeting.providerId)
@@ -631,11 +640,13 @@ export function sendMeetingLink({ client, template, memberKey, channel, to, invi
   const thisMeetEmail = ctx.invite?.emailUse === 'thisMeet' ? ctx.invite.typedEmail : null
   if (channel === 'email' && !((own.email && own.email === to) || (thisMeetEmail && thisMeetEmail === to))) throw new RuleError('A meeting link can go only to that person\'s own email.')
   const meta = { ...ctx.meta, meetMemberKey: memberKey }
+  // a resend after a failed send of a bulk meet link skips the 12-hour window (DECISION-MEET-RESEND-01)
+  const again = ctx.invite && inviteLinkSent(ctx.invite)?.state === 'failed' ? { meetingLink: true } : {}
   let msg
   try {
     msg = channel === 'wa'
-      ? sendWhatsApp(client, to, { template: ctx.template || template, body: ctx.text, meta }, 'template')
-      : sendEmail(client, [to], { template: ctx.template || template, subject: ctx.subject, body: ctx.text, meta, docs: ctx.ics ? [{ docId: `ics-${ctx.invite?.id || 'x'}`, name: 'invite.ics', mime: 'text/calendar', size: ctx.ics.length, local: true }] : [] }, 'template')
+      ? sendWhatsApp(client, to, { template: ctx.template || template, body: ctx.text, meta }, 'template', again)
+      : sendEmail(client, [to], { template: ctx.template || template, subject: ctx.subject, body: ctx.text, meta, docs: ctx.ics ? [{ docId: `ics-${ctx.invite?.id || 'x'}`, name: 'invite.ics', mime: 'text/calendar', size: ctx.ics.length, local: true }] : [] }, 'template', again)
   } catch (err) {
     // the gateway refused it (the failed message is kept): tell the client's IS (§11), then show the reason
     const failedNow = (channel === 'wa' ? db().wa : db().emails).some((m) => (m.meetInviteId && m.meetInviteId === meta.meetInviteId) || (m.meetEventId && m.meetEventId === meta.meetEventId))
@@ -719,14 +730,31 @@ function applyMeetChanges(prev, next) {
       continue
     }
     const byOwner = invitesByOwner(m.meetId)
+    if (m.recordingDoc?.docId && m.recordingDoc.docId !== old.recordingDoc?.docId && once(`meet-rec-doc:${m.meetId}:${m.recordingDoc.docId}`)) {
+      const to = new Set(); for (const owner of byOwner.keys()) for (const id of recipientsAbove(owner)) to.add(id)
+      for (const id of [...to]) if (db().userById(id)?.role === 'Admin') to.delete(id) // Admin filed it
+      if (to.size) notify([...to], 'MEET-RECORDING', `The recording of '${m.topic}' (${dayMonth(m.start)}) is in the Document Repository: ${m.recordingDoc.name}.`, { path: '/documents', query: { doc: m.recordingDoc.docId } }) // copy: docs/COPY_FOR_APPROVAL.md
+    }
+    // a cancelled meet leaves every list (10 Dec 2026): the groups' interest goes with it; only Admin's Bulk Meets → Cancelled keeps it.
+    // Each IS involved (interested or registered clients) is told once, with the names to call, unless Admin unticked it.
     if (old.status !== 'cancelled' && m.status === 'cancelled') {
-      for (const e of db().events.filter((x) => !x.cancelled && x.meeting?.kind === 'monthly' && x.meeting.meetId === m.meetId)) Object.assign(e, { cancelled: true, closedReason: `Bulk meet cancelled${m.cancelReason ? `: ${m.cancelReason}` : ''}`, closedAt: now })
+      const interested = new Map()
+      for (const e of db().events.filter((x) => !x.cancelled && ((x.meeting?.kind === 'monthly' && x.meeting.meetId === m.meetId) || (isBulkMeetEvent(x) && x.bulkMeetId === m.meetId)))) {
+        const owner = db().clientById(e.clientId)?.assignedTo || e.createdBy
+        interested.set(owner, (interested.get(owner) || 0) + 1)
+        Object.assign(e, { cancelled: true, closedReason: 'Bulk meet cancelled', closedAt: now })
+      }
       const sent = m.cancelNotice?.send && once(`meet-cancel-msg:${m.meetId}`) ? sendMeetNotice(m, 'bulk_meet_cancelled', m.cancelNotice) : null
       for (const invs of byOwner.values()) for (const i of invs) { i.meetCancelled = true; i.tellStatus = sent ? null : 'cancelled' }
-      if (once(`meet-cancelled:${m.meetId}`)) for (const [owner, invs] of byOwner) {
-        notify(owner, 'MEET-CANCELLED', sent
-          ? `'${m.topic}' on ${dayMonth(old.start)} was cancelled${m.cancelReason ? `: ${m.cancelReason}` : ''}. Your ${invs.length} registered client${invs.length === 1 ? ' was' : 's were'} told automatically.`
-          : `'${m.topic}' on ${dayMonth(old.start)} was cancelled${m.cancelReason ? `: ${m.cancelReason}` : ''}. Tell your ${invs.length} registered client${invs.length === 1 ? '' : 's'}.`, bulkViewLink(m.meetId), invs.map((i) => i.id))
+      if (m.cancelNotice?.notifyIs !== false && once(`meet-cancelled:${m.meetId}`)) {
+        const when = `'${m.topic}' on ${dayMonth(old.start)}, ${clock12(old.start)} was cancelled.`
+        for (const owner of new Set([...byOwner.keys(), ...interested.keys()])) {
+          const invs = byOwner.get(owner) || []
+          const names = [...new Set(invs.map((i) => fullName(memberOf(db().clientById(i.clientId), i.memberKey))).filter(Boolean))]
+          const text = invs.length ? (sent ? `${when} Your ${invs.length} registered client${invs.length === 1 ? ' was' : 's were'} told automatically.` : `${when} Tell your ${invs.length} registered client${invs.length === 1 ? '' : 's'}: ${joinNames(names)}.`)
+            : `${when} ${interested.get(owner)} of your client group${interested.get(owner) === 1 ? ' was' : 's were'} interested in it.`
+          notify(owner, 'MEET-CANCELLED', text, null, invs.map((i) => i.id)) // copy: docs/COPY_FOR_APPROVAL.md
+        }
       }
       continue
     }
@@ -760,7 +788,7 @@ function applyMeetChanges(prev, next) {
 const meetAudience = (m) => db().users.filter((u) => u.active !== false && meetVisibleTo(m, u.id) && !String(m.createdBy || '').includes(u.mhf_id)).map((u) => u.id).sort()
 function newMeetText(m) {
   const rem = (m.schedule || []).filter((i) => i.kind === 'isReminder' && i.on).sort((a, b) => a.at - b.at)[0]
-  return `${m.type} meet '${m.topic}' on ${dayMonth(m.start)}, ${clock12(m.start)} IST. Add interested clients with a Bulk Meet event.${rem ? ` You'll be reminded on ${dayMonth(rem.at)}.` : ''}`
+  return `${m.type} meet '${m.topic}' on ${dayMonth(m.start)}, ${clock12(m.start)} IST. Tick "Interested in …" on a client's event to add them.${rem ? ` You'll be reminded on ${dayMonth(rem.at)}.` : ''}`
 }
 /** What changed in a meet, in the words employees need (copy: docs/COPY_FOR_APPROVAL.md). Messages and the schedule are Admin's and not listed. */
 function meetChanges(old, m) {
@@ -988,7 +1016,7 @@ export function monthlyEventClosed(e) {
 // ---------------------------------------------------------------- 1-1 attendance (§6.4)
 /** Reads a 1-1 meeting's attendance once it has ended, and its recordings. */
 export async function pullOneToOne(e) {
-  if (!e || e.cancelled || !isOneToOne(e.meeting?.kind) || !e.meeting.providerId || e.start > Date.now()) return ok() // the service says when it has ended (it can end early)
+  if (!e || e.cancelled || !isVideoMeeting(e) || !e.meeting.providerId || e.start > Date.now()) return ok() // the service says when it has ended (it can end early)
   if (!e.meeting.attendance) {
     const r = await MC.getOneToOneAttendance(e.meeting.providerId)
     if (!r.ok) return r
@@ -1000,7 +1028,8 @@ export async function pullOneToOne(e) {
   const rr = await MC.getOneToOneRecording(e.meeting.providerId)
   if (rr.ok) for (const x of rr.recordings) {
     const rec = addRecording({ source: 'google', eventId: e.id, providerRecordingId: x.id, mediaType: x.mediaType, duration: x.duration, at: x.createdAt || Date.now() })
-    if (rec) notify(e.attendees, 'MEET-RECORDING', `The recording of the meeting with ${(e.clientNames || [])[0] || 'the client'} on ${meetDate(e.start)} is ready.`, { path: `/record/${e.clientId}`, query: { tab: 'events', event: e.id } }, null, { tab: 'Events', recordingEventId: e.id, actions: [{ label: 'Play', op: 'playRecording' }, { label: 'Open event', to: { path: `/record/${e.clientId}`, query: { tab: 'events', event: e.id } } }] }) // V3 §9.3: plays in the panel
+    const where = eventLink(e)
+    if (rec) notify(e.attendees, 'MEET-RECORDING', e.clientId ? `The recording of the meeting with ${(e.clientNames || [])[0] || 'the client'} on ${meetDate(e.start)} is ready.` : `The recording of '${e.title}' on ${meetDate(e.start)} is ready.`, where, null, { tab: 'Events', recordingEventId: e.id, actions: [{ label: 'Play', op: 'playRecording' }, { label: 'Open event', to: where }] }) // V3 §9.3: plays in the panel
   }
   return ok()
 }
@@ -1016,20 +1045,10 @@ export function internalPresence(e) {
   return e.attendees.filter((id) => id !== e.createdBy).map((id) => ({ id, name: uname(id), role: db().userById(id)?.role, present: (att.internal[id] || 0) > 0, minutes: att.internal[id] || 0 }))
 }
 
-// ---------------------------------------------------------------- closing a meeting (§7, DECISION-MEET-V1-11 (default, confirm))
+// ---------------------------------------------------------------- no outcome on a meeting (product owner, 10 Dec 2026)
+// Like every other event, a meeting has no Outcome: nothing to "close". What happened comes from the facts: Google Meet's
+// attendance for a 1-1 (Held / Client didn't join), the time for an in-person meeting (Done). suggestedOutcome is that reading.
 export { OUTCOMES, suggestedOutcome }
-/** After the time has passed, or once the meeting service says the 1-1 has ended (it can end early). */
-export const canCloseMeeting = (e) => !!e && !e.cancelled && ['in_person', 'one_now', 'one_later'].includes(meetingKind(e)) && (e.end <= Date.now() || !!e.meeting?.attendance) && !e.meeting?.outcome && canManageEvent(e)
-export function closeMeeting(e, { outcome, note = '' }) {
-  // V3 §4: the Outcome row can also change an outcome already saved
-  if (!(canCloseMeeting(e) || (e.meeting?.outcome && !e.cancelled && canManageEvent(e)))) return fail('NO_PERMISSION', 'This meeting cannot be closed now.')
-  if (!OUTCOMES.includes(outcome)) return fail('BAD_REQUEST', 'Choose the outcome.')
-  e.meeting = { ...(e.meeting || { kind: meetingKind(e) }), outcome: { value: outcome, note: String(note).trim().slice(0, 500), by: db().sessionUserId, at: Date.now() } }
-  if (e.clientId) db().addActivity(e.clientId, 'meeting', `closed the meeting "${e.title}": ${outcome}${note.trim() ? ` – ${note.trim()}` : ''}`)
-  return ok()
-}
-/** 1-1 and in-person meetings whose time has passed and that are not closed yet (Today's work, §7). */
-export const meetingsToClose = (userIds) => db().events.filter((e) => userIds.includes(e.createdBy) && ['in_person', 'one_now', 'one_later'].includes(e.meeting?.kind) && !e.cancelled && (e.end <= Date.now() || !!e.meeting?.attendance) && !e.meeting?.outcome)
 
 // ---------------------------------------------------------------- recordings (§8)
 function addRecording(row) {
@@ -1042,7 +1061,10 @@ async function pullMeetRecordings(meet) {
   if (!r.ok) return r
   let added = 0
   for (const x of r.recordings) if (addRecording({ source: 'zoom', meetId: meet.meetId, providerRecordingId: x.id, mediaType: x.mediaType, duration: x.duration, at: x.createdAt || Date.now() })) added++
-  if (added && once(`meet-recording:${meet.meetId}:${r.recordings.length}`)) { const to = new Set(); for (const owner of invitesByOwner(meet.meetId).keys()) for (const id of recipientsAbove(owner)) to.add(id); notify([...to], 'MEET-RECORDING', `Recording of ${meet.topic} is ready.`, { path: `/bulk-meets/${meet.meetId}`, query: { tab: 'recording' } }, null, { recordingMeetId: meet.meetId, actions: [{ label: 'Play', op: 'playRecording' }] }) } // V3 §9.3: IS with registered clients and their seniors; plays in the panel
+// product owner, 9 Dec 2026: the bulk meet page and its recording are for Admin only. Admin files the recording in the
+  // Document Repository (meet name and date); the team is told then and plays it there.
+  const admins = db().users.filter((u) => u.active !== false && u.role === 'Admin').map((u) => u.id)
+  if (added && SITE.key === 'prospect' && admins.length && once(`meet-recording:${meet.meetId}:${r.recordings.length}`)) notify(admins, 'MEET-RECORDING', `Recording of ${meet.topic} is ready. Add it to the Document Repository so the team can play it.`, { path: `/bulk-meets/${meet.meetId}`, query: { tab: 'recording' } }, null, { recordingMeetId: meet.meetId, actions: [{ label: 'Play', op: 'playRecording' }] })
   return ok()
 }
 /** Recordings of an event (1-1 / in-person: its own; bulk meet: the meet's), oldest first; hidden ones for Admin only. */
@@ -1064,11 +1086,7 @@ export function canPlayRecording(rec) {
     const e = db().events.find((x) => x.id === rec.eventId); if (!e) return false
     return [e.createdBy, db().clientById(e.clientId)?.assignedTo, ...(e.attendees || [])].some(mine)
   }
-  if (rec.meetId) {
-    if (meetById(rec.meetId)?.recordingShared) return true // DECISION-MEET-V1-01: Admin can share one meet's recording with everyone
-    const invs = db().meetInvites.filter((i) => i.meetId === rec.meetId && i.state === 'active')
-    return invs.some((i) => mine(i.invitedBy) || mine(db().clientById(i.clientId)?.assignedTo))
-  }
+  if (rec.meetId) return false // a bulk meet's recording: Admin here; everyone else in the Document Repository (9 Dec 2026)
   return false
 }
 /** DECISION-MEET-V1-02 (default, confirm): only Admin downloads. Recordings are never deleted (DMS rule). */
@@ -1094,7 +1112,8 @@ export function hideRecording(rec, reason) {
 export function canUploadRecording(e, now = Date.now()) {
   const me = db().sessionUserId
   // V3 §3.4: the event owner, an internal attendee, or Admin; once the meeting's end time has passed (or attendance came in)
-  return !!e && !e.cancelled && ['in_person', 'one_now', 'one_later', 'legacy'].includes(meetingKind(e)) && (e.end <= now || !!e.meeting?.attendance) && (isAdmin() || e.createdBy === me || (e.attendees || []).includes(me))
+  // 9 Dec 2026: only in-person meetings are uploaded; Google Meet records video meetings and they arrive by themselves
+  return !!e && !e.cancelled && meetingKind(e) === 'in_person' && (e.end <= now || !!e.meeting?.attendance) && (isAdmin() || e.createdBy === me || (e.attendees || []).includes(me))
 }
 /** The upload limits now in force (Admin settings; the GitHub Pages demo keeps files in the browser: 50 MB). */
 export function uploadLimits() {
@@ -1128,7 +1147,7 @@ export async function uploadRecording(e, file, { duration = null, onProgress, si
 /** DECISION-MEET-V1-09 (default, confirm): once, 24 hours after a 1-1 or in-person meeting that has no recording. */
 export function missingRecordingReminders(now = Date.now()) {
   const s = meetSettings()
-  for (const e of db().events.filter((x) => ['in_person', 'one_now', 'one_later'].includes(x.meeting?.kind) && !x.cancelled && !x.meeting.noRecording && x.meeting.outcome?.value !== 'Cancelled' && x.meeting.outcome?.value !== 'Rescheduled')) {
+  for (const e of db().events.filter((x) => x.meeting?.kind === 'in_person' && !x.cancelled && !x.meeting.noRecording)) { // video meetings record by themselves
     if (e.end + s.missingRecordingHours * H > now || e.end < now - 14 * 86400000) continue
     if (recordingsOf({ eventId: e.id }).length) continue
     if (!once(`recording-missing:${e.id}`)) continue
@@ -1149,7 +1168,7 @@ export function markNoRecording(eventId) {
 export async function pullMeetingData() {
   const since = Date.now() - 8 * 86400000
   for (const m of db().meetCache.filter((x) => x.status === 'ended' && (x.actualEnd || x.start) > since)) await pullMeet(m.meetId)
-  for (const e of db().events.filter((x) => isOneToOne(x.meeting?.kind) && !x.cancelled && x.start < Date.now() && x.end > since && (!x.meeting.attendance || x.end < Date.now()))) await pullOneToOne(e)
+  for (const e of db().events.filter((x) => isVideoMeeting(x) && !x.cancelled && x.start < Date.now() && x.end > since && (!x.meeting.attendance || x.end < Date.now()))) await pullOneToOne(e)
   missingRecordingReminders()
   meetingReminders()
 }
@@ -1175,11 +1194,11 @@ export function eventMeetingSummary(e) {
       notClosed: ended && !monthlyEventClosed(e), noRecording: ended && !recs, linkNotSent: meet?.status === 'scheduled' && invs.some((i) => i.state === 'active' && inviteLinkSent(i).state !== 'sent') }
   }
   const past = e.end <= Date.now() || !!e.meeting?.attendance
-  const out = e.meeting?.outcome?.value
-  const att = out || (e.meeting?.attendance ? (e.meeting.attendance.client.joined === true ? 'Client joined' : e.meeting.attendance.client.joined === false ? "Client didn't join" : 'Client to confirm') : past ? 'Not closed' : '—')
-  const notNeeded = !!e.meeting?.noRecording || out === 'Cancelled' || out === 'Rescheduled' || out === "Client didn't join"
+  const joined = e.meeting?.attendance?.client?.joined
+  const att = e.meeting?.attendance ? (joined === true ? 'Client joined' : joined === false ? "Client didn't join" : 'Client to confirm') : past ? 'Done' : '—'
+  const notNeeded = !!e.meeting?.noRecording || joined === false
   return { meeting: KIND_LABEL[kind], attendance: att, recording: recs ? 'Yes' : notNeeded ? 'Not needed' : past ? 'No' : '—',
-    notClosed: past && !out && !e.cancelled, noRecording: past && !recs && !notNeeded, linkNotSent: isOneToOne(kind) && e.end > Date.now() && eventLinkSent(e).state !== 'sent' }
+    notClosed: false, noRecording: past && !recs && !notNeeded, linkNotSent: isOneToOne(kind) && e.end > Date.now() && eventLinkSent(e).state !== 'sent' }
 }
 /** DECISION-MEET-V1-12 (default, confirm): the "Meetings" line on the client record's right panel. */
 export function clientMeetingsLine(c) {
@@ -1190,7 +1209,8 @@ export function clientMeetingsLine(c) {
   const one = db().events.filter((e) => e.clientId === c.id && !e.cancelled && isOneToOne(e.meeting?.kind) && e.start <= Date.now()).sort((a, b) => b.start - a.start)[0]
   const parts = []
   if (ended.length) parts.push(`Bulk meets: attended ${attendedMeets} of last ${ended.length}`)
-  if (one) parts.push(`Last 1-1: ${shortDate(one.start)}${one.meeting.outcome ? ` (${one.meeting.outcome.value.toLowerCase()})` : ''}`)
+  const j = one?.meeting.attendance?.client?.joined
+  if (one) parts.push(`Last 1-1: ${shortDate(one.start)}${j === true ? ' (held)' : j === false ? " (client didn't join)" : ''}`)
   return parts.join(' · ')
 }
 
@@ -1228,7 +1248,7 @@ export function meetingTodo(users) {
     { key: 'meetDayOf', icon: 'lucide-phone-outgoing', label: "Calls before today's meet", hint: 'Bulk meet today, before the start', ids: ids(f.filter((x) => x.dayOfDue && startOfDay(x.invite && meetById(x.invite.meetId)?.start) === d0)), open: invitesDrill },
     { key: 'meetConfirm', icon: 'lucide-user-check', label: 'Attendance to confirm', hint: 'They were sent the common link', ids: ids(f.filter((x) => x.toConfirm)), open: invitesDrill },
     { key: 'meetFollow', icon: 'lucide-phone-forwarded', label: 'Attendees to follow up', hint: 'They attended: call within the follow-up window', ids: ids(f.filter((x) => x.followDue)), open: invitesDrill },
-    { key: 'meetClose', icon: 'lucide-circle-check-big', label: 'Meetings to close', hint: '1-1 and in-person meetings whose time has passed', ids: meetingsToClose(users).map((e) => e.id), open: eventsDrill },
+
   ]
   return rows.filter((r) => r.ids.length)
 }
@@ -1263,9 +1283,12 @@ export function meetingsSection(p, users, { tl = false, outcomeLabel = 'Outcome'
         drill: wait ? null : invitesDrill(v.ids, `${latest.topic} · ${st.label}`) }
     }
     // V3 §9.3: 'Watch recording' next to the meet, for anyone allowed to play it
-    const playable = ended && recordingsOf({ meetId: latest.meetId }).some((r) => !r.hidden && canPlayRecording(r))
+    // 9 Dec 2026: the team plays it from the Document Repository once Admin has filed it there; Admin also on the meet page
+    const repoDoc = ended ? latest.recordingDoc : null
+    const playable = ended && isAdmin() && recordingsOf({ meetId: latest.meetId }).some((r) => !r.hidden)
+    const recTo = repoDoc ? { path: '/documents', query: { doc: repoDoc.docId } } : playable ? { path: `/bulk-meets/${latest.meetId}`, query: { tab: 'recording' } } : null
     cards.push({ key: 'meetFunnel', title: `Bulk meet: ${latest.topic} (${shortDate(latest.start)})`, kind: 'steps', ratios: false, wide: true, info: INFO.funnel, items: FUNNEL_STEPS.map(step),
-      ...(playable ? { action: { label: 'Watch recording', icon: 'lucide-play', drill: [{ label: 'Watch recording', count: 1, to: { path: `/bulk-meets/${latest.meetId}`, query: { tab: 'recording' } } }] } } : {}) })
+      ...(recTo ? { action: { label: 'Watch recording', icon: 'lucide-play', drill: [{ label: 'Watch recording', count: 1, to: recTo }] } } : {}) })
     const fq = (key, label, v, extra = {}) => ({ key, label, value: v.n, listCount: v.n, drill: invitesDrill(v.ids, `${latest.topic} · ${label}`), ...extra })
     cards.push({ key: 'meetQuality', title: 'Attendance quality', kind: 'figures', cols: 3, info: INFO.quality, items: ended ? [
       { key: 'rate', label: 'Attendance', value: fun.attended.pct ?? 0, fmt: 'pct', sub: `${fun.attended.n} of ${fun.invited.n} invited` },
@@ -1283,7 +1306,7 @@ export function meetingsSection(p, users, { tl = false, outcomeLabel = 'Outcome'
 
   // 1-1 meetings
   const ones = db().events.filter((e) => isOneToOne(e.meeting?.kind) && !e.cancelled && owners.has(e.createdBy) && e.start >= p.from && e.start < p.to)
-  const outcome = (e) => e.meeting.outcome?.value || (e.meeting.attendance?.client.joined === true ? 'Held' : e.meeting.attendance?.client.joined === false ? "Client didn't join" : null)
+  const outcome = (e) => suggestedOutcome(e.meeting.attendance) // from Google Meet: Held / Client didn't join (no outcome is entered)
   const present = (e, role) => internalPresence(e).some((x) => x.role === role && x.present)
   const lens = ones.filter((e) => e.meeting.attendance).map((e) => e.meeting.attendance.length)
   const fe = (key, label, list, extra = {}) => ({ key, label, value: list.length, listCount: list.length, drill: eventsDrill(list.map((e) => e.id), label), ...extra })
@@ -1296,8 +1319,8 @@ export function meetingsSection(p, users, { tl = false, outcomeLabel = 'Outcome'
   const ip = db().events.filter((e) => (e.meeting?.kind === 'in_person' || e.type === 'In-Person Meeting') && !e.cancelled && owners.has(e.createdBy) && e.start >= p.from && e.start < p.to && e.end <= now)
   const hasRec = (e) => recordingsOf({ eventId: e.id }).length > 0
   cards.push({ key: 'meetInPerson', title: 'In-person meetings', kind: 'figures', cols: 3, info: INFO.inPerson, items: [
-    fe('iHeld', 'Held', ip.filter((e) => e.meeting?.outcome?.value === 'Held')), fe('iRec', 'With recording', ip.filter(hasRec)),
-    fe('iNoRec', 'Without recording', ip.filter((e) => !hasRec(e) && !e.meeting?.noRecording && e.meeting?.outcome?.value !== 'Cancelled')),
+    fe('iHeld', 'Done', ip), fe('iRec', 'With recording', ip.filter(hasRec)),
+    fe('iNoRec', 'Without recording', ip.filter((e) => !hasRec(e) && !e.meeting?.noRecording)),
   ] })
   // recordings by type
   const endedMeets = meetsIn.filter((m) => m.status === 'ended')
@@ -1324,11 +1347,11 @@ export function meetingsSection(p, users, { tl = false, outcomeLabel = 'Outcome'
         avg: { value: q.avgMinutes },
         followed: cell(fun.followedUp.pct, fun.followedUp.ids, invitesDrill, 'Followed up'),
         oneHeld: cell(o.filter((e) => outcome(e) === 'Held').length, o.filter((e) => outcome(e) === 'Held').map((e) => e.id), eventsDrill, '1-1 held'),
-        ipHeld: cell(i.filter((e) => e.meeting?.outcome?.value === 'Held').length, i.filter((e) => e.meeting?.outcome?.value === 'Held').map((e) => e.id), eventsDrill, 'In-person held'),
+        ipHeld: cell(i.length, i.map((e) => e.id), eventsDrill, 'In-person done'),
         rec: cell(pctOf(withRec.length, rec.length), withRec.map((e) => e.id), eventsDrill, 'With recording'),
       }
     }
-    const columns = [['invited', 'Invited'], ['sent', 'Link sent', 'pct'], ['attended', 'Attended', 'pct'], ['avg', 'Avg min'], ['followed', 'Followed up', 'pct'], ['oneHeld', '1-1 held'], ['ipHeld', 'In-person held'], ['rec', 'Recordings', 'pct']]
+    const columns = [['invited', 'Invited'], ['sent', 'Link sent', 'pct'], ['attended', 'Attended', 'pct'], ['avg', 'Avg min'], ['followed', 'Followed up', 'pct'], ['oneHeld', '1-1 held'], ['ipHeld', 'In-person done'], ['rec', 'Recordings', 'pct']]
       .map(([key, label, fmt]) => ({ key, label, fmt }))
     cards.push({ key: 'meetTeam', title: 'People', kind: 'table', wide: true, info: INFO.team, columns, rows: people.map((u) => ({ id: u.id, name: u.name, code: u.mhf_id, cells: statsFor([u.id]) })), total: statsFor(people.map((u) => u.id)) })
   }
@@ -1398,6 +1421,28 @@ export async function addToBulkMeet({ clientId, meetId, note = '' }) {
   } catch (err) { return fail('BAD_REQUEST', err.message) }
   db().addActivity(c.id, 'event', `added the client to the bulk meet "${meet.topic}"`)
   return ok({ event: db().events.find((x) => x.id === e.id) })
+}
+/**
+ * The "Bulk meet" call outcome (product owner, 14 Dec 2026). The IS calls a family to register them, send the link or follow
+ * up after the meet. Offered only when the family is in a bulk meet (marked interested) and the call is from 5 days before
+ * that meet starts to 3 days after it ends; with several, the next one (else the one that ended last). No new event is
+ * needed: the meet is the next step. Taking a family out stays on the Bulk Meet card ("Remove from bulk meet").
+ */
+export const CALL_MEET_DAYS = { before: 5, after: 3 }
+export function callMeetOptions(c, now = Date.now()) {
+  if (!c || !canInviteFor(c)) return null
+  const endOf = (m) => m.start + m.duration * MIN
+  const near = db().events.filter((e) => liveBulkEvent(e) && e.clientId === c.id).map((e) => ({ e, m: meetById(e.bulkMeetId) }))
+    .filter(({ m }) => m && m.status !== 'cancelled' && now >= m.start - CALL_MEET_DAYS.before * DAY && now <= endOf(m) + CALL_MEET_DAYS.after * DAY)
+  const next = near.filter((x) => endOf(x.m) >= now).sort((x, y) => x.m.start - y.m.start)
+  const past = near.filter((x) => endOf(x.m) < now).sort((x, y) => y.m.start - x.m.start)
+  const pick = next[0] || past[0]
+  return pick ? { meet: pick.m, event: pick.e, outcomes: [MEET_CALL_OUTCOMES.bulkMeet] } : null
+}
+export const isMeetCallOutcome = (o) => Object.values(MEET_CALL_OUTCOMES).includes(o)
+/** After a "Bulk meet" call log is saved: the family's Bulk Meet event for that meet (its card opens next). */
+export async function applyCallMeetOutcome(c, outcome, { meetId } = {}) {
+  return ok({ event: isMeetCallOutcome(outcome) ? bulkMeetEventOf(meetId, c.id) : null })
 }
 /**
  * "Remove from bulk meet" (§5.3 More menu): cancels the Bulk Meet event. With people registered it answers
@@ -1695,12 +1740,10 @@ export async function runBulkJobs() { runSchedule(); return pushStats() }
 /** One label for the type and the meeting kind: "Video Conference · 1-1" (V3 §3.1). */
 export const eventTypeLabel = (e) => (isOneToOne(e?.meeting?.kind) ? 'Video Conference · 1-1' : e?.type || '')
 const isMeetingEvent = (e) => ['in_person', 'one_now', 'one_later'].includes(meetingKind(e))
-/** The Meetings view's status (V3 §3.3): Upcoming · Today · Held · Client didn't join · To close · Cancelled. */
+/** The Meetings view's status: Upcoming · Today · Held · Client didn't join (1-1, from Google Meet) · Done · Cancelled. No outcome (10 Dec 2026). */
 export function meetingStatusOf(e, now = Date.now()) {
-  if (e.cancelled || e.meeting?.outcome?.value === 'Cancelled') return 'Cancelled'
-  const out = e.meeting?.outcome?.value
-  if (out === 'Held' || out === "Client didn't join" || out === 'Rescheduled') return out
-  if (e.end <= now || e.meeting?.attendance) return 'To close'
+  if (e.cancelled) return 'Cancelled'
+  if (e.end <= now || e.meeting?.attendance) return suggestedOutcome(e.meeting?.attendance) || 'Done'
   return new Date(e.start).toDateString() === new Date(now).toDateString() ? 'Today' : 'Upcoming'
 }
 /** Minutes the client was in a 1-1 (from the meeting service), or null. */
@@ -1712,8 +1755,8 @@ export const clientMinutesOf = (e) => (isOneToOne(e?.meeting?.kind) && e.meeting
  */
 export function recordingCellOf(e, now = Date.now()) {
   if (!e || e.cancelled) return { state: 'none' }
-  if (isBulkMeetEvent(e)) { // the meet's recording, after the meet, for the people allowed (§3.2, §9.3)
-    const meet = meetById(e.bulkMeetId); if (meet?.status !== 'ended') return { state: 'none' }
+  if (isBulkMeetEvent(e)) { // the meet's recording, after the meet: Admin only (the team plays it in the Document Repository)
+    const meet = meetById(e.bulkMeetId); if (meet?.status !== 'ended' || !isAdmin()) return { state: 'none' }
     const recs = recordingsOf({ meetId: e.bulkMeetId }).filter((r) => !r.hidden); if (!recs.length) return { state: 'none' }
     const playable = recs.filter((r) => canPlayRecording(r)); const duration = recs.length === 1 ? recs[0].duration : null
     return playable.length ? { state: 'play', recs: playable, duration, count: recs.length } : { state: 'locked', duration, count: recs.length }
@@ -1775,7 +1818,7 @@ export function attendedText(f, meet) {
 }
 /** The meets in the Bulk Meet view's picker; the default is the next upcoming one, else the latest past one (§5.4). */
 export function bulkViewMeets(now = Date.now()) {
-  const list = visibleMeets().filter((m) => audienceHasSite(m.audience, SITE.key)).slice().sort((a, b) => b.start - a.start)
+  const list = visibleMeets().filter((m) => audienceHasSite(m.audience, SITE.key) && m.status !== 'cancelled').slice().sort((a, b) => b.start - a.start) // cancelled: Admin's Bulk Meets → Cancelled only
   const upcoming = list.filter((m) => m.status !== 'ended' && m.status !== 'cancelled' && m.start + m.duration * MIN > now).sort((a, b) => a.start - b.start)
   return { list, defaultId: upcoming[0]?.meetId || list.find((m) => m.status === 'ended')?.meetId || list[0]?.meetId || '' }
 }
@@ -1787,7 +1830,7 @@ export const BULK_FILTERS = [
   { key: 'to_mark', label: 'To mark', after: true, test: (r) => r.toMark > 0 },
   { key: 'attended', label: 'Attended', after: true, test: (r) => r.attended > 0 },
   { key: 'not_attended', label: "Didn't attend", after: true, test: (r) => r.registered > 0 && r.attended === 0 && r.toMark === 0 },
-  { key: 'not_followed', label: 'Not followed up', after: true, test: (r) => r.attended > 0 && r.followDue > 0 },
+
 ]
 /** The next step for one group, one text button (§5.4). */
 function nextStepOf(r, meet, now) {
@@ -1940,13 +1983,39 @@ export function nextFreeSlot(busy, duration, after = Date.now(), { excludeEventI
   }
   return null
 }
-/** The check under Attendees: { busy: [...], next } for these people at this time (a "now" meeting: the next 30 minutes). */
+/** Up to `n` starts when everyone is free, at least one meeting length (min. 30 minutes) apart, from `after`. */
+export function freeSlots(busy, duration, after, n = 3, opts = {}) {
+  const out = []; let t = after
+  while (out.length < n) { const s = nextFreeSlot(busy, duration, t, opts); if (!s) break; out.push(s); t = s + Math.max(duration, 30) * MIN }
+  return out
+}
+/**
+ * The chosen day, office hours (9:30 am–6:30 pm), for each person: their busy blocks (10 Dec 2026). The pop-up draws one
+ * line per person so the IS sees when everyone is free; a title only where the user may see that event.
+ */
+export function dayOf(busy, at, { excludeEventId = null } = {}) {
+  const d0 = new Date(at); d0.setHours(0, 0, 0, 0)
+  const from = d0.getTime() + OFFICE_FROM * MIN; const to = d0.getTime() + OFFICE_TO * MIN
+  const people = Object.entries(busy).map(([userId, list]) => ({ userId, name: uname(userId), role: db().userById(userId)?.role || '',
+    blocks: list.filter((b) => b.eventId !== excludeEventId && overlaps(b.from, b.to, from, to)).map((b) => {
+      const e = b.eventId ? db().events.find((x) => x.id === b.eventId) : null
+      const seen = e && (canManageEvent(e) || (e.attendees || []).includes(db().sessionUserId))
+      return { from: Math.max(b.from, from), to: Math.min(b.to, to), title: seen ? e.title : null }
+    }).sort((a, b) => a.from - b.from) }))
+  return { from, to, people }
+}
+/**
+ * The check under Attendees: { busy, next, slots, day } for these people at this time (a "now" meeting: the next 30
+ * minutes). slots: the next 3 times everyone is free from the start of that day (or now); day: each person's busy blocks.
+ */
 export async function availabilityFor({ attendees, start, duration, excludeEventId = null }) {
   const ids = [...new Set(attendees)].filter(Boolean)
   const st = Number.isFinite(start) ? start : Date.now(); const dur = Number(duration) || 30
   const map = await loadBusyFor(ids, Math.min(st, Date.now()), Math.max(st, Date.now()) + 9 * DAY)
   const busy = clashesIn(map, st, st + dur * MIN, { excludeEventId })
-  return { busy, next: busy.length ? nextFreeSlot(map, dur, Math.max(Date.now(), st), { excludeEventId }) : null }
+  const d0 = new Date(st); d0.setHours(0, 0, 0, 0)
+  const slots = busy.length ? freeSlots(map, dur, Math.max(Date.now(), d0.getTime() + OFFICE_FROM * MIN), 3, { excludeEventId }) : []
+  return { busy, next: busy.length ? nextFreeSlot(map, dur, Math.max(Date.now(), st), { excludeEventId }) : null, slots, day: dayOf(map, st, { excludeEventId }) }
 }
 
 // ---------------------------------------------------------------- the Send meeting link composer (§7)
@@ -1976,11 +2045,14 @@ export function composerFor({ client, memberKey, eventId = null, inviteId = null
     if (!wa.ok) return { ok: false, block: wa.block, needsRegistration: !!wa.needsRegistration, meet: wa.meet }
     const em = meetingTemplateFor({ client, template: name, memberKey, inviteId: wa.invite.id, channel: 'email' })
     const sent = inviteLinkSent(wa.invite)
+    // the last send of this person's link failed: sending it again is not held back by the 12-hour-after-call window
+    // (product owner, 14 Dec 2026; DECISION-MEET-RESEND-01)
+    const again = sent?.state === 'failed' ? { meetingLink: true } : {}
     const email = own.email || (wa.invite.emailUse === 'thisMeet' ? wa.invite.typedEmail : '')
     return { ok: true, mode: 'bulk', name: fullName(m), firstName: firstOf(m), link: wa.invite.joinLink, template: wa.template, meet: wa.meet, inviteId: wa.invite.id,
       waText: wa.text, emailText: em.ok ? em.text : '', subject: em.ok ? em.subject : '', sentBefore: sent && sent.state !== 'none' ? sent : null,
-      channels: { wa: { to: own.numbers[0] || '', block: !own.numbers[0] ? 'No WhatsApp number saved for this person.' : messagingBlockReason(client, 'wa', 'template') },
-        email: { to: email || '', block: !email ? 'No email saved for this person.' : messagingBlockReason(client, 'email', 'template') } } }
+      channels: { wa: { to: own.numbers[0] || '', block: !own.numbers[0] ? 'No WhatsApp number saved for this person.' : messagingBlockReason(client, 'wa', 'template', again) },
+        email: { to: email || '', block: !email ? 'No email saved for this person.' : messagingBlockReason(client, 'email', 'template', again) } } }
   }
   const e = eventId ? db().events.find((x) => x.id === eventId && !x.cancelled && x.clientId === client.id) : liveOneToOne(client)
   if (!e || !e.meeting?.meetLink || e.end <= Date.now()) return { ok: false, block: 'Create a 1-1 meeting for this client first.' }
@@ -2067,11 +2139,17 @@ export async function pullLive(meetId) {
   saveZoomContactsOf(meetId, r.registrants)
   return ok({ status: r.status })
 }
-/** The latest call to a client since a time: { by, at, connected }. */
-function lastCallSince(clientId, since) {
-  const c = db().calls.filter((x) => x.clientId === clientId && x.at >= since).sort((a, b) => b.at - a.at)[0]
-  return c ? { by: uname(c.madeBy) || 'Someone', byId: c.madeBy, at: c.at, connected: c.status !== 'Not Connected' } : null
+/**
+ * The calls to one registered person since a time (14 Dec 2026), newest first: made from the live board for this
+ * registration, or to one of the person's own numbers from anywhere else (the record, dialled by hand and logged).
+ */
+function personCallsSince(inv, since) {
+  const c = db().clientById(inv.clientId)
+  const mine = new Set((memberOf(c, inv.memberKey)?.contacts || []).map((x) => x.mobile))
+  return db().calls.filter((x) => x.clientId === inv.clientId && x.at >= since && (x.liveMeet ? x.liveMeet.inviteId === inv.id : mine.has(x.mobile))).sort((a, b) => b.at - a.at)
 }
+const callFact = (x) => (x ? { by: uname(x.madeBy) || 'Someone', byId: x.madeBy, at: x.at, connected: x.status !== 'Not Connected' } : null)
+const meetSince = (meet) => liveData.value[meet.meetId]?.actualStart || meet.actualStart || meet.start
 /**
  * One row per registered person of a live meet that the user may see (own for an IS, the team for TL and above, all for
  * Admin; `all` ignores the scope, for the nudge job). Each row: the live state, its line, the last call since the start,
@@ -2080,45 +2158,144 @@ function lastCallSince(clientId, since) {
 export function liveRows(meetId, now = Date.now(), { all = false } = {}) {
   const meet = meetById(meetId); if (!meet) return []
   const live = liveData.value[meetId]
-  const since = live?.actualStart || meet.actualStart || meet.start
+  const since = meetSince(meet)
   const scope = all ? null : meetScopeOwners()
   return db().meetInvites.filter((i) => i.meetId === meetId && i.state === 'active' && !i.meetCancelled).map((inv) => {
     const c = db().clientById(inv.clientId); if (!c) return null
     const owner = c.assignedTo || inv.invitedBy
     if (scope && !scope.has(owner)) return null
     const tracked = inv.linkType !== 'common' && !!inv.registrationId
-    const st = tracked ? liveStateOf(live?.byReg?.[inv.registrationId] || [], now) : { state: 'untracked', drops: 0, minutesIn: 0 }
+    const sessions = tracked ? live?.byReg?.[inv.registrationId] || [] : []
+    const st = tracked ? liveStateOf(sessions, now) : { state: 'untracked', drops: 0, minutesIn: 0 }
     const own = contactsOf(c, inv.memberKey)
+    const calls = personCallsSince(inv, since)
+    const talked = calls.some((x) => x.status !== 'Not Connected')
     return {
-      id: inv.id, inviteId: inv.id, clientId: c.id, clientName: clientName(c), personName: inv.personName, relationship: inv.relationship || '',
+      id: inv.id, inviteId: inv.id, clientId: c.id, clientName: clientName(c), stage: c.stage, personName: inv.personName, relationship: inv.relationship || '',
       owner, ownerName: uname(owner), eventId: inv.eventId || null, linkType: inv.linkType,
-      ...st, line: liveLine(st, now), lastCall: lastCallSince(c.id, since),
-      callingNow: c.callLockBy ? uname(c.callLockBy) || 'Someone' : null, canResend: !!own.numbers.length, note: inv.liveNote || null,
+      ...st, line: liveLine(st, now), sessions, lastCall: callFact(calls[0]),
+      callingNow: c.callLockBy ? uname(c.callLockBy) || 'Someone' : null, note: inv.liveNote || null,
+      // Resend link opens only after a connected call to this person (14 Dec 2026), and needs a WhatsApp number
+      hasWa: !!own.numbers.length, talked, canResend: talked && !!own.numbers.length, linkResentAt: lastLiveLinkAt(inv),
     }
   }).filter(Boolean).sort((a, b) => LIVE_GROUPS.findIndex((g) => g.key === a.state) - LIVE_GROUPS.findIndex((g) => g.key === b.state) || (a.since || 0) - (b.since || 0) || a.personName.localeCompare(b.personName))
 }
 /** Call the registered person on their own number (the usual call rules apply). */
-export function callLivePerson(inviteId) {
-  const inv = db().meetInvites.find((i) => i.id === inviteId); if (!inv) throw new RuleError('This registration no longer exists.')
-  return callInvited(inv)
+/** The number a WhatsApp message last went to, among these numbers of the family (null when none). */
+const lastWaNumber = (c, nums) => db().wa.filter((w) => w.clientId === c?.id && w.direction === 'Sent' && nums.includes(w.mobile)).sort((a, b) => b.at - a.at)[0]?.mobile || null
+/**
+ * A registered person's numbers for Call (10 Dec 2026): the number we last sent a WhatsApp to comes first and is marked,
+ * so with three numbers the IS picks; with one, Call dials it straight away.
+ */
+export function personNumbers(inviteId) {
+  const inv = db().meetInvites.find((i) => i.id === inviteId); if (!inv) return []
+  const c = db().clientById(inv.clientId); const m = memberOf(c, inv.memberKey)
+  const nums = [...new Set((m?.contacts || []).filter((x) => !x.pendingAdd && x.mobile).map((x) => x.mobile))]
+  const wa = new Set(contactsOf(c, inv.memberKey).numbers); const last = lastWaNumber(c, nums)
+  return nums.map((mobile) => ({ mobile, wa: wa.has(mobile), last: mobile === last })).sort((a, b) => Number(b.last) - Number(a.last))
 }
-/** Resend the person's own join link on WhatsApp during the meet (the approved "meet today" message, their own link). */
+/**
+ * Click-to-call a registered person from the live board, on the number chosen (14 Dec 2026). The call is a live-meet call:
+ * when it ends it is saved to Call Logs straight away (outcome "Live meet", the reason as its comment), with no call log
+ * pop-up and none of the Pool after-call rules (calls.js endCall).
+ */
+export function callLivePerson(inviteId, mobile = null) {
+  const inv = db().meetInvites.find((i) => i.id === inviteId); if (!inv) throw new RuleError('This registration no longer exists.')
+  if (!mobile) return callInvited(inv)
+  if (!personNumbers(inviteId).some((n) => n.mobile === mobile)) throw new RuleError('This number is not saved for this person.')
+  const meet = meetById(inv.meetId)
+  return startCall(db().clientById(inv.clientId), mobile, inv.personName, { live: { meetId: inv.meetId, inviteId: inv.id, topic: meet?.topic || '' } })
+}
+/** When the live reminder last went to this registration (null when never). */
+const lastLiveLinkAt = (inv) => db().wa.filter((w) => w.meetInviteId === inv.id && w.liveLink).sort((a, b) => b.at - a.at)[0]?.at || null
+/**
+ * Resend the person's own join link on WhatsApp during the meet (14 Dec 2026): only after a connected call to them, with the
+ * meet's live reminder template (chosen when the meet is created; "As we just spoke ... is live now. Join here: <their
+ * link>"), to the number we last messaged them on, else their first WhatsApp number.
+ * DECISION-MEET-LIVE-01 (default, confirm with compliance): the call just connected, so - like the link of a 1-1 meeting
+ * (DECISION-MEET-21) - the IS's 12-hour template window does not hold it back; the WhatsApp permission still applies.
+ */
 export function resendLiveLink(inviteId) {
   const inv = db().meetInvites.find((i) => i.id === inviteId); if (!inv) throw new RuleError('This registration no longer exists.')
-  const c = db().clientById(inv.clientId); const own = contactsOf(c, inv.memberKey)
+  const meet = meetById(inv.meetId); if (!meet || meet.status !== 'live') throw new RuleError('The meet is not live now.')
+  const c = db().clientById(inv.clientId); const m = memberOf(c, inv.memberKey); const own = contactsOf(c, inv.memberKey)
+  if (m?.noMeetInvites) throw new RuleError("This person doesn't want meet invitations.")
   if (!own.numbers.length) throw new RuleError('No WhatsApp number is saved for this person.')
-  const msg = sendMeetingLink({ client: c, template: 'bulk_meet_today', memberKey: inv.memberKey, channel: 'wa', to: own.numbers[0], inviteId: inv.id })
+  if (!personCallsSince(inv, meetSince(meet)).some((x) => x.status !== 'Not Connected')) throw new RuleError('Call them first. The link can be sent after a connected call.') // copy: docs/COPY_FOR_APPROVAL.md
+  const template = meet.messages?.waTemplateLive || 'bulk_meet_live_link'
+  const msg = bulkMessage(template, meet, { link: inv.joinLink || meet.commonJoinLink })
+  if (!msg) throw new RuleError('The live reminder template is not available.')
+  const to = lastWaNumber(c, own.numbers) || own.numbers[0]
+  sendWhatsApp(c, to, { template, body: msg.wa, meta: { meetInviteId: inv.id, meetId: meet.meetId, meetMemberKey: inv.memberKey, liveLink: true } }, 'template', { meetingLink: true })
   db().addActivity(c.id, 'whatsapp', `resent the join link to ${inv.personName} during the bulk meet`)
-  return msg
+  return { to }
 }
-/** A quick note on a registered person during the meet ("Can't join today"); empty clears it. */
+/**
+ * Why a registered person is not in the meet (10 Dec 2026): what they said on the reminder call ("Travelling"), during or
+ * after the meet; empty clears it. Nothing is written when they say they are joining. Shown on the live board, after the
+ * meet in Events → Bulk Meet and in the group's bulk meet on the client record.
+ */
 export function setLiveNote(inviteId, text) {
   const inv = db().meetInvites.find((i) => i.id === inviteId); if (!inv) return fail('BAD_REQUEST', 'This registration no longer exists.')
   const c = db().clientById(inv.clientId); if (!c || !(isAdmin() || canInviteFor(c))) return fail('NO_PERMISSION')
   const t = String(text || '').trim().slice(0, 120)
   inv.liveNote = t ? { text: t, by: db().sessionUserId, byName: uname(db().sessionUserId), at: Date.now() } : null
-  if (t) db().addActivity(c.id, 'event', `noted during the bulk meet for ${inv.personName}: ${t}`)
+  if (t) db().addActivity(c.id, 'event', `noted why ${inv.personName} is not in the bulk meet: ${t}`)
+  // the reason is the comment of the latest live-meet call to this person: changed here, changed there; cleared, empty
+  const log = db().calls.filter((x) => x.liveMeet?.inviteId === inv.id).sort((a, b) => b.at - a.at)[0]
+  if (log) log.comment = t
   return ok()
+}
+/**
+ * After the meet, each registered person of a group in one line (10 Dec 2026): present (minutes, rejoins, late, left early)
+ * or absent with the reason given (on the call, or when marked), or still to mark.
+ */
+export function groupAttendance(meetId, clientId) {
+  return registrationsOf(meetId, clientId).filter((i) => i.state === 'active').map((inv) => {
+    const f = inviteFacts(inv) || {}; const a = inv.attendance || {}
+    const state = f.toConfirm ? 'to_mark' : f.attended === true ? 'present' : f.attended === false ? 'absent' : 'to_mark'
+    return { id: inv.id, name: inv.personName, state, minutes: f.minutes ?? null, rejoins: a.rejoins || 0, late: !!f.late, leftEarly: !!f.leftEarly, reason: inv.liveNote?.text || a.reason || '' }
+  })
+}
+/**
+ * After the meet, one row per registered person the user may see (14 Dec 2026): who they are, which family, attended or
+ * absent (with the reason given) or still to mark, and the calls made to them during the meet. Same scope as the family
+ * list (bulkViewRows), so the two views always add up.
+ */
+export function bulkViewPeople(meetId, rows = bulkViewRows(meetId)) {
+  const meet = meetById(meetId); if (!meet) return []
+  const since = meetSince(meet)
+  return rows.flatMap((r) => groupAttendance(meetId, r.clientId).map((p) => {
+    const inv = db().meetInvites.find((i) => i.id === p.id)
+    const calls = inv ? personCallsSince(inv, since).filter((x) => x.at <= (meet.actualEnd || Infinity)) : []
+    return { ...p, inviteId: p.id, relationship: inv?.relationship || '', clientId: r.clientId, clientName: r.clientName, stage: r.stage, owner: r.owner, ownerName: r.ownerName, eventId: r.id,
+      calls: calls.length, connectedCalls: calls.filter((x) => x.status !== 'Not Connected').length, lastCall: callFact(calls[0]) }
+  })).sort((a, b) => ['to_mark', 'absent', 'present'].indexOf(a.state) - ['to_mark', 'absent', 'present'].indexOf(b.state) || a.name.localeCompare(b.name))
+}
+/**
+ * Events → Bulk Meet before the meet, one row per person (product owner, 14 Dec 2026: people, not families): each person of an
+ * interested family who may get meet invitations, with where they are -
+ *   not_registered · registering · reg_failed (the reason) · not_sent (registered, link not sent) · sent · send_failed
+ * and the one next step (Register / Retry / Send link / Retry send), which opens the family's Bulk Meet event.
+ */
+export function bulkViewPeopleBefore(meetId, rows = bulkViewRows(meetId), now = Date.now()) {
+  const meet = meetById(meetId); if (!meet) return []
+  const open = registrationOpen(meet, now); const ORDER = ['reg_failed', 'send_failed', 'not_registered', 'registering', 'not_sent', 'sent']
+  return rows.flatMap((r) => bulkEventPeople(r.e).filter((x) => !x.noInvites).map((x) => {
+    const inv = x.invite; const active = inv?.state === 'active'
+    const state = inv?.state === 'failed' ? 'reg_failed' : inv?.state === 'registering' ? 'registering' : !active ? 'not_registered'
+      : x.sent?.state === 'failed' ? 'send_failed' : x.sent?.state === 'sent' ? 'sent' : 'not_sent'
+    const next = state === 'reg_failed' ? (open ? { key: 'register', label: 'Retry' } : null) : state === 'not_registered' ? (open ? { key: 'register', label: 'Register' } : null)
+      : state === 'not_sent' ? { key: 'send', label: 'Send link' } : state === 'send_failed' ? { key: 'retry', label: 'Retry send' } : null
+    return { key: `${r.clientId}:${x.key}`, memberKey: x.key, inviteId: inv?.id || null, name: x.name, clientId: r.clientId, clientName: r.clientName, stage: r.stage, owner: r.owner, ownerName: r.ownerName, eventId: r.id,
+      state, linkType: active ? inv.linkType : null, failMessage: state === 'reg_failed' ? inv.failMessage || '' : '', sent: x.sent, registrationOpen: open, next }
+  })).sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.name.localeCompare(b.name))
+}
+/** "Present · 57 min · rejoined 2 times · left early", "Absent · Travelling", "To mark". */
+export function attendanceWords(p) {
+  if (p.state === 'present') return ['Present', p.minutes != null ? `${p.minutes} min` : '', p.rejoins ? `rejoined ${p.rejoins} time${p.rejoins === 1 ? '' : 's'}` : '', p.late ? 'late' : '', p.leftEarly ? 'left early' : ''].filter(Boolean).join(' · ')
+  if (p.state === 'absent') return p.reason ? `Absent · ${p.reason}` : 'Absent'
+  return p.reason ? `To mark · said: ${p.reason}` : 'To mark'
 }
 /** The Bulk Meet list's Call button (before the meet): the family's first person with a number. */
 export function callGroup(clientId) {
@@ -2150,46 +2327,51 @@ export async function runLiveNudges(now = Date.now()) {
 const zoomMobile = (p) => { const d = String(p || '').replace(/\D/g, ''); return d.length === 12 && d.startsWith('91') ? d.slice(2) : d.length === 10 ? d : null }
 const tenDigits = (x) => String(x || '').replace(/\D/g, '').slice(-10)
 /**
- * Zoom's participant email and phone number (when it gives them) are added to the person's record when the record does
- * not have them yet, through the usual approval (as any new number or email). One request per family for everything new
- * (a record takes one pending Mobile / Email request at a time); once per value per registration; when a request is
- * already pending for the record, it is tried again on the next read. Only the people who look after the client send it.
- * items: [{ inv, zc: { email, phone } }] of one client.
+ * Zoom's participant email and phone number (when it gives them) go straight onto the person's record, with no approval
+ * (product owner, 14 Dec 2026), when nobody in the system has them yet: not this person, nor any other record of this
+ * website.
+ * A value someone else already has is left out and said once on the record. Once per value per registration. Only the
+ * people who look after the client save it. items: [{ inv, zc: { email, phone } }] of one client.
  */
+// Investor DMS answers F3 for others and does not ask it: its own records are the check
+const mobilesElsewhere = async () => new Set()
 export async function saveZoomContacts(items) {
   const list = (items || []).filter((x) => x?.inv && x.zc && (x.zc.email || x.zc.phone))
   if (!list.length) return null
   const c = db().clientById(list[0].inv.clientId); if (!c || !(isAdmin() || canInviteFor(c))) return null
-  const changes = []; const rows = []; const marks = []
-  const stamp = Date.now().toString(36)
-  for (const [n, { inv, zc }] of list.entries()) {
+  // every mobile and email on any record of this website, with the record that holds it
+  const held = new Map()
+  for (const o of db().clients) for (const m of o.members || []) {
+    for (const x of m.contacts || []) { const k = tenDigits(x.mobile); if (k) held.set(`m:${k}`, { c: o, m }) }
+    for (const x of m.emails || []) { const k = String(x.email || '').trim().toLowerCase(); if (k) held.set(`e:${k}`, { c: o, m }) }
+  }
+  const want = []
+  for (const { inv, zc } of list) {
     const m = memberOf(c, inv.memberKey); if (!m) continue
     const done = new Set(inv.zoomSaved || [])
     const mobile = zoomMobile(zc.phone)
     const email = zc.email && validEmail(String(zc.email).trim()) ? String(zc.email).trim().toLowerCase() : null
-    const has = (key, list2, val, norm) => done.has(key) || (m[list2] || []).some((x) => norm(x) === val) || rows.some(([mm, l, r]) => mm === m && l === list2 && norm(r) === val)
-    if (mobile && !has(`m:${mobile}`, 'contacts', mobile, (x) => tenDigits(x.mobile))) {
-      const id = `zm-${stamp}-${n}`; rows.push([m, 'contacts', { id, type: 'Mobile', mobile, is_whatsapp: false }]); marks.push([inv, `m:${mobile}`])
-      changes.push({ memberKey: m.key, memberName: fullName(m), section: 'contact', rowId: id, label: 'Mobile No. (from Zoom)', old: '', new: mobile, kind: 'add', cat: 'Mobile' })
-    }
-    if (email && !has(`e:${email}`, 'emails', email, (x) => String(x.email || '').toLowerCase())) {
-      const id = `ze-${stamp}-${n}`; rows.push([m, 'emails', { id, type: 'Personal', email }]); marks.push([inv, `e:${email}`])
-      changes.push({ memberKey: m.key, memberName: fullName(m), section: 'email', rowId: id, label: 'Email Address (from Zoom)', old: '', new: email, kind: 'add', cat: 'Email' })
-    }
+    if (mobile && !done.has(`m:${mobile}`)) want.push({ inv, m, key: `m:${mobile}`, value: mobile, kind: 'mobile' })
+    if (email && !done.has(`e:${email}`)) want.push({ inv, m, key: `e:${email}`, value: email, kind: 'email' })
   }
-  if (!changes.length) return null
-  const { submitRequest } = await import('@/services/approvals')
-  for (const [m, l, row] of rows) { m[l] = m[l] || []; m[l].push({ ...row, pendingAdd: true, reqId: 'tmp-zoom' }) }
-  try {
-    const req = submitRequest({ clientId: c.id, categories: [...new Set(changes.map((x) => x.cat))], changes: changes.map(({ cat, ...rest }) => rest) })
-    for (const [m, l] of rows) for (const r of m[l]) if (r.reqId === 'tmp-zoom') r.reqId = req.id
-    for (const [inv, key] of marks) inv.zoomSaved = [...new Set([...(inv.zoomSaved || []), key])]
-    db().addActivity(c.id, 'data', `Zoom gave ${changes.map((x) => `${x.new} for ${x.memberName}`).join(', ')}: ${req.status === 'Approved' ? 'added to the record' : 'sent for approval'}`)
-    return req
-  } catch {
-    for (const [m, l] of rows) { const i = m[l].findIndex((r) => r.reqId === 'tmp-zoom'); if (i >= 0) m[l].splice(i, 1) } // a request is pending: next read
-    return null
+  if (!want.length) return null
+  const elsewhere = await mobilesElsewhere(want.filter((w) => w.kind === 'mobile' && !held.has(w.key)).map((w) => w.value))
+  const added = []; const skipped = []
+  for (const w of want) {
+    const h = held.get(w.key)
+    if (h && h.c.id === c.id && h.m === w.m) { w.inv.zoomSaved = [...new Set([...(w.inv.zoomSaved || []), w.key])]; continue } // already theirs
+    if (w.kind === 'mobile' && !h && elsewhere === null) continue // F3 could not answer: next read
+    if (h || (w.kind === 'mobile' && elsewhere.has(w.value))) { skipped.push(w); w.inv.zoomSaved = [...new Set([...(w.inv.zoomSaved || []), w.key])]; continue }
+    const id = `z${w.kind[0]}-${Date.now().toString(36)}-${added.length}`
+    if (w.kind === 'mobile') { w.m.contacts = [...(w.m.contacts || []), { id, type: 'Mobile', mobile: w.value, is_whatsapp: false, fromZoom: true }] } else { w.m.emails = [...(w.m.emails || []), { id, type: 'Personal', email: w.value, fromZoom: true }] }
+    held.set(w.key, { c, m: w.m }) // the same value for two people of the family: the first one keeps it
+    w.inv.zoomSaved = [...new Set([...(w.inv.zoomSaved || []), w.key])]
+    added.push(w)
   }
+  const said = (l) => l.map((w) => `${w.value} for ${fullName(w.m)}`).join(', ')
+  if (added.length) db().addActivity(c.id, 'data', `Zoom gave ${said(added)}: added to the record`)
+  if (skipped.length) db().addActivity(c.id, 'data', `Zoom gave ${said(skipped)}: not added, another record already has it`)
+  return added.length || skipped.length ? { added: added.length, skipped: skipped.length } : null
 }
 function saveZoomContactsOf(meetId, registrants) {
   const byClient = new Map()
@@ -2227,4 +2409,118 @@ export async function addMeetingLink(e, memberKey = null) {
   e.meeting = { kind: 'one_later', providerId: r.providerId, meetLink: r.meetLink, clientMemberKey: m.key, memberKeys: [m.key], sendClientInvite: false, duration: dur }
   db().addActivity(c.id, 'event', `created the meeting link for "${e.title}"`)
   return ok({ event: e })
+}
+
+
+// ================================================================ product owner, 9 Dec 2026 (second round)
+/** Video meetings on Google Meet: 1-1 meetings with a client and internal meetings. They record by themselves. */
+export const isVideoMeeting = (e) => isOneToOne(e?.meeting?.kind) || e?.meeting?.kind === 'internal'
+/** Where an event opens: the client's Events tab, or the Events list for an internal meeting. */
+export const eventLink = (e) => (e?.clientId ? { path: `/record/${e.clientId}`, query: { tab: 'events', event: e.id } } : { path: '/events', query: { event: e.id } })
+/** A meeting whose time has passed (or that the meeting service says has ended): only its outcome and description change. */
+export const meetingOver = (e, now = Date.now()) => !!e && !e.cancelled && ['in_person', 'one_now', 'one_later', 'internal'].includes(meetingKind(e)) && (e.end <= now || !!e.meeting?.attendance)
+/** The recording row of a meeting, in words: what the person sees inside the event. */
+export function recordingNote(e, now = Date.now()) {
+  const kind = meetingKind(e)
+  if (kind === 'in_person') return null // uploaded from the system
+  if (!isVideoMeeting(e)) return 'No recording (this meeting had no Google Meet link).'
+  if (recordingsOf({ eventId: e.id }).length) return null
+  return now - e.end > 24 * 3600000 ? 'Google Meet did not send a recording for this meeting.' : 'Google Meet records this meeting. The recording appears here by itself after the meeting, usually within an hour.'
+}
+
+// ---------------------------------------------------------------- internal meetings on Google Meet
+/** Who can be invited to an internal meeting: the same people as a 1-1 (IS: own TL and team; TL and above: own team, own senior, Admin). */
+export const internalAttendeeIds = (userId = db().sessionUserId) => allowedAttendeeIds(userId)
+export async function createInternalMeeting({ title, start, duration, attendees = [], description = '', notifications = [], clashes = [] }) {
+  if (!canCreateMeetingLink()) return fail('NO_PERMISSION', 'You do not have permission to create meeting links. Ask Admin.')
+  const me = db().me
+  const t = String(title || '').trim(); if (!t) return fail('BAD_REQUEST', 'Title is required.')
+  if (!Number.isFinite(start) || start <= Date.now()) return fail('BAD_REQUEST', 'The meeting must start in the future.')
+  const others = [...new Set(attendees.filter((id) => id !== me.id))]
+  if (!others.length) return fail('BAD_REQUEST', 'Add at least one person.')
+  const notAllowed = attendeeProblem(others); if (notAllowed) return fail('NO_PERMISSION', notAllowed)
+  const dur = Number(duration) || 30
+  const r = await MC.createOneToOneMeeting({ title: t, start, duration: dur, organiser: me.email, internalAttendeeEmails: emailsOfUsers(others), clientEmail: null, sendClientInvite: false })
+  if (!r.ok) return r
+  let id
+  try {
+    id = await transact(() => {
+      const e = createEvent({ type: 'Internal Meeting', title: t, allDay: false, start, end: start + dur * MIN, clientId: null, clientNames: [], attendees: [me.id, ...others], description,
+        notifications, reminders: (notifications || []).filter((n) => n.type === 'Notification').map((n) => (Number(n.before) || 0) * ({ minutes: 1, hours: 60, days: 1440, weeks: 10080 }[n.interval] || 1)),
+        meeting: { kind: 'internal', providerId: r.providerId, meetLink: r.meetLink, duration: dur, ...(clashes.length ? { clashes: clashes.filter((x) => others.includes(x)).map((userId) => ({ userId, at: start })) } : {}) } })
+      const stored = db().events.find((x) => x.id === e.id)
+      for (const uid of others) notify(uid, 'MEET-ADDED', `${me.name} invited you to '${t}' on ${meetDate(start)} at ${meetTime(start)} (Google Meet).${clashes.includes(uid) ? ' This clashes with another event in your calendar.' : ''}`, eventLink(stored), null, { tab: 'Events', action: { label: 'Join', url: r.meetLink } }) // copy: docs/COPY_FOR_APPROVAL.md
+      return stored.id
+    })
+  } catch (err) {
+    await MC.cancelOneToOneMeeting(r.providerId)
+    return fail('BAD_REQUEST', err.message)
+  }
+  publishBusy()
+  return ok({ event: db().events.find((x) => x.id === id) })
+}
+/** Move an internal meeting or change its people; the link stays the same. */
+export async function updateInternalMeeting(e, { start, duration, attendees, title, description, notifications }) {
+  if (!canManageEvent(e) || e.meeting?.kind !== 'internal') return fail('NO_PERMISSION')
+  const owner = e.createdBy; const me = db().sessionUserId
+  const oldDur = Math.round((e.end - e.start) / MIN)
+  const dur = Number(duration) || oldDur
+  const st = Number.isFinite(start) ? start : e.start
+  const moved = st !== e.start || dur !== oldDur
+  if (moved && st <= Date.now()) return fail('BAD_REQUEST', 'The meeting must start in the future.')
+  const others = [...new Set((attendees || e.attendees).filter((id) => id !== owner))]
+  const notAllowed = attendeeProblem(others.filter((id) => !e.attendees.includes(id))); if (notAllowed) return fail('NO_PERMISSION', notAllowed)
+  const t = String(title ?? e.title).trim() || e.title
+  const r = await MC.updateOneToOneMeeting(e.meeting.providerId, { start: st, duration: dur, title: t, internalAttendeeEmails: emailsOfUsers(others), clientEmail: null, sendClientInvite: false })
+  if (!r.ok) return r
+  const added = others.filter((id) => !e.attendees.includes(id))
+  Object.assign(e, { start: st, end: st + dur * MIN, attendees: [owner, ...others], title: t, ...(description != null ? { description } : {}), ...(notifications ? { notifications } : {}) })
+  e.meeting = { ...e.meeting, duration: dur }
+  if (moved) notify([owner, ...others].filter((id) => id !== me && !added.includes(id)), 'MEET-MOVED', `'${t}' is now on ${meetDate(st)} at ${meetTime(st)}. The link stays the same.`, eventLink(e), null, { tab: 'Events' }) // copy: docs/COPY_FOR_APPROVAL.md
+  if (added.length) notify(added, 'MEET-ADDED', `${uname(me)} invited you to '${t}' on ${meetDate(st)} at ${meetTime(st)} (Google Meet).`, eventLink(e), null, { tab: 'Events', action: { label: 'Join', url: e.meeting.meetLink } }) // copy: docs/COPY_FOR_APPROVAL.md
+  publishBusy()
+  return ok()
+}
+/** After the meeting: the description (notes), saved from the event pop-up. There is no outcome (10 Dec 2026). */
+export function saveMeetingWrapUp(e, { description = '' }) {
+  if (!canManageEvent(e) || !meetingOver(e)) return fail('NO_PERMISSION', 'This meeting cannot be changed now.')
+  const out = { descriptionSaved: false }
+  const d = String(description || '').trim()
+  if (d !== String(e.description || '').trim()) {
+    e.description = d
+    if (e.clientId) db().addActivity(e.clientId, 'meeting', `${e.description ? 'updated the notes of' : 'cleared the notes of'} the meeting "${e.title}"`)
+    out.descriptionSaved = true
+  }
+  return ok(out)
+}
+
+// ---------------------------------------------------------------- a bulk meet's recording in the Document Repository
+export const REC_FOLDER = 'Bulk Meet Recordings'
+/** "Year Ahead 2027: Where to Invest – 17 Dec 2026" */
+export const recordingDocName = (meet) => `${meet.topic} – ${meetDate(meet.start).replace(/^\w+, /, '')}`
+const blobToBase64 = (blob) => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result).split(',')[1] || ''); r.onerror = () => reject(new Error('read')); r.readAsDataURL(blob) })
+/**
+ * Admin files a bulk meet's recording in the Document Repository (folder "Bulk Meet Recordings", named after the meet and
+ * its date, every team). Each website then tells the people who had registered clients, and their seniors.
+ */
+export async function fileMeetRecording(meetId, recId, { name = '' } = {}) {
+  if (!canManageBulkMeets()) return fail('NO_PERMISSION')
+  const meet = meetById(meetId); const rec = db().meetingRecordings.find((r) => r.id === recId && r.meetId === meetId)
+  if (!meet || !rec) return fail('BAD_REQUEST', 'This recording is no longer here.')
+  const p = await recordingPlayback(rec, { download: true }); if (!p.ok) return p
+  let data; let mime
+  try { const res = await fetch(p.url); if (!res.ok) throw new Error(String(res.status)); const blob = await res.blob(); mime = blob.type || ''; data = await blobToBase64(blob) } catch { return fail('PROVIDER_DOWN', 'The recording could not be read from Zoom. Try again.') }
+  const ext = /webm/.test(mime) ? 'webm' : /wav/.test(mime) ? 'wav' : /mpeg/.test(mime) ? 'mp3' : rec.mediaType === 'video' ? 'mp4' : 'm4a'
+  const title = String(name || recordingDocName(meet)).trim().replace(/\.(webm|wav|mp3|mp4|m4a)$/i, '')
+  try {
+    await loadLibrary()
+    let folder = hubLibrary.value.folders.find((x) => !x.parentId && !x.deletedAt && x.name.toLowerCase() === REC_FOLDER.toLowerCase())
+    if (!folder) folder = await hubApi.createFolder({ name: REC_FOLDER, audience: 'All' })
+    const doc = await hubApi.uploadDoc({ folderId: folder.id, name: `${title}.${ext}`, data, audience: 'All', description: `${meet.type} meet recording · ${meetDate(meet.start)}${rec.duration ? ` · ${clockDuration(rec.duration)}` : ''}` })
+    rec.repoDocId = doc.id
+    const u = await MC.updateBulkMeet(meetId, { recordingDoc: { docId: doc.id, name: doc.name } })
+    await loadLibrary()
+    if (u.ok) await refreshMeets()
+    return ok({ doc })
+  } catch (err) { return fail('PROVIDER_DOWN', err.message || 'The Document Repository is not reachable.') }
 }

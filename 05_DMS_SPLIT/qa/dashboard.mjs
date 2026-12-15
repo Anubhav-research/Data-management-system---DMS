@@ -5,7 +5,7 @@
 // DB-12 (a new handover carrying its source) needs a throwaway copy of the data: qa/dashboard-handover.mjs.
 import fs from 'node:fs'
 import path from 'node:path'
-import { launch, openAs, go, P, I, ROLES, SHOTS, QA_DIR, check } from './lib.mjs'
+import { launch, openAs, go, P, I, ROLES, SHOTS, QA_DIR, check, env } from './lib.mjs'
 import * as R from '../packages/core-ui/src/dash/rules.js'
 /** V2 header (PROMPT_DASHBOARD_UPGRADE §4.1): the period buttons sit in the period pill's menu. */
 async function pickRange(page, r) { await page.click('[data-testid=dash-period]'); await page.waitForTimeout(250); await page.click(`[data-testid="dash-range-${r}"]`) }
@@ -41,9 +41,9 @@ check(results, 'DB-10 default period is This month', R.DEFAULT_RANGE === 'This m
 const browser = await launch()
 // each website's layout: the sections per role, the people table, the live section, where the call figures are
 const SITES = [
-  { tag: 'P', base: P, api: 'http://localhost:4101', want: { IS: 'overview,pipeline,meetings,clients,calling,messaging', TL: 'overview,pipeline,meetings,clients,calling,messaging,team', Admin: 'overview,pipeline,meetings,clients,calling,messaging,team,sources' },
+  { tag: 'P', base: P, api: `http://localhost:${env.P_API_PORT}`, want: { IS: 'overview,pipeline,meetings,clients,calling,messaging', TL: 'overview,pipeline,meetings,clients,calling,messaging,team', Admin: 'overview,pipeline,meetings,clients,calling,messaging,team,sources' },
     table: 'people', live: 'card-actions', callsTotal: '[data-testid=dash-kpi-calls] [data-value]', connected: '[data-testid=dash-kpi-open-rate]' },
-  { tag: 'I', base: I, api: 'http://localhost:4102', want: { IS: 'overview,deals,meetings,book,calling', TL: 'overview,deals,meetings,book,calling,team', Admin: 'overview,deals,meetings,book,calling,team,ops' },
+  { tag: 'I', base: I, api: `http://localhost:${env.I_API_PORT}`, want: { IS: 'overview,deals,meetings,book,calling', TL: 'overview,deals,meetings,book,calling,team', Admin: 'overview,deals,meetings,book,calling,team,ops' },
     table: 'people', live: 'card-actions', callsTotal: '[data-testid=dash-kpi-calls] [data-value]', connected: '[data-testid=dash-kpi-open-calls]' },
 ]
 // a picker row's name (Prospect DMS rows start with initials or a team letter, and end with the employee ID)

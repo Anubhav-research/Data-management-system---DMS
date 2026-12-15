@@ -121,7 +121,6 @@ export const ITEM_KINDS = {
   missedYou: { label: 'Missed-you message', to: 'Registered people still absent (never "To mark")', channels: true },
 }
 export const CHANNEL_LABEL = { wa: 'WhatsApp', email: 'Email' }
-export const channelsText = (ch) => (ch || []).map((c) => CHANNEL_LABEL[c]).join(' + ')
 let seq = 0
 const newId = (kind) => `${kind}-${Date.now().toString(36)}${(seq++).toString(36)}`
 export const newItem = (kind, fields = {}) => ({ id: newId(kind), kind, on: true, ...fields })
@@ -161,18 +160,6 @@ export function scheduleProblems(schedule, start, duration, now = Date.now(), me
 }
 /** Time change (Addendum B): every item not yet due moves with the meet. */
 export const shiftSchedule = (schedule, delta, now = Date.now(), meet = null) => (schedule || []).map((i) => (itemLocked(i, meet, now) || !Number.isFinite(i.at) ? { ...i } : { ...i, at: i.at + delta }))
-/** One simple timeline: [{ at, text, after }] in time order ("16 Dec after the meet – thank-you"). */
-export function timelineOf(schedule, start, duration) {
-  const end = start + duration * MIN
-  const short = { isReminder: 'IS reminder', isDayCall: 'IS call reminder', clientReminder: 'client reminder', thankYou: 'thank-you', missedYou: 'missed-you' }
-  return (schedule || []).filter((i) => i.on).map((i) => {
-    const after = i.kind === 'thankYou' && i.mode === 'after'
-    const t = after ? end : i.at
-    const ch = ITEM_KINDS[i.kind].channels ? ` (${channelsText(i.channels)})` : ''
-    return { at: t, after, when: after ? `${dayMonth(end)} after the meet` : `${dayMonth(t)} ${clock12(t)}`, text: `${short[i.kind]}${ch}`, kind: i.kind, id: i.id }
-  }).sort((a, b) => a.at - b.at || (a.after ? 1 : -1))
-}
-export const timelineText = (schedule, start, duration) => timelineOf(schedule, start, duration).map((x) => `${x.when} – ${x.text}`).join(' · ')
 
 // ---------------------------------------------------------------- who can invite (§2, §3)
 /**
@@ -216,6 +203,10 @@ export const BULK_TEMPLATES = [
   { name: 'bulk_meet_today', label: 'Reminder', purpose: 'reminder',
     wa: 'Dear Investor,\n\nReminder: Money Honey\'s meet "{topic}" starts {when}, {meet_time} IST.\nJoin: {join_link}\n\nMoney Honey',
     subject: 'Reminder: {topic} starts {when}, {meet_time} IST', email: 'Dear Investor,\n\nReminder: Money Honey\'s meet "{topic}" starts {when}, {meet_time} IST.\n[Join the meet]({join_link})\n\nMoney Honey' },
+  // during the live meet, after a connected call: the person's own link again (product owner, 14 Dec 2026) [draft – for approval]
+  { name: 'bulk_meet_live_link', label: 'Live reminder', purpose: 'liveReminder',
+    wa: 'Dear Investor,\n\nAs we just spoke, Money Honey\'s meet "{topic}" is live now.\nJoin here: {join_link}\n\nThis link is only for you. Please do not share it.\n\nMoney Honey',
+    subject: '{topic} is live now – join here', email: 'Dear Investor,\n\nAs we just spoke, Money Honey\'s meet "{topic}" is live now.\n[Join the meet]({join_link})\n\nThis link is only for you. Please do not share it.\n\nMoney Honey' },
   { name: 'bulk_meet_time_changed', label: 'Time changed', purpose: 'timeChanged',
     wa: 'Dear Investor,\n\nMoney Honey\'s meet "{topic}" is now on {meet_date}, {meet_time} IST.\nYour link stays the same: {join_link}\n\nMoney Honey',
     subject: 'New time: {topic} – {meet_date}, {meet_time} IST', email: 'Dear Investor,\n\nMoney Honey\'s meet "{topic}" is now on {meet_date}, {meet_time} IST.\nYour link stays the same: [Join the meet]({join_link})\n\nAdd to calendar: Google · Outlook · (.ics attached)\n\nMoney Honey' },
@@ -230,7 +221,6 @@ export const BULK_TEMPLATES = [
     subject: 'We missed you at {topic}', email: 'Dear Investor,\n\nWe missed you at Money Honey\'s meet "{topic}". Your Investment Specialist will call you with the key points.\n\nMoney Honey' },
 ]
 export const bulkTemplate = (name) => BULK_TEMPLATES.find((t) => t.name === name) || null
-export const isBulkTemplate = (name) => !!bulkTemplate(name)
 /** The email opening the Admin can edit (Step 2); the default is the fixed first line of the draft. */
 export const DEFAULT_EMAIL_INTRO = 'You are invited to Money Honey\'s {meet_type} Meet on "{topic}".'
 export const SAMPLE_LINK = 'https://zoom.example/j/88123456789?r=sample'

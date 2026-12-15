@@ -19,6 +19,7 @@ const PAGES = {
   meetings: defineAsyncComponent(() => import('@/pages/settings/MeetingSettings.vue')),
   users: defineAsyncComponent(() => import('@/pages/settings/Users.vue')),
   templates: defineAsyncComponent(() => import('@/pages/settings/Templates.vue')),
+  broadcasts: defineAsyncComponent(() => import('@/pages/settings/BroadcastSettings.vue')),
   'is-mapping': defineAsyncComponent(() => import('@/pages/settings/ISMapping.vue')),
   'pool-sources': defineAsyncComponent(() => import('@/pages/settings/PoolSources.vue')),
   import: defineAsyncComponent(() => import('@/pages/settings/Import.vue')),

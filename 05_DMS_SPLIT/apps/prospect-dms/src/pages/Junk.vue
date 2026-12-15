@@ -4,7 +4,7 @@
 // (advisor pick, 1500 all-or-nothing).
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { Button, Dropdown, dialog, toast } from 'frappe-ui'
+import { Button, dialog, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { useList } from '@/composables/useList'
 import { fullName } from '@/services/lifecycle'

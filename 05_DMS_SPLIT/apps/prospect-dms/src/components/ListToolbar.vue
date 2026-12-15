@@ -1,7 +1,7 @@
 <script setup>
 // Standard list toolbar (GEN-005, DMS_01 §6): search + quick filters left; refresh, Filter, Sort, ⋯ right.
 // Filter and Sort are ports of Frappe CRM Filter.vue / SortBy.vue (components/list/FilterPanel, SortPanel).
-import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { Button, Dropdown, TextInput } from 'frappe-ui'
 import QuickSelect from './QuickSelect.vue'
 import DateFilter from './DateFilter.vue'

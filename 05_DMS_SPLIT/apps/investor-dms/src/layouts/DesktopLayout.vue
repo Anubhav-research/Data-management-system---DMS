@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref } from 'vue'
 import { useDb } from '@/stores/db'
 import AppSidebar from './AppSidebar.vue'
 import NotificationsPanel from './NotificationsPanel.vue'

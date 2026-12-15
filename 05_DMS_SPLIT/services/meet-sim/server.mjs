@@ -10,11 +10,11 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { loadEnv, serve, send, readBody, readJson, writeJson, serveFile } from '../lib/common.mjs'
+import { loadEnv, dataDirOf, serve, send, readBody, readJson, writeJson, serveFile } from '../lib/common.mjs'
 
 const env = loadEnv()
 const DIR = path.dirname(fileURLToPath(import.meta.url))
-const FILE = path.join(DIR, 'data', 'meet-db.json')
+const FILE = path.join(dataDirOf('meet-sim'), 'meet-db.json')
 const SAMPLES = path.join(DIR, 'samples')
 const MIN = 60000
 const SITES = { [env.P_API_KEY]: 'prospect', [env.I_API_KEY]: 'investor' }
@@ -133,6 +133,7 @@ function cleanMessages(b) {
   const w = b?.waVars || {}; const e = b?.email || {}
   return {
     waTemplatePersonal: str(b?.waTemplatePersonal || 'bulk_meet_invite_personal', 60), waTemplateCommon: str(b?.waTemplateCommon || 'bulk_meet_invite_common', 60),
+    waTemplateLive: str(b?.waTemplateLive || 'bulk_meet_live_link', 60), // Resend link during the live meet (14 Dec 2026)
     waVars: { topic: str(w.topic, 160), agendaLine: str(w.agendaLine, 160), hostedBy: str(w.hostedBy, 120) },
     email: { subject: str(e.subject, 200), intro: String(e.intro ?? '').slice(0, 1000), agenda: String(e.agenda ?? '').slice(0, 1500) },
   }
@@ -151,10 +152,11 @@ function cleanSchedule(list) {
 const locked = (i, m, now = Date.now()) => (i.kind === 'thankYou' && i.mode === 'after' ? m.status === 'ended' || m.status === 'cancelled' : Number.isFinite(i.at) && i.at <= now)
 /** Admin's answer to "Send a … message to N registered clients?" (Addendum B). Each website sends to its own people. */
 function cleanNotice(n) {
-  if (!n || !n.send) return { send: false, at: Date.now() }
+  const notifyIs = n?.notifyIs !== false // the IS involved are told (the cancel pop-up's tick)
+  if (!n || !n.send) return { send: false, notifyIs, at: Date.now() }
   const channels = (n.channels || []).filter((c) => c === 'wa' || c === 'email')
   if (!channels.length) throw fail('BAD_REQUEST', 'Choose at least one channel for the message.')
-  return { send: true, channels, subject: str(n.subject, 200), body: String(n.body ?? '').slice(0, 2000), at: Date.now() }
+  return { send: true, notifyIs, channels, subject: str(n.subject, 200), body: String(n.body ?? '').slice(0, 2000), at: Date.now() }
 }
 function createBulkMeet(req, b) {
   needManager(req, 'create a bulk meet')
@@ -187,6 +189,8 @@ function updateBulkMeet(req, id, b) {
   if (m.status === 'cancelled') throw fail('MEET_CANCELLED', 'This bulk meet was cancelled.')
   // "Share recording with all users" (§4.4, default off) can be switched at any time, also after the meet
   if (b.recordingShared !== undefined) m.recordingShared = !!b.recordingShared
+  // product owner, 9 Dec 2026: Admin files the recording in the Document Repository; each website tells its own people
+  if (b.recordingDoc !== undefined) m.recordingDoc = b.recordingDoc && typeof b.recordingDoc === 'object' ? { docId: str(b.recordingDoc.docId, 40), name: str(b.recordingDoc.name, 200), at: Date.now() } : null
   // V3: the common link for people without email can be allowed or stopped while the meet is still to come
   if (b.allowCommonLink !== undefined) { if (m.status !== 'scheduled') throw fail('BAD_REQUEST', 'A meet that has started or ended cannot be changed.'); m.allowCommonLink = !!b.allowCommonLink }
   const keys = ['type', 'topic', 'start', 'duration', 'hostedBy', 'speakers', 'agenda', 'audience', 'whoCanInvite', 'registrationClosesAt', 'messages', 'schedule']
@@ -229,7 +233,6 @@ function cancelBulkMeet(req, id, b) {
   const m = meetById(id)
   if (m.status === 'ended') throw fail('BAD_REQUEST', 'A meet that has ended cannot be cancelled.')
   if (m.status === 'cancelled') return { status: m.status }
-  if (!str(b.reason, 300)) throw fail('BAD_REQUEST', 'A reason is required.')
   m.status = 'cancelled'; m.cancelReason = str(b.reason, 300); m.cancelledAt = Date.now(); m.updatedAt = Date.now()
   m.cancelNotice = cleanNotice(b.notice)
   for (const r of db.registrations.filter((x) => x.meetId === id && x.status === 'approved')) { r.status = 'cancelled'; r.cancelledAt = Date.now() } // §4.3
@@ -573,9 +576,11 @@ serve({
     ['POST', /^\/console\/free-busy$/, consoleAct(async (req) => { const b = await readBody(req); if (b.clear) { db.freeBusy = {}; return } db.freeBusy = db.freeBusy || {}; const k = String(b.email || '').toLowerCase(); (db.freeBusy[k] = db.freeBusy[k] || []).push({ from: num(b.from), to: num(b.to) }) })],
     ['GET', /^\/console\/state$/, (req, res) => send(res, 200, { ...db, tokens: undefined })],
     ['POST', /^\/console\/meets\/([\w-]+)\/start$/, consoleAct(async (req, m) => {
-      const x = meetById(m[1]); if (x.status !== 'scheduled') throw fail('BAD_REQUEST', `The meet is ${x.status}.`)
+      const x = meetById(m[1]); if (x.status !== 'scheduled' && x.status !== 'live') throw fail('BAD_REQUEST', `The meet is ${x.status}.`) // a live meet starts again (demo:live --restart)
       const b = await readBody(req).catch(() => ({})); const ago = Math.max(0, Math.min(180, Number(b?.minutesAgo) || 0))
+      const again = x.status === 'live'
       x.status = 'live'; x.actualStart = Date.now() - ago * MIN
+      if (again) x.start = Math.floor(x.actualStart / MIN) * MIN // the demo meet starting again: its date and time move with it
     })],
     // demo data only: a bulk meet on any date (the contract route refuses a start in the past)
     ['POST', /^\/console\/meets$/, consoleAct(async (req) => {

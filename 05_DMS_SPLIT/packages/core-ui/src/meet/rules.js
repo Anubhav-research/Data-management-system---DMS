@@ -4,10 +4,9 @@
 /** §3: the required choice when an event is a Video Conference. Labels and help are listed in docs/COPY_FOR_APPROVAL.md. */
 // PROMPT_MEETINGS_V2 §8.1: the bulk meet is no longer a Video Conference choice; interest is a tick on any client event.
 export const VC_KINDS = [
-  { value: 'one_now', label: '1-1 meeting now', help: 'Start a Google Meet now with your TL / Admin' },
+  { value: 'one_now', label: '1-1 meeting now', help: 'Start a Google Meet now' },
   { value: 'one_later', label: '1-1 meeting later', help: 'Schedule a Google Meet for later' },
 ]
-export const MEETING_LABEL = { monthly: 'Bulk meet', one_now: '1-1 meeting', one_later: '1-1 meeting', in_person: 'In-person', legacy: 'Video conference' }
 export const isOneToOne = (kind) => kind === 'one_now' || kind === 'one_later'
 /** An event's meeting kind: Video Conference events made before this change have none and read as "Video conference". */
 export function meetingKind(e) {

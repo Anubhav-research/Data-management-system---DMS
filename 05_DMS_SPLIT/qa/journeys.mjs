@@ -235,7 +235,7 @@ await step('A3 VP creates personal Prospect (assignee = self only)', async () =>
   await page.getByRole('button', { name: 'Create' }).click(); await w(500)
   const field = page.locator('[role=dialog]').last().locator('div', { has: page.locator('label:text-is("Assigned to")') }).last()
   await field.locator('button, [role=combobox]').first().click(); await w(300)
-  const opts = await page.getByRole('option').count(); if (opts !== 1) throw new Error('assignee options ' + opts)
+  const opts = await page.locator('[role=listbox] [role=option]').count(); if (opts !== 1) throw new Error('assignee options ' + opts)
   await page.keyboard.press('Escape'); await w(200); await page.keyboard.press('Escape')
 })
 await step('A4 Admin Pool Junk with comment', async () => {

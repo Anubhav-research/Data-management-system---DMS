@@ -83,9 +83,3 @@ export function fig(label, ids, open, extra = {}) {
   const sub = extra.sub ?? (value !== list.length ? `in ${list.length} record${list.length === 1 ? '' : 's'}` : undefined)
   return { label, value, ids: list, listCount: list.length, drill: open ? open(list, extra.drillLabel || label) : null, ...extra, sub }
 }
-/** A period figure: this period, with the change against the previous one. `bad` = a rise is bad (red). */
-export function figP(label, ids, prevIds, open, extra = {}) {
-  const f = fig(label, ids, open, extra)
-  const was = extra.prevValue ?? new Set(prevIds).size
-  return { ...f, delta: change(f.value, was), bad: !!extra.bad }
-}

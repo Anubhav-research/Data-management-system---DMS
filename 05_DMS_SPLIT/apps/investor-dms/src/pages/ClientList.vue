@@ -24,6 +24,8 @@ import StatusDot from '@/components/StatusDot.vue'
 import SilentFilterBar from '@/components/SilentFilterBar.vue'
 import PersonFormModal from '@/components/modals/PersonFormModal.vue'
 import AdvisorPicker from '@/components/modals/AdvisorPicker.vue'
+import AddToListDialog from '@/components/broadcast/AddToListDialog.vue'
+import { useBroadcastAdd } from '@/composables/useBroadcastAdd'
 
 const props = defineProps({ stage: String })
 const db = useDb(); const router = useRouter(); const route = useRoute()
@@ -31,7 +33,7 @@ const short = Object.fromEntries(PRODUCT_INTEREST.map((p) => [p.key, p.short]))
 const title = { Prospect: 'Prospects', Lead: 'Leads', Investor: 'Investors' }[props.stage]
 
 // each client's next event / scheduled deal, worked out once per list build (thousands of rows)
-const nextEvents = () => { const t = now(); return earliestPer(db.events, (e) => e.clientId, (e) => e.start, (e) => !e.cancelled && e.start > t) }
+const nextEvents = () => { const t = now(); return earliestPer(db.events, (e) => e.clientId, (e) => e.start, (e) => !e.cancelled && e.type !== 'Bulk Meet' && e.start > t) } // bulk meet interest is not an event (10 Dec 2026)
 const nextDeals = () => earliestPer(db.deals, (d) => d.clientId, (d) => d.start, (d) => d.status === 'Scheduled')
 const source = () => {
   const ids = visibleUserIds(); const next = nextEvents(); const deals = nextDeals()
@@ -64,7 +66,7 @@ const quick = computed(() => (props.stage === 'Investor' ? [
   { key: 'callStatus', label: 'Call Status', options: ['Followup', 'Not Interested', 'Wrong Number', 'Disconnected'] },
   ...(isSupervisor() ? [{ key: 'assignedTo', label: 'Assigned to', multiple: true, searchable: true, options: db.users.filter((u) => visibleUserIds().includes(u.id) && u.role !== 'Admin').map((u) => ({ label: u.name, sub: u.mhf_id, value: u.id })) }] : []),
 ]))
-const columns = computed(() => {
+const baseColumns = computed(() => {
   const sup = isSupervisor()
   if (props.stage === 'Investor') return [
     // same style as Junk / Unassigned (product owner, 14 Nov 2026): related values share a cell, and each part of a
@@ -81,8 +83,10 @@ const columns = computed(() => {
     ...(sup ? [{ key: 'assignedTo', label: 'Assigned to' }] : []),
   ]
 })
+// broadcasts (§3): a trailing cell for the rows still highlighted after an add (primary has no WhatsApp number)
+const columns = computed(() => [...baseColumns.value, ...(bc.anyFlagged.value ? [{ key: 'bcNoWa', label: '' }] : [])])
 const filterFields = computed(() => {
-  if (props.stage !== 'Investor') return columns.value.map((c) => ({ key: c.key === 'assignedTo' ? 'assignedName' : c.key, label: c.label }))
+  if (props.stage !== 'Investor') return baseColumns.value.map((c) => ({ key: c.key === 'assignedTo' ? 'assignedName' : c.key, label: c.label }))
   const sup = isSupervisor()
   return [
     { key: 'cid', label: 'Client ID' }, ...(sup ? [{ key: 'dataCode', label: 'Data Code' }] : []), { key: 'name', label: 'Name' }, { key: 'mobile', label: 'Mobile No.' },
@@ -92,7 +96,7 @@ const filterFields = computed(() => {
     ...(sup ? [{ ...ADVISORS_FIELD, label: 'IS So Far' }, { key: 'sourceName', label: 'Source IS' }, { key: 'assignedName', label: 'Assigned to' }] : []),
   ]
 })
-const sortFields = computed(() => (props.stage === 'Investor' ? filterFields.value : columns.value.map((c) => ({ key: c.key, label: c.label }))))
+const sortFields = computed(() => (props.stage === 'Investor' ? filterFields.value : baseColumns.value.map((c) => ({ key: c.key, label: c.label }))))
 const statusTheme = { Active: 'green', Inactive: 'gray', Prospect: 'blue', Followup: 'blue', Interested: 'green', 'Not Interested': 'red', 'Passive Communication': 'violet', Disconnected: 'gray', 'Wrong Number': 'amber' }
 const remClass = (d) => (d <= 7 ? 'text-ink-red-6 font-semibold' : d <= 30 ? 'text-ink-amber-7' : '')
 
@@ -105,9 +109,17 @@ const pendingNew = computed(() => (props.stage === 'Prospect' ? myPendingApprova
 function openReview(req) { reviewReq.value = req; reviewOpen.value = true }
 onMounted(() => { if (route.query.review) { const r = db.approvals.find((a) => a.id === route.query.review); if (r) openReview(r) } })
 const myRequests = computed(() => db.approvals.filter((a) => a.category === 'New Prospect' && a.requestedBy === db.sessionUserId && a.status === 'Pending'))
+// the approval banners close with × (10 Dec 2026): hidden for this session until a new request comes in
+const hiddenBanners = ref((() => { try { return JSON.parse(sessionStorage.getItem('dms-banners-hidden') || '{}') } catch { return {} } })())
+const bannerKey = (list) => list.map((r) => r.id).sort().join(',')
+const bannerShown = (name, list) => list.length > 0 && hiddenBanners.value[name] !== bannerKey(list)
+function hideBanner(name, list) { hiddenBanners.value = { ...hiddenBanners.value, [name]: bannerKey(list) }; try { sessionStorage.setItem('dms-banners-hidden', JSON.stringify(hiddenBanners.value)) } catch { /* storage blocked */ } }
 
 // Admin bulk actions (X04 BULK_ACTIONS, D06 §6.2.1)
 const selection = ref([])
+// Broadcasts (PROMPT_BROADCAST.md §3): everyone picks Investor rows to add their primaries to a broadcast list; the
+// Admin "Assign to" stays under "⋯"
+const bc = useBroadcastAdd(selection, L)
 const pickOpen = ref(false)
 function bulkReassign(advisorId) {
   try {
@@ -120,9 +132,9 @@ function bulkReassign(advisorId) {
 const junkOpen = ref(false)
 function doJunk() {} // no Junk from the Investor list
 // Investors: Assign to only. No Release to Pool (no path back to Prospect DMS) and no Junk (only from Unassigned) - split prompt §7.2.2
-const bulkMenu = computed(() => [
+const bulkMenu = computed(() => (!isAdmin() ? [] : [
   { label: 'Assign to', icon: 'lucide-user-plus', onClick: () => (pickOpen.value = true) },
-])
+]))
 </script>
 <template>
   <div class="flex h-full flex-col">
@@ -131,18 +143,20 @@ const bulkMenu = computed(() => [
         <Button v-if="canCreate" variant="solid" icon-left="lucide-plus" label="Create" @click="createOpen = true" />
       </template>
     </PageHeader>
-    <div v-if="pendingNew.length" class="flex flex-wrap items-center gap-2 border-b bg-surface-amber-1 px-5 py-2 text-sm text-ink-amber-8">
+    <div v-if="bannerShown('pending', pendingNew)" class="flex flex-wrap items-center gap-2 border-b bg-surface-amber-1 px-5 py-2 text-sm text-ink-amber-8" data-testid="banner-pending">
       <span class="lucide-badge-check size-4" />{{ pendingNew.length }} new Prospect request(s) pending your approval:
       <Button v-for="r in pendingNew" :key="r.id" size="sm" :label="`Review ${r.payload.client.members[0].first_name}`" @click="openReview(r)" />
+      <button type="button" class="ml-auto rounded p-1 hover:bg-surface-amber-2" aria-label="Close" title="Not now" data-testid="banner-close" @click="hideBanner('pending', pendingNew)"><span class="lucide-x block size-4" /></button>
     </div>
-    <div v-if="myRequests.length" class="flex flex-wrap items-center gap-2 border-b bg-surface-gray-1 px-5 py-1.5 text-sm text-ink-gray-6">
+    <div v-if="bannerShown('mine', myRequests)" class="flex flex-wrap items-center gap-2 border-b bg-surface-gray-1 px-5 py-1.5 text-sm text-ink-gray-6">
       <span class="lucide-hourglass size-3.5" />Your Prospect requests awaiting approval:
       <button v-for="r in myRequests" :key="r.id" class="underline" @click="openReview(r)">{{ r.payload.client.members[0].first_name }}</button>
+      <button type="button" class="ml-auto rounded p-1 hover:bg-surface-gray-3" aria-label="Close" title="Not now" @click="hideBanner('mine', myRequests)"><span class="lucide-x block size-3.5" /></button>
     </div>
     <ListToolbar v-model:search="search" v-model:quick-values="quickValues" v-model:advanced="advanced" v-model:sort="sort"
       placeholder="Search Name or Mobile" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="refresh" />
     <SilentFilterBar v-if="silentIds" :count="rows.length" @clear="clearSilent" />
-    <DataTable :bulk-options="bulkMenu" v-model:selection="selection" :columns="columns" :rows="rows" :loading="loading" :selectable="isAdmin()"
+    <DataTable :bulk-options="bulkMenu" v-model:selection="selection" :columns="columns" :rows="rows" :loading="loading" :selectable="isAdmin() || stage === 'Investor'" :row-class="bc.rowClass"
       :empty-text="`No ${title.toLowerCase()} found`" @row-click="(r) => router.push(`/record/${r.id}`)">
       <template #cell-name="{ row }"><UserChip :name="row.name" full /><span class="sr-only">{{ row.name }}</span></template>
       <template #cell-mobile="{ row }"><span class="tabular">{{ fmtMobile(row.mobile) }}</span></template>
@@ -175,7 +189,15 @@ const bulkMenu = computed(() => [
       <template #cell-rem="{ row }"><span class="tabular" :class="remClass(row.rem)">{{ row.rem ?? '-' }}</span></template>
       <template #cell-sourceIs="{ row }"><UserChip :user-id="row.sourceIs" /></template>
       <template #cell-assignedTo="{ row }"><UserChip :user-id="row.assignedTo" /></template>
+      <template #cell-bcNoWa="{ row }">
+        <span v-if="bc.isFlagged(row)" class="flex items-center gap-2 whitespace-nowrap" data-testid="bc-nowa-row">
+          <span class="rounded-full bg-surface-amber-2 px-2 py-0.5 text-xs text-ink-amber-8">No WhatsApp number</span>
+          <button type="button" class="text-sm font-medium text-ink-amber-8 underline" @click.stop="bc.openData(row)">Add in Data</button>
+        </span>
+      </template>
+      <template v-if="stage === 'Investor'" #bulk><Button variant="solid" icon-left="lucide-megaphone" label="Add to broadcast list" data-testid="bc-add-btn" @click="bc.start" /></template>
     </DataTable>
+    <AddToListDialog v-model:open="bc.open.value" :client-ids="bc.ids.value" @added="bc.added" />
     <PersonFormModal v-model:open="createOpen" mode="prospect" />
     <PersonFormModal v-if="reviewReq" v-model:open="reviewOpen" mode="prospect" :request="reviewReq" />
     <AdvisorPicker v-model:open="pickOpen" :count="selection.length" title="Assign to" @pick="bulkReassign" />

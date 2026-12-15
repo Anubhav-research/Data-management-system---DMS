@@ -102,8 +102,16 @@ export function serve({ name, port, host, routes, onRequest }) {
   return server
 }
 
+/**
+ * Where a service keeps its data: services/<name>/data, or <DMS_DATA_ROOT>/<name> for the private copy the QA suites run
+ * on (npm run qa:all), so tests never touch the demo someone is using.
+ */
+export const dataDirOf = (name) => (process.env.DMS_DATA_ROOT ? path.join(process.env.DMS_DATA_ROOT, name) : path.join(ROOT, 'services', name, 'data'))
+/** Pid files and logs: .run, or DMS_RUN_DIR for the QA copy. */
+export const runDir = () => process.env.DMS_RUN_DIR || path.join(ROOT, '.run')
+
 export function writePid(name) {
-  const dir = path.join(ROOT, '.run'); fs.mkdirSync(dir, { recursive: true })
+  const dir = runDir(); fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, name + '.pid'), String(process.pid))
   const clean = () => { try { fs.unlinkSync(path.join(dir, name + '.pid')) } catch {} process.exit(0) }
   process.on('SIGINT', clean); process.on('SIGTERM', clean)

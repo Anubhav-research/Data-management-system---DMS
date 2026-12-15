@@ -5,6 +5,7 @@
 //  review=request   - approver view (Fig 12221 / 30305): approval flow footer + Reject / Approve; fields editable.
 import { ref, computed, watch } from 'vue'
 import { Dialog, Button, FormControl, Checkbox, toast } from 'frappe-ui'
+import PersonSelect from '@mh/core-ui/components/PersonSelect.vue'
 import { useDb } from '@/stores/db'
 import { GENDERS, CONTACT_TYPES, ADDRESS_TYPES, RELATIONSHIPS } from '@/data/masters'
 import { submitRequest, approve, reject, isMyTurn } from '@/services/approvals'
@@ -37,7 +38,7 @@ const reviewing = computed(() => !!props.request)
 const canDecide = computed(() => props.request && props.request.status === 'Pending' && isMyTurn(props.request))
 // VP and President create Prospects for their own (personal) book only (product owner, 06 Nov 2026)
 const personalOnly = computed(() => ['VP', 'President'].includes(db.me?.role))
-const assignees = computed(() => db.users.filter((u) => u.active && u.role !== 'Admin' && (personalOnly.value ? u.id === db.sessionUserId : db.me.role === 'Admin' || visibleUserIds().includes(u.id))).map((u) => ({ label: `${u.name} (${u.role})`, value: u.id })))
+const assignees = computed(() => db.users.filter((u) => u.active && u.role !== 'Admin' && (personalOnly.value ? u.id === db.sessionUserId : db.me.role === 'Admin' || visibleUserIds().includes(u.id))))
 const title = computed(() => (props.mode === 'member' ? 'Add Group Member' : 'Create Prospect'))
 
 function validate() {
@@ -141,7 +142,7 @@ const addRow = (k, row, max) => { if (!max || f.value[k].length < max) f.value[k
           <p v-if="errors.addresses" class="mt-1 text-sm text-ink-red-7">{{ errors.addresses }}</p>
         </section>
         <div v-if="mode === 'prospect'" class="ml-auto w-72">
-          <FormControl v-model="f.assignedTo" label="Assigned to" required type="select" :options="assignees" :error="errors.assignedTo" />
+          <PersonSelect v-model="f.assignedTo" label="Assigned to" required :people="assignees" :users="db.users" :me-id="db.sessionUserId" :error="errors.assignedTo" />
           <p class="mt-1 text-xs text-ink-gray-5">Current Prospect + Lead count: {{ plCount(f.assignedTo) }} / 1500</p>
         </div>
       </div>

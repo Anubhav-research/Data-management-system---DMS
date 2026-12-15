@@ -7,10 +7,10 @@ import { useRoute, useRouter } from 'vue-router'
 import { Dropdown, Tooltip, Badge, dialog, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { NAV } from '@/services/access'
+import { waitingForMe } from '@/services/broadcasts'
 import { openSettings } from '@/composables/settings'
 import { unreadCount, notify } from '@/services/notify'
 import { unreadCirculars, watchCirculars, loadLibrary, quizzes, newQuizzes } from '@mh/core-ui/content/hub.js'
-import { ROLE_LABEL } from '@/data/masters'
 import { generateWarnings } from '@/services/lifecycle'
 import { SITE } from '@/site'
 
@@ -38,7 +38,7 @@ watch(() => quizzes.value.items, (items) => {
     notify(me.id, 'QUIZ', `New quiz: ${q.title}.`, { path: '/quiz', query: { play: q.id } })
   }
 })
-const badge = (n) => (n.key === 'notifications' ? unread.value : n.key === 'circulars' ? unreadCirculars.value : 0)
+const badge = (n) => (n.key === 'notifications' ? unread.value : n.key === 'circulars' ? unreadCirculars.value : n.key === 'broadcasts' ? waitingForMe() : 0)
 
 function switchTo(u) {
   db.login(u.id); generateWarnings(u.id)

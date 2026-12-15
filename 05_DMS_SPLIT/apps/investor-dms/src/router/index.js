@@ -9,11 +9,14 @@ const routes = [
   { path: '/', redirect: SITE.home }, // landing page: OPEN_QUESTIONS A7
   { path: '/dashboard', name: 'Dashboard', component: () => import('@/pages/Dashboard.vue') },
   // design review page: every dashboard component in every state (Admin only, not in the sidebar; PROMPT_DASHBOARD_REDESIGN.md §2.4)
-  { path: '/dashboard-lab', name: 'DashboardLab', component: () => import('@mh/core-ui/components/dash/lab/DashboardLab.vue'), props: { accent: 'i' } },
   // Prospect DMS addresses (/pool, /prospects, /leads, /investor-family) don't exist here: Invalid page (split prompt §7.1)
   { path: '/investors', name: 'Investors', component: () => import('@/pages/ClientList.vue'), props: { stage: 'Investor' } },
   { path: '/record/:id', name: 'Record', component: () => import('@/pages/ClientRecord.vue'), props: true },
   { path: '/unassigned', name: 'Unassigned', component: () => import('@/pages/Unassigned.vue') },
+  // broadcasts (PROMPT_BROADCAST.md §2, §5): Lists · Requests · Sent, one list's people, one broadcast's report
+  { path: '/broadcasts', name: 'Broadcasts', component: () => import('@/pages/Broadcasts.vue') },
+  { path: '/broadcasts/list/:id', name: 'BroadcastList', component: () => import('@/pages/BroadcastList.vue'), props: true },
+  { path: '/broadcasts/report/:id', name: 'BroadcastReport', component: () => import('@/pages/BroadcastReport.vue'), props: true },
   { path: '/junk', name: 'Junk', component: () => import('@/pages/Junk.vue') },
   { path: '/deals', name: 'Deals', component: () => import('@/pages/Deals.vue') },
   { path: '/notes', name: 'Notes', component: () => import('@/pages/Notes.vue') },
@@ -51,6 +54,11 @@ router.beforeEach((to, from) => {
   const db = useDb()
   if (to.meta.public) { showSettings.value = false; return true } // a fresh sign-in starts without the modal
   if (!db.me) return { name: 'Login', query: { next: to.fullPath } }
+  // the bulk meet pages are Admin's (product owner, 9 Dec 2026): everyone else lands on their own Bulk Meet list in Events
+  if (to.path.startsWith('/bulk-meets/') && db.me.role !== 'Admin') {
+    const id = to.path.split('/')[2]
+    return { path: '/events', query: { view: 'bulk', ...(id && id !== 'new' ? { meet: id } : {}) }, replace: true }
+  }
   if (to.name !== 'Invalid' && !canAccessPath(to.path)) {
     // GEN-004: same message for forbidden and non-existent pages; URL is kept
     return { name: 'Invalid', params: { pathMatch: to.path.slice(1).split('/') }, replace: true }

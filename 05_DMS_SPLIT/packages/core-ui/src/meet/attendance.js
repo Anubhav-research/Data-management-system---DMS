@@ -71,7 +71,7 @@ export function oneToOneAttendance(res, { internalEmails, clientEmail, s }) {
 /** DECISION-MEET-V1-11 (default, confirm): closing a 1-1 / in-person meeting, never blocking. */
 export const OUTCOMES = ['Held', "Client didn't join", 'Rescheduled', 'Cancelled']
 /** The outcome a 1-1 is pre-filled with from its attendance (§7). */
-export const suggestedOutcome = (att) => (!att ? null : att.client.joined === true ? 'Held' : att.client.joined === false ? "Client didn't join" : null)
+export const suggestedOutcome = (att) => (!att?.client ? null : att.client.joined === true ? 'Held' : att.client.joined === false ? "Client didn't join" : null)
 
 /** §8.2: the files a recording may be, and how to tell audio from video. DECISION-MEET-V1-08 limits come from settings. */
 export const RECORDING_ACCEPT = '.m4a,.mp3,.aac,.wav,.ogg,.amr,.3gp,.webm,.mp4,.mov,audio/*,video/*'

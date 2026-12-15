@@ -2,7 +2,7 @@
 // The phone system (Asterisk/AMI) and WhatsApp/email gateways are simulated.
 import { useDb } from '@/stores/db'
 import { LIMITS, WINDOW_OUTCOMES, EVENT_REQUIRED_OUTCOMES } from '@/data/masters'
-import { now, DAY } from '@/utils/format'
+import { now } from '@/utils/format'
 import { RuleError, clientName, fullName } from './lifecycle'
 import { hasSwitch, isAdmin, approvalChain } from './access'
 import { notify } from './notify'
@@ -14,14 +14,17 @@ export function phoneBook(c) {
   return c.members.map((m) => ({ name: fullName(m), tag: m.relationship === 'Primary' ? 'PRIMARY' : (m.relationship || 'Other').toUpperCase(), numbers: m.contacts.filter((x) => x.mobile && !x.pendingAdd).map((x) => x.mobile), key: m.key }))
 }
 
-/** One call at a time per client or group (D04 §2.4). */
-export function startCall(c, mobile, personName) {
+/**
+ * One call at a time per client or group (D04 §2.4). `live`: a call from the live bulk meet board
+ * ({ meetId, inviteId, topic }), saved without the call log pop-up when it ends (endCall).
+ */
+export function startCall(c, mobile, personName, { live = null } = {}) {
   if (db().activeCall) throw new RuleError('You are already on a call.')
   if (c.stage !== 'Investor') throw new RuleError('Only Investors can be called.')
   if (db().pendingLog) throw new RuleError('Please complete your incomplete call log first.')
   if (c.callLockBy && c.callLockBy !== db().sessionUserId) throw new RuleError('Someone else is already on a call with this client or group.')
   c.callLockBy = db().sessionUserId
-  db().activeCall = { clientId: c.id, mobile, personName: personName || clientName(c), startedAt: now(), minimized: false, direction: 'Outbound' }
+  db().activeCall = { clientId: c.id, mobile, personName: personName || clientName(c), startedAt: now(), minimized: false, direction: 'Outbound', ...(live ? { live } : {}) }
 }
 
 /** End the simulated call. connected=false -> auto-saved with reason, no pop-up (CALL-005). */
@@ -32,6 +35,7 @@ export function endCall({ connected, reason = 'Busy' }) {
   db().activeCall = null
   const duration = Math.max(connected ? 1 : 0, Math.round((now() - call.startedAt) / 1000))
   const base = { clientId: c.id, stageAtCall: c.stage, direction: call.direction, mobile: call.mobile, at: call.startedAt, duration: connected ? duration : 0, madeBy: db().sessionUserId, recording: connected }
+  if (call.live) return endLiveMeetCall(c, call, base, connected, reason)
   if (!connected) {
     const log = { id: db().nextId('CL'), ...base, status: 'Not Connected', subStatus: reason, clientName: call.personName, comment: '' }
     db().calls.push(log)
@@ -66,6 +70,24 @@ export function logManualCall(c, { direction, mobile, at, duration, connected, r
   return { log }
 }
 
+/**
+ * A call made from the live bulk meet board (product owner, 14 Dec 2026): a quick "please join" call, so it is saved to
+ * Call Logs at once - no call log pop-up, nothing mandatory. Connected: outcome "Live meet" and, as the comment, the reason
+ * the person gave (the board's Reason; changing it there changes this log, meetings.js setLiveNote). Not connected: the
+ * usual reason (Busy ...). DECISION-MEET-LIVE-02 (default, confirm): the Pool after-call rules (Inactive Pool, Junk rules,
+ * the Convert Client decision) and the message window do not follow from these calls; the 90-day clock restarts as for any call.
+ */
+function endLiveMeetCall(c, call, base, connected, reason) {
+  const inv = db().meetInvites.find((i) => i.id === call.live.inviteId)
+  const note = inv?.liveNote?.text || ''
+  const log = { id: db().nextId('CL'), ...base, status: connected ? 'Connected' : 'Not Connected', subStatus: connected ? LIVE_MEET_OUTCOME : reason, clientName: call.personName, comment: connected ? note : '', liveMeet: { ...call.live } }
+  db().calls.push(log)
+  afterAnyCall(c)
+  db().addActivity(c.id, 'call', `made a call during the bulk meet "${call.live.topic}": ${connected ? 'Connected' : `Not Connected (${reason})`}`, { callId: log.id })
+  return { log, live: true, connected }
+}
+export const LIVE_MEET_OUTCOME = 'Live meet'
+
 function afterAnyCall(c) {
   c.lastCallAt = now(); c.lastCalled = now(); c.totalCalls = (c.totalCalls || 0) + 1 // every call restarts 90-day clock (PL-004)
 }
@@ -73,13 +95,13 @@ function afterAnyCall(c) {
 export const needsEvent = (outcome) => EVENT_REQUIRED_OUTCOMES.includes(outcome)
 
 /** Save the pending log. For outcomes needing an event, the event must already be created (CALL-013). */
-export function saveCallLog({ outcome, clientNameSel, comment }) {
+export function saveCallLog({ outcome, clientNameSel, comment, meetId = null }) {
   const p = db().pendingLog; if (!p) return
   if (!outcome) throw new RuleError('Call Outcome is mandatory.')
   if (!clientNameSel) throw new RuleError('Client Name is mandatory.')
   if (!comment?.trim()) throw new RuleError('Comment is mandatory on every connected call.') // CALL-007
   const c = db().clientById(p.clientId)
-  const log = { id: db().nextId('CL'), clientId: p.clientId, stageAtCall: p.stageAtCall, direction: p.direction, mobile: p.mobile, at: p.at, duration: p.duration, status: 'Connected', subStatus: outcome, clientName: clientNameSel, comment: comment.trim(), madeBy: p.madeBy, recording: p.recording !== false, ...(p.manual ? { manual: true } : {}) }
+  const log = { id: db().nextId('CL'), clientId: p.clientId, stageAtCall: p.stageAtCall, direction: p.direction, mobile: p.mobile, at: p.at, duration: p.duration, status: 'Connected', subStatus: outcome, clientName: clientNameSel, comment: comment.trim(), madeBy: p.madeBy, recording: p.recording !== false, ...(p.manual ? { manual: true } : {}), ...(meetId ? { aboutMeet: meetId } : {}) }
   db().calls.push(log)
   db().pendingLog = null
   afterAnyCall(c)
@@ -109,7 +131,7 @@ export function messagingBlockReason(c, channel, kind, opts = {}) {
   // DECISION-MEET-21 (default, confirm; compliance): the link of an upcoming 1-1 meeting, to that meeting's own client, is not
   // held back by the 12-hour-after-call window. WhatsApp free text still needs the client's message in the last 24 hours (Meta).
   if (opts.meetingLink) return channel === 'wa' && kind === 'custom' && !replyOpen(c) ? 'Free text is allowed only within 24 hours of the client\'s reply.' : null
-  if (kind === 'template' && !windowOpen(c)) return 'Messaging opens for 12 hours after a Followup call.'
+  if (kind === 'template' && !windowOpen(c)) return 'Messaging opens for 12 hours after a Followup or Bulk meet call.'
   if ((kind === 'custom' || kind === 'document') && !replyOpen(c)) return 'Free text is allowed only within 24 hours of the client\'s reply.'
   return null
 }

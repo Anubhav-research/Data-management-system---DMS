@@ -32,8 +32,6 @@ export const MEET_ERROR_TEXT = {
   FILE_TOO_LARGE: 'The file is too large.',
   UNSUPPORTED_FILE: 'This file type is not supported.',
 }
-/** Errors worth a Retry button (temporary). */
-export const RETRYABLE = new Set(['PROVIDER_DOWN'])
 
 export const MEDIA_EXTENSIONS = ['m4a', 'mp3', 'aac', 'wav', 'ogg', 'amr', '3gp', 'webm', 'mp4', 'mov']
 export const mediaTypeOf = (name, mime = '') => (/^video\//.test(mime) ? 'video' : /^audio\//.test(mime) ? 'audio' : ['3gp', 'webm', 'mp4', 'mov'].includes(String(name).split('.').pop().toLowerCase()) ? 'video' : 'audio')

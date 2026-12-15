@@ -222,9 +222,6 @@ export function headline(market, n = 3) {
   const pick = [...new Set([...rows.slice(0, metal ? n - 1 : n), metal].filter(Boolean))]
   return pick.map((r) => ({ name: r.name.replace(/\s*\(.*\)$/, ''), value: cell(r, val).text, pct: pc ? cellValue(r, pc) : null, bps: r.unit === 'bps' }))
 }
-export function summaryText(market) {
-  return headline(market, 4).map((h) => `${h.name} ${h.value}${h.pct != null ? ` (${pctText(h.pct, h.bps)})` : ''}`).join(' · ')
-}
 /** Ready to publish: some CMP is typed (or, with no CMP column anywhere, some table's first typed column). */
 export function filled(market) {
   const tables = market?.tables || []
@@ -232,7 +229,6 @@ export function filled(market) {
   const withCmp = tables.filter((t) => t.columns.some((c) => c.key === 'cmp'))
   return withCmp.length ? withCmp.some((t) => has(t, 'cmp')) : tables.some((t) => has(t, inputColumns(t)[0]?.key))
 }
-export const rowCount = (market) => (market?.tables || []).reduce((n, t) => n + t.sections.reduce((m, s) => m + s.rows.length, 0), 0)
 
 /** The first Market Update (sections + flows, 18 Nov 2026) in today's form. */
 export function upgradeMarket(m) {

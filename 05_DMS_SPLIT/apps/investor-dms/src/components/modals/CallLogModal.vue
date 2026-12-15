@@ -7,6 +7,7 @@ import { Dialog, Button, FormControl, toast, dialog } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { CALL_OUTCOMES } from '@/data/masters'
 import { saveCallLog, needsEvent } from '@/services/calls'
+import { callMeetOptions, applyCallMeetOutcome, isMeetCallOutcome } from '@/services/meetings'
 import { fullName } from '@/services/lifecycle'
 import { fmtDuration } from '@/utils/format'
 import EventModal from './EventModal.vue'
@@ -17,8 +18,11 @@ const open = computed({ get: () => !!p.value && !eventOpen.value, set: () => {} 
 const client = computed(() => (p.value ? db.clientById(p.value.clientId) : null))
 const f = ref({ outcome: '', clientName: '', comment: '' })
 const error = ref('')
-watch(p, (v) => { if (v) { f.value = { outcome: '', clientName: v.personName || '', comment: '' }; error.value = '' } }, { immediate: true })
-const outcomes = computed(() => (client.value ? CALL_OUTCOMES[client.value.stage] || CALL_OUTCOMES.Prospect : []))
+// a call about a bulk meet (14 Dec 2026): "Bulk meet" comes first, only for a family in a meet, 5 days before to 3 days after it (read once per call)
+const meetOpt = ref(null)
+watch(p, (v) => { if (v) { f.value = { outcome: '', clientName: v.personName || '', comment: '' }; error.value = ''; meetOpt.value = callMeetOptions(db.clientById(v.clientId)) } }, { immediate: true })
+const outcomes = computed(() => (client.value ? [...(meetOpt.value?.outcomes || []), ...(CALL_OUTCOMES[client.value.stage] || CALL_OUTCOMES.Prospect)] : []))
+const aboutMeet = computed(() => isMeetCallOutcome(f.value.outcome))
 const names = computed(() => (client.value ? [...client.value.members.map(fullName), 'Others'] : []))
 const isNext = computed(() => needsEvent(f.value.outcome))
 const eventOpen = ref(false)
@@ -34,12 +38,22 @@ function primaryAction() {
   if (isNext.value) { eventOpen.value = true; return } // CALL-013: event required before save
   finish()
 }
-function finish() {
+const saving = ref(false)
+async function finish() {
   try {
     const stageBefore = client.value.stage
-    const id = client.value.id
-    const r = saveCallLog({ outcome: f.value.outcome, clientNameSel: f.value.clientName, comment: f.value.comment })
+    const id = client.value.id; const c = client.value
+    const outcome = f.value.outcome; const opt = meetOpt.value
+    const r = saveCallLog({ outcome, clientNameSel: f.value.clientName, comment: f.value.comment, meetId: aboutMeet.value ? opt?.meet.meetId : null })
     toast.success('Call log saved')
+    if (aboutMeet.value && opt) {
+      // the bulk meet next: open the family's Bulk Meet card to register them and send the link
+      saving.value = true
+      const m = await applyCallMeetOutcome(c, outcome, { meetId: opt.meet.meetId })
+      saving.value = false
+      if (!m.ok) { toast.error(m.message); return }
+      if (m.event) { router.replace({ path: `/record/${id}`, query: { tab: 'events', event: m.event.id } }).catch(() => {}); return }
+    }
     if (r.converted) toast.success(`Record converted to ${r.converted}`)
     if (r.offerDeal) {
       dialog.confirm({ title: 'Create Deal?', message: 'The investor is interested. Do you want to create a deal now?', confirmLabel: 'Create Deal', onConfirm: () => router.push({ path: `/record/${id}`, query: { tab: 'deals', createDeal: '1' } }) })
@@ -59,7 +73,7 @@ function onEventCancel() { eventOpen.value = false } // stays in the call-log po
         <FormControl label="Mobile Number" required :model-value="p.mobile" disabled />
         <FormControl label="Call Duration" :model-value="fmtDuration(p.duration)" disabled />
         <FormControl label="Call Status" required model-value="Connected" disabled :description="p.manual ? 'Logged manually' : 'Set by the phone system'" />
-        <FormControl v-model="f.outcome" label="Call Outcome" type="select" required :options="outcomes" placeholder="Select outcome" />
+        <FormControl v-model="f.outcome" label="Call Outcome" type="select" required :options="outcomes" placeholder="Select outcome" data-testid="call-outcome" />
       </div>
       <div class="border-t pt-4">
         <FormControl v-model="f.clientName" label="Client Name" type="select" required :options="names" placeholder="Select Client" />
@@ -71,7 +85,7 @@ function onEventCancel() { eventOpen.value = false } // stays in the call-log po
       <div class="flex justify-end gap-2">
         <!-- a manually logged call can be abandoned; a real call's log cannot (CALL-003) -->
         <Button v-if="p?.manual" label="Cancel" @click="db.pendingLog = null" />
-        <Button variant="solid" :label="isNext ? 'Next' : 'Save'" @click="primaryAction" />
+        <Button variant="solid" :label="isNext ? 'Next' : 'Save'" :loading="saving" data-testid="call-log-save" @click="primaryAction" />
       </div>
     </template>
   </Dialog>

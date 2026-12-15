@@ -24,6 +24,7 @@ function finish(connected, reason) {
   const r = endCall({ connected, reason })
   if (r?.junked) toast.warning(`Not connected. Junk rule ${r.junked} reached - the record moved to Junk.`) // D06 §6.2.2
   else if (r?.inactive) { toast.info(`Not connected (${reason}). Record moved to Inactive Pool for 30 days.`); router.push('/pool') }
+  else if (r?.live) toast.success(connected ? 'Call saved to Call Logs. Add the reason on the board if they gave one.' : `Not connected (${reason}). Call logged automatically.`) // live bulk meet: no call log pop-up
   else if (!connected) toast.info(`Not connected (${reason}). Call logged automatically.`)
 }
 const notConnectedMenu = NOT_CONNECTED_REASONS.map((r) => ({ label: r, onClick: () => finish(false, r) }))

@@ -6,13 +6,15 @@
 import { initials } from '@/utils/format'
 import { computed, watch, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Button, toast, dialog } from 'frappe-ui'
+import { Button, Dropdown, toast, dialog } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { STAGE_MODULE, STAGE_ROUTE } from '@/data/masters'
 import { canActOn, isAdmin, isSupervisor, visibleUserIds } from '@/services/access'
 import { clientName } from '@/services/lifecycle'
 import PageHeader from '@/components/PageHeader.vue'
 import RecordSidePanel from '@/components/record/RecordSidePanel.vue'
+import AddToListDialog from '@/components/broadcast/AddToListDialog.vue'
+import { canAddFromRecord } from '@/services/broadcasts'
 import ActivityTab from '@/components/record/ActivityTab.vue'
 import EmailsTab from '@/components/record/EmailsTab.vue'
 import DataTab from '@/components/record/DataTab.vue'
@@ -23,7 +25,7 @@ import DocumentsTab from '@/components/record/DocumentsTab.vue'
 import WhatsAppTab from '@/components/record/WhatsAppTab.vue'
 import ConvertModal from '@/components/modals/ConvertModal.vue'
 import Invalid from './Invalid.vue'
-import { isFullyConverted, isFamilyComplete, workableMembers, memberCounts } from '@/services/family'
+import { isFullyConverted, isFamilyComplete, workableMembers } from '@/services/family'
 import { pendingHandover, failedHandover, retryHandover, revertHandover } from '@/services/handover'
 import { fullName } from '@/services/lifecycle'
 
@@ -61,7 +63,8 @@ const TABS = [
 ]
 const tabs = computed(() => TABS)
 const active = computed({
-  get: () => (tabs.value.some((t) => t.value === route.query.tab) ? route.query.tab : 'activity'),
+  // a record opens on Data (product owner, 14 Dec 2026); a link that names a tab still opens that tab
+  get: () => (tabs.value.some((t) => t.value === route.query.tab) ? route.query.tab : 'data'),
   set: (v) => router.replace({ query: { ...route.query, tab: v } }),
 })
 const current = computed(() => tabs.value.find((t) => t.value === active.value))
@@ -91,11 +94,26 @@ function doRevert() {
 }
 const convertOpen = ref(false)
 watch(() => client.value?.stage, (s) => { route.meta.stage = s })
+
+// Broadcasts (PROMPT_BROADCAST.md §4.1): one "Add to broadcast list" dialog for the three ways in from a record — the
+// header "⋯" and the right panel's "+ Add" (primary pre-ticked), a Group member's "⋯" (only that member)
+const bcCan = computed(() => canAddFromRecord(client.value?.id))
+const bcOpen = ref(false); const bcMember = ref('')
+function openBroadcast(memberKey = '') { bcMember.value = memberKey || ''; bcOpen.value = true }
+const moreMenu = computed(() => [{ label: 'Add to broadcast list…', icon: 'lucide-megaphone', onClick: () => openBroadcast() }])
+function bcAdded(r) {
+  const n = r.noWhatsApp.length
+  const who = r.added === 1 ? '1 person' : `${r.added} people`
+  const warn = !n ? '' : r.added === 1 ? ' They have no WhatsApp number' : ` ${n} of them ${n === 1 ? 'has' : 'have'} no WhatsApp number`
+  toast.success(`Added ${who} to ${r.list.name}.${warn ? `${warn} and won't receive broadcasts until one is added in Data.` : ''}`, {
+    action: { label: 'View list', onClick: () => router.push(`/broadcasts/list/${r.list.id}`) },
+  })
+}
 </script>
 <template>
   <Invalid v-if="!client || !visible" />
   <div v-else class="flex h-full flex-col">
-    <PageHeader :crumbs="crumbs" separator="›">
+    <PageHeader :crumbs="crumbs" separator="›" :tools="false">
       <template #right>
         <span v-if="client.stage === 'Junk'" class="rounded-4 bg-surface-red-2 px-2 py-1 text-sm text-ink-red-7">This record is in Junk (read-only)</span>
         <span v-else-if="client.stage === 'Unassigned Family'" class="rounded-4 bg-surface-amber-2 px-2 py-1 text-sm text-ink-amber-8">Unassigned Family (Admin view)</span>
@@ -114,6 +132,7 @@ watch(() => client.value?.stage, (s) => { route.meta.stage = s })
           <span v-if="owner.mhf && !owner.mhf.startsWith('was')" class="shrink-0 text-sm tabular text-ink-gray-5">{{ owner.mhf }}</span>
         </div>
         <Button v-if="canConvert" variant="solid" label="Convert" @click="convertOpen = true" />
+        <Dropdown v-if="bcCan" :options="moreMenu" align="end"><Button variant="ghost" icon="lucide-ellipsis" aria-label="More actions" data-testid="record-more" /></Dropdown>
       </template>
     </PageHeader>
     <div v-if="selfReg" class="flex items-center gap-2 border-b bg-surface-blue-1 px-5 py-2 text-sm text-ink-blue-8" data-testid="selfreg-banner">
@@ -132,8 +151,9 @@ watch(() => client.value?.stage, (s) => { route.meta.stage = s })
           <component :is="current.comp" :key="client.id + current.value" :client="client" :readonly="readonly" :since="since" />
         </div>
       </div>
-      <RecordSidePanel :client="client" :readonly="readonly" @open-tab="(t) => (active = t)" />
+      <RecordSidePanel :client="client" :readonly="readonly" @open-tab="(t) => (active = t)" @broadcast="openBroadcast" />
     </div>
     <ConvertModal ref="convertRef" v-model:open="convertOpen" :client-id="client.id" :mandatory="false" :preverify="preverify" />
+    <AddToListDialog v-model:open="bcOpen" :client-id="client.id" :member-key="bcMember" @added="bcAdded" />
   </div>
 </template>

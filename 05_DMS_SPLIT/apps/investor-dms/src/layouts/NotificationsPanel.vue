@@ -56,7 +56,7 @@ function markAll() { myNotifications().forEach((n) => (n.read = true)) }
         <span class="min-w-0 flex-1">
           <span class="block text-p-sm text-ink-gray-8" :class="!n.read && 'font-medium'">{{ n.text }}</span>
           <span class="mt-1 flex items-center gap-2 text-xs text-ink-gray-5">{{ timeAgo(n.at) }}
-            <button v-for="a in n.actions || []" :key="a.label" type="button" class="rounded-4 bg-surface-gray-3 px-2 py-0.5 font-medium text-ink-gray-8 hover:bg-surface-gray-4" data-testid="notification-op" @click.stop="act(n, a)">{{ a.label }}</button>
+            <button v-for="a in (n.actions || []).filter((x) => x.op !== 'playRecording' || recOf(n))" :key="a.label" type="button" class="rounded-4 bg-surface-gray-3 px-2 py-0.5 font-medium text-ink-gray-8 hover:bg-surface-gray-4" data-testid="notification-op" @click.stop="act(n, a)">{{ a.label }}</button>
             <a v-if="n.action?.url" :href="n.action.url" target="_blank" rel="noopener" class="rounded-4 bg-surface-gray-3 px-2 py-0.5 font-medium text-ink-gray-9 hover:bg-surface-gray-4" data-testid="notification-action" @click.stop="n.read = true">{{ n.action.label }}</a>
           </span>
           <span v-if="playing === n.id" class="mt-2 block" data-testid="notification-player" @click.stop>

@@ -12,6 +12,8 @@ import { now } from '@/utils/format'
 import { EMAIL_TEMPLATES } from '@/data/masters'
 import { SITE } from '@/site'
 import { meetSettingsOf } from '@mh/core-ui/meet/settings.js'
+import { bcSettingsOf } from '@mh/core-ui/broadcast/rules.js'
+import { seedBroadcastTemplates } from '@mh/core-ui/broadcast/templates.js'
 
 /** Per-tab overlays: never saved to the server (each person keeps their own sign-in, call and pending pop-ups). */
 export const LOCAL_KEYS = ['sessionUserId', 'activeCall', 'pendingLog', 'pendingConvert']
@@ -58,7 +60,13 @@ export const useDb = defineStore('db', {
     if (s.settings.showBusyToSupervisors === undefined) s.settings.showBusyToSupervisors = false // F4 (split prompt §8)
     // Meetings (PROMPT_MEETINGS): Admin settings, and this website's own invitations, recordings and play log
     s.settings.meetings = meetSettingsOf(s.settings.meetings)
-    for (const k of ['meetCache', 'meetInvites', 'meetingRecordings', 'recordingPlays', 'meetJobsDone', 'meetDrafts']) if (!s[k]) s[k] = [] // V3: interest is the Bulk Meet event (no meetInterests)
+    // Broadcasts (PROMPT_BROADCAST.md, 15 Dec 2026): this website's own lists, templates, requests and messages, and Admin's settings
+    for (const k of ['broadcastLists', 'broadcastMembers', 'broadcastRequests', 'broadcastMessages']) if (!s[k]) s[k] = []
+    if (!s.broadcastTemplates) s.broadcastTemplates = seedBroadcastTemplates('investor')
+    s.settings.broadcasts = bcSettingsOf(s.settings.broadcasts)
+    for (const k of ['meetCache', 'meetInvites', 'meetingRecordings', 'recordingPlays', 'meetJobsDone', 'meetDrafts']) if (!s[k]) s[k] = []
+    // "Doesn't want meet invitations" is no longer an option (product owner, 14 Dec 2026): a tick saved before must not hide anyone
+    for (const c of s.clients || []) for (const m of c.members || []) if (m.noMeetInvites) delete m.noMeetInvites // V3: interest is the Bulk Meet event (no meetInterests)
     // bulk meets (PROMPT_MEETINGS_V2): the company's settings and employee directory as last read from the meeting service
     if (s.bulkSettings === undefined) s.bulkSettings = null
     if (s.meetDirectory === undefined) s.meetDirectory = null

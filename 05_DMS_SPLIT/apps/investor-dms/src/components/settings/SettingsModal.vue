@@ -18,6 +18,7 @@ const PAGES = {
   meetings: defineAsyncComponent(() => import('@/pages/settings/MeetingSettings.vue')),
   users: defineAsyncComponent(() => import('@/pages/settings/Users.vue')),
   templates: defineAsyncComponent(() => import('@/pages/settings/Templates.vue')),
+  broadcasts: defineAsyncComponent(() => import('@/pages/settings/BroadcastSettings.vue')),
   'is-mapping': defineAsyncComponent(() => import('@/pages/settings/ISMapping.vue')),
 }
 const tabs = computed(() => SETTINGS_TABS.filter((t) => !t.admin || db.me?.role === 'Admin').map((t) => ({ ...t, items: t.items.filter((i) => i.when !== 'bulkMeets' || canSeeBulkMeets()) })).filter((t) => t.items.length))

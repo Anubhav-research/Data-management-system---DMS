@@ -6,11 +6,11 @@ import { visibleMeets, myRegistered } from '@/services/meetings'
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Button, FormControl } from 'frappe-ui'
+import PersonSelect from '@mh/core-ui/components/PersonSelect.vue'
 import { useDb } from '@/stores/db'
 import { EVENT_COLOR } from '@/data/masters'
 import { downline, isAdmin } from '@/services/access'
-import { clientName } from '@/services/lifecycle'
-import { fmtTimeShort, inr, DAY } from '@/utils/format'
+import { fmtTimeShort, DAY } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import EventModal from '@/components/modals/EventModal.vue'
 import { otherBusy, loadOtherBusy, BUSY_LABEL } from '@/services/busy'
@@ -30,6 +30,7 @@ const userOptions = computed(() => {
   const ids = isAdmin() ? db.users.map((u) => u.id) : [db.sessionUserId, ...downline(db.sessionUserId)]
   return db.users.filter((u) => ids.includes(u.id)).map((u) => ({ label: u.id === db.sessionUserId ? `${u.name} (me)` : `${u.name} · ${u.role}`, value: u.id }))
 })
+const calUsers = computed(() => { const ids = new Set(userOptions.value.map((o) => o.value)); return db.users.filter((u) => ids.has(u.id)) })
 const canSwitch = computed(() => userOptions.value.length > 1)
 // F4: the other website's appointments as plain Busy blocks - only for the signed-in user, or for a supervisor
 // looking at a junior when Admin turned on "Show busy blocks to supervisors" (default off; split prompt §8)
@@ -124,7 +125,7 @@ function openEntry(x) {
       <Button icon="lucide-chevron-right" @click="shift(1)" />
       <Button label="Today" @click="cursor = startOfDay(new Date())" />
       <div class="ml-auto flex items-center gap-2">
-        <div v-if="canSwitch" class="w-56"><FormControl v-model="userId" type="select" :options="userOptions" /></div>
+        <div v-if="canSwitch" class="w-56"><PersonSelect v-model="userId" :people="calUsers" :users="db.users" :me-id="db.sessionUserId" data-testid="calendar-person" /></div>
         <div class="w-28"><FormControl v-model="mode" type="select" :options="['Day', 'Week', 'Month']" /></div>
       </div>
     </div>

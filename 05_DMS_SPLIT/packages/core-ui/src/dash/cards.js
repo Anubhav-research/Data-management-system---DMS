@@ -1,65 +1,9 @@
 // Dashboard cards that are the same in Prospect DMS and Investor DMS (docs/DASHBOARD_SPEC.md §3 / §4 and the
 // approval cards). Pure functions: each website passes its own records, outcome lists, drill-down links and (i) texts.
-import { isConnected, talkTime, pct, change, connectTone, approvalTone, fig, figP } from './rules.js'
+import { isConnected, fig } from './rules.js'
 
-/** Pending requests split by time with the current approver: all, over 2 days (amber), over 3 days (red). */
-export function pendingFigures(list, label, open) {
-  const pend = list.filter((a) => a.status === 'Pending')
-  const amber = pend.filter((a) => approvalTone(a) === 'amber'); const red = pend.filter((a) => approvalTone(a) === 'red')
-  return [
-    fig(label, pend.map((a) => a.id), open, { key: 'pending', drillLabel: label }),
-    fig('Over 2 days', amber.map((a) => a.id), open, { key: 'amber', tone: amber.length ? 'amber' : null, drillLabel: `${label}: over 2 days` }),
-    fig('Over 3 days', red.map((a) => a.id), open, { key: 'red', tone: red.length ? 'red' : null, drillLabel: `${label}: over 3 days` }),
-  ]
-}
 /** One bar per [name, ids]. */
 export const bars = (groups, open, label, extra = () => ({})) => groups.map(([name, ids], i) => ({ key: i, ...fig(name, ids, open, { drillLabel: `${label}: ${name}`, ...extra(name, ids) }) }))
-
-/**
- * B / D. Calling (period): calls, talk time, outcomes, inbound vs outbound, by hour, short connected calls (TL+).
- * `c` / `cp` = calls of this and the previous period; `open` = drill to Call Logs.
- */
-export function callingCards(c, cp, { outcomes, notConnected, open, tl, DEF }) {
-  const conn = c.filter(isConnected); const connP = cp.filter(isConnected)
-  const rate = pct(conn.length, c.length); const rateP = pct(connP.length, cp.length)
-  const talk = talkTime(c); const talkP = talkTime(cp)
-  const avg = conn.length ? Math.round(talk / conn.length) : null; const avgP = connP.length ? Math.round(talkP / connP.length) : null
-  const ids = (l) => l.map((x) => x.id)
-  const groups = [
-    ...outcomes.map((o) => [o, ids(conn.filter((x) => x.subStatus === o))]),
-    ...notConnected.map((r) => [`Not connected: ${r}`, ids(c.filter((x) => !isConnected(x) && x.subStatus === r))]),
-  ]
-  const zero = c.filter((x) => x.status === 'Connected' && !(x.duration > 0))
-  if (zero.length) groups.push(['Not connected: 0 seconds', ids(zero)])
-  const hours = {}; for (const x of c) (hours[new Date(x.at).getHours()] ||= []).push(x)
-  const hourBars = Object.keys(hours).map(Number).sort((a, b) => a - b).map((h) => {
-    const l = hours[h]; const r = pct(l.filter(isConnected).length, l.length)
-    return { key: h, ...fig(`${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`, ids(l), open, { drillLabel: `Calls ${h}:00–${h + 1}:00`, sub: `${r}%`, subTone: connectTone(r) }) }
-  })
-  const dir = (l, d) => ids(l.filter((x) => x.direction === d))
-  const cards = [
-    { key: 'calls', title: 'Calls', kind: 'figures', info: DEF.calls, cols: 2, items: [
-      figP('Total', ids(c), ids(cp), open, { key: 'total', drillLabel: 'Calls' }),
-      figP('Connected', ids(conn), ids(connP), open, { key: 'connected', drillLabel: 'Connected calls' }),
-      figP('Not connected', ids(c.filter((x) => !isConnected(x))), ids(cp.filter((x) => !isConnected(x))), open, { key: 'notConnected', drillLabel: 'Calls not connected', bad: true }),
-      { key: 'rate', label: 'Connect rate', value: rate, fmt: 'pct', tone: connectTone(rate), delta: change(rate, rateP), drill: open(ids(conn), 'Connected calls') },
-    ] },
-    { key: 'talk', title: 'Talk time', kind: 'figures', info: DEF.talk, cols: 2, items: [
-      { key: 'total', label: 'Total', value: talk, fmt: 'time', delta: change(talk, talkP), drill: open(ids(conn), 'Connected calls (talk time)') },
-      { key: 'avg', label: 'Average per connected call', value: avg, fmt: 'time', delta: change(avg, avgP), drill: open(ids(conn), 'Connected calls (talk time)') },
-    ] },
-    { key: 'outcomes', title: 'Calls by outcome', kind: 'bars', info: DEF.outcomes, items: bars(groups.filter(([, l]) => l.length), open, 'Calls'), empty: 'No calls in this period.' },
-    { key: 'direction', title: 'Inbound vs outbound', kind: 'figures', info: DEF.direction, cols: 2, items: [
-      figP('Inbound', dir(c, 'Inbound'), dir(cp, 'Inbound'), open, { key: 'in', drillLabel: 'Incoming calls' }),
-      figP('Outbound', dir(c, 'Outbound'), dir(cp, 'Outbound'), open, { key: 'out', drillLabel: 'Outgoing calls' }),
-    ] },
-    { key: 'byHour', title: 'Calls by hour of day', kind: 'bars', info: DEF.byHour, items: hourBars, empty: 'No calls in this period.' },
-  ]
-  if (tl) cards.push({ key: 'shortCalls', title: 'Short connected calls', badge: 'TL+', kind: 'figures', info: DEF.shortCalls, cols: 1, items: [
-    figP('Under 30 seconds', ids(conn.filter((x) => x.duration < 30)), ids(connP.filter((x) => x.duration < 30)), open, { key: 'short', drillLabel: 'Connected calls under 30 seconds' }),
-  ] })
-  return cards
-}
 
 /** Sum of a team table's columns: counts add up (opening every record of the column); rates and time are left to the caller. */
 export function totalsRow(rows, columns, openFor) {

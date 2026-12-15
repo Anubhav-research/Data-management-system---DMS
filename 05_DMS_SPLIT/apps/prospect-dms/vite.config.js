@@ -36,5 +36,7 @@ export default defineConfig({
     // the dashboard's Investor DMS links open the other website (services/investorFigures.js)
     __DMS_PORTS__: JSON.stringify({ p: String(env.PDMS_PORT), i: String(env.IDMS_PORT) }),
   },
+  // the QA copy (npm run qa:all) keeps its own dependency cache, so it never reloads the demo someone has open
+  ...(process.env.DMS_RUN_DIR ? { cacheDir: path.join(process.env.DMS_RUN_DIR, 'vite-prospect-dms') } : {}),
   preview: { port: 4175 },
 })

@@ -32,5 +32,7 @@ export default defineConfig({
     // the demo clock (PROMPT_MEETINGS_V3 §13.2): shown to Admin only when DEMO_MODE=true
     __DEMO_MODE__: JSON.stringify(String(env.DEMO_MODE || '').toLowerCase() === 'true'),
   },
+  // the QA copy (npm run qa:all) keeps its own dependency cache, so it never reloads the demo someone has open
+  ...(process.env.DMS_RUN_DIR ? { cacheDir: path.join(process.env.DMS_RUN_DIR, 'vite-investor-dms') } : {}),
   preview: { port: 4176 },
 })

@@ -125,10 +125,12 @@ for (const site of Object.keys(SITES)) {
     if (i <= 1 && !emailOf(m)) m.emails = [...(m.emails || []), { id: `e-demo-${c.id}-${m.key}`, type: 'Personal', email: mailOf(m, c) }]
     if (i >= 2) m.emails = (m.emails || []).filter((e) => e.pendingAdd)
   })
+  // what a real call does to the record: it restarts the 90-day clock (PL-004). Interest is ticked on a call too.
+  const touchCall = (c, t) => { c.lastCallAt = Math.max(c.lastCallAt || 0, t); c.lastCalled = c.lastCallAt; c.totalCalls = (c.totalCalls || 0) + 1 }
   const bulkEvent = (m, u, c, note = '') => {
     const e = { id: nid('EV'), type: 'Bulk Meet', bulkMeetId: m.meetId, title: m.topic, allDay: false, start: m.start, end: m.start + m.duration * MIN, clientId: c.id, clientNames: [workable(c)[0] ? fullName(workable(c)[0]) : ''], attendees: [u.id],
       description: note, notifications: [], reminders: [], createdBy: u.id, createdAt: Math.min(m.start, now) - 9 * DAY }
-    s.events.push(e); taken.add(c.id); return e
+    s.events.push(e); taken.add(c.id); touchCall(c, e.createdAt); return e
   }
   const register = async (m, e, u, c, p, { email = emailOf(p), common = false } = {}) => {
     const inv = { id: nid('MI'), meetId: m.meetId, eventId: e.id, clientId: c.id, memberKey: p.key, personName: fullName(p), relationship: p.relationship || '', invitedBy: u.id, invitedAt: Math.min(m.start, now) - 8 * DAY, relinkNeeded: false, state: 'active', emailUse: 'record', typedEmail: null, tellStatus: null }
@@ -183,7 +185,7 @@ for (const site of Object.keys(SITES)) {
   for (const [i, u] of ISs.entries()) { const c = groups[u.id][5]; if (!c) continue; const e = bulkEvent(gone, u, c); const p = workable(c)[0]; const inv = await register(gone, e, u, c, p); inv.meetCancelled = true; inv.tellStatus = i % 2 ? null : 'cancelled' }
 
   // calls: reminder and day-of calls before the past meet; follow-ups after (some groups only)
-  const call = (c, u, t, minutes, comment = 'Bulk meet') => { if (t > now - MIN) return; const p = workable(c)[0]; s.calls.push({ id: nid('CL'), clientId: c.id, stageAtCall: c.stage, direction: 'Outbound', mobile: contactOf(p), at: t, duration: minutes * 60, status: 'Connected', subStatus: 'Followup', comment, clientName: fullName(p), madeBy: u.id }) }
+  const call = (c, u, t, minutes, comment = 'Bulk meet') => { if (t > now - MIN) return; const p = workable(c)[0]; s.calls.push({ id: nid('CL'), clientId: c.id, stageAtCall: c.stage, direction: 'Outbound', mobile: contactOf(p), at: t, duration: minutes * 60, status: 'Connected', subStatus: 'Followup', comment, clientName: fullName(p), madeBy: u.id }); touchCall(c, t) }
   const pastGroups = [...new Map(pastRows.map((x) => [x.c.id, x])).values()]
   pastGroups.forEach((x, i) => { if (i % 4 !== 3) call(x.c, x.u, at(pastM.start - 2 * DAY, 11, 10 + i), 3); if (i % 2 === 0) call(x.c, x.u, pastM.start - (90 - i) * MIN, 2) })
   st[site] = { ...st[site], ISs, groups, set, call, pastRows, pastGroups, sendLink }

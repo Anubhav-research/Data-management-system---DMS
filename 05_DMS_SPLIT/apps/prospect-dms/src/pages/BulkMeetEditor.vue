@@ -108,6 +108,7 @@ const messageProblems = computed(() => {
 })
 const waPersonal = BULK_TEMPLATES.filter((t) => t.link === 'personal').map((t) => ({ label: t.name, value: t.name }))
 const waCommon = BULK_TEMPLATES.filter((t) => t.link === 'common').map((t) => ({ label: t.name, value: t.name }))
+const waLive = BULK_TEMPLATES.filter((t) => t.purpose === 'liveReminder').map((t) => ({ label: t.name, value: t.name }))
 const EMP = ['isReminder', 'isDayCall']; const CLIENT = ['clientReminder', 'thankYou', 'missedYou']
 const ORDER = ['isReminder', 'isDayCall', 'clientReminder', 'thankYou', 'missedYou']
 const rowsOf = (kinds) => (d.value?.schedule || []).filter((i) => kinds.includes(i.kind)).sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || (a.at || 0) - (b.at || 0))
@@ -124,8 +125,8 @@ const count = (kind) => (d.value?.schedule || []).filter((x) => x.kind === kind)
 
 // ---------------------------------------------------------------- the sticky preview (right column)
 const pv = ref({ channel: 'wa', link: 'personal', what: 'invite', name: 'Priya Sharma' })
-const WHAT = [{ label: 'Invitation', value: 'invite' }, { label: 'Reminder', value: 'bulk_meet_today' }, { label: 'Thank-you', value: 'bulk_meet_thank_you' }, { label: 'Missed-you', value: 'bulk_meet_missed_you' }]
-const previewTemplate = computed(() => (pv.value.what === 'invite' ? (pv.value.link === 'common' && d.value?.allowCommonLink ? d.value.messages.waTemplateCommon : d.value?.messages.waTemplatePersonal) : pv.value.what))
+const WHAT = [{ label: 'Invitation', value: 'invite' }, { label: 'Reminder', value: 'bulk_meet_today' }, { label: 'Live reminder', value: 'live' }, { label: 'Thank-you', value: 'bulk_meet_thank_you' }, { label: 'Missed-you', value: 'bulk_meet_missed_you' }]
+const previewTemplate = computed(() => (pv.value.what === 'invite' ? (pv.value.link === 'common' && d.value?.allowCommonLink ? d.value.messages.waTemplateCommon : d.value?.messages.waTemplatePersonal) : pv.value.what === 'live' ? d.value?.messages.waTemplateLive || 'bulk_meet_live_link' : pv.value.what))
 const previewMsg = computed(() => (d.value && asMeet.value ? bulkMessage(previewTemplate.value, asMeet.value, { link: pv.value.link === 'common' && d.value.allowCommonLink ? asMeet.value.commonJoinLink : SAMPLE_LINK }) : null))
 const showPreview = (what) => { pv.value.what = what }
 const testing = ref(false)
@@ -343,6 +344,16 @@ const title = computed(() => (made.value ? 'Meet created' : editing.value ? 'Edi
                     </div>
                   </div>
                 </div>
+              </div>
+            </section>
+            <!-- During the live meet: what Resend link sends after a connected call (product owner, 14 Dec 2026) -->
+            <section class="rounded-8 border border-outline-gray-2 p-4" data-testid="card-live">
+              <h2 class="text-base font-semibold text-ink-gray-9">During the live meet</h2>
+              <p class="mb-3 text-sm text-ink-gray-6">When an adviser calls someone who hasn't joined and the call connects, Resend link sends this with the person's own link.</p>
+              <div class="flex flex-wrap items-end gap-2">
+                <div class="w-72"><FormControl v-model="d.messages.waTemplateLive" type="select" :options="waLive" label="WhatsApp template (live reminder)" data-testid="bm-live-template" /></div>
+                <span class="mb-1.5 rounded-full bg-surface-green-1 px-2 py-0.5 text-xs text-ink-green-7">Approved by Meta</span>
+                <Button class="mb-0.5 ml-auto" variant="ghost" size="sm" label="Preview" data-testid="bm-live-preview" @click="showPreview('live')" />
               </div>
             </section>
             <!-- B. Reminders to employees -->

@@ -58,8 +58,8 @@ function send() {
           </div>
           <p class="mt-1 text-xs text-ink-gray-6">Only {{ cx.firstName }}'s own contacts. Untick to skip a channel.</p>
           <p v-for="c in ['wa', 'email'].filter((x) => cx.channels[x].block && cx.channels[x].to)" :key="c" class="mt-1 text-xs text-ink-amber-8" data-testid="composer-ch-block">{{ c === 'wa' ? 'WhatsApp' : 'Email' }}: {{ cx.channels[c].block }}</p>
-          <p v-if="cx.sentBefore" class="mt-1 text-sm" :class="cx.sentBefore.state === 'failed' ? 'text-ink-red-7' : 'text-ink-amber-8'" data-testid="composer-already">
-            {{ cx.sentBefore.state === 'failed' ? 'The last send failed' : 'Already sent' }} on {{ cx.sentBefore.channel }} {{ dayMonth(cx.sentBefore.at) }}{{ cx.sentBefore.status ? ` · ${String(cx.sentBefore.status).toLowerCase()}` : '' }}.{{ cx.mode === 'bulk' && cx.sentBefore.state !== 'failed' ? ' Send it again?' : '' }}
+          <p v-if="cx.sentBefore && cx.sentBefore.state !== 'failed'" class="mt-1 text-sm text-ink-amber-8" data-testid="composer-already">
+            <template v-if="cx.sentBefore.state !== 'failed'">Already sent on {{ cx.sentBefore.channel }} {{ dayMonth(cx.sentBefore.at) }}{{ cx.sentBefore.status ? ` · ${String(cx.sentBefore.status).toLowerCase()}` : '' }}.{{ cx.mode === 'bulk' ? ' Send it again?' : '' }}</template>
           </p>
         </div>
       </div>

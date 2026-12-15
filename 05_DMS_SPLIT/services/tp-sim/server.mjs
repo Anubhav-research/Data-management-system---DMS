@@ -3,11 +3,11 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { loadEnv, serve, send, readBody, readJson, writeJson } from '../lib/common.mjs'
+import { loadEnv, dataDirOf, serve, send, readBody, readJson, writeJson } from '../lib/common.mjs'
 
 const env = loadEnv()
 const DIR = path.dirname(fileURLToPath(import.meta.url))
-const FILE = path.join(DIR, 'data', 'tp-db.json')
+const FILE = path.join(dataDirOf('tp-sim'), 'tp-db.json')
 const DAY = 86400000
 const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/
 const CID_RE = /^CID\d+$/

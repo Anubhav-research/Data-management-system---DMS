@@ -13,8 +13,6 @@ export const MASK = '••••'
 export const isInvestorMember = (m) => !!m?.investor
 export const workableMembers = (c) => (c?.members || []).filter((m) => !isInvestorMember(m))
 export const investorMembers = (c) => (c?.members || []).filter(isInvestorMember)
-/** "4 / 2" = 4 members, 2 of them investors (owner answer 12 Nov 2026: the whole family stays visible). */
-export const memberCounts = (c) => ({ total: c.members.length, investors: investorMembers(c).length })
 /** All members are investors: read-only "Fully converted", visible to Admin only (split prompt §6.4). */
 export const isFullyConverted = (c) => FAMILY_STAGES.includes(c?.stage) && workableMembers(c).length === 0
 export const isFamilyStage = (c) => FAMILY_STAGES.includes(c?.stage)
@@ -89,4 +87,3 @@ export function resolveException(id, note = '') {
   // "Two advisors on one family": the other record may be called again once Admin resolves it (DECISION-19)
   if (e.type === 'Two IS on one family' && e.clientId) { const c = db().clientById(e.clientId); if (c) c.callBlocked = null }
 }
-export const openExceptions = () => (db().exceptions || []).filter((e) => !e.resolved)

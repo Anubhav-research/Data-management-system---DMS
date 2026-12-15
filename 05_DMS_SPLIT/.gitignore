@@ -14,6 +14,8 @@ dist-ssr/
 # Runtime data: every database is recreated from its seed on first start (or `npm run reset:all`)
 services/*/data/
 .run/
+# the private copy the QA suites run on (npm run qa:all): its data and logs
+.qa/
 
 # Local environment and secrets (copy .env.example to .env; never commit real keys)
 .env

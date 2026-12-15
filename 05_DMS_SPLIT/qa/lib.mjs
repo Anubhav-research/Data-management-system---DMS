@@ -6,6 +6,13 @@ import { fileURLToPath } from 'node:url'
 import { loadEnv } from '../services/lib/common.mjs'
 
 export const env = loadEnv()
+// the suites reset all data: they run only on the private QA copy (npm run qa:all -- <suite>), never on the demo in use.
+// The screenshot / contrast tools only read, so they may look at the demo.
+const READ_ONLY_TOOLS = ['dashboard-handover', 'design-contrast', 'design-shots']
+if (!process.env.DMS_DATA_ROOT && process.env.QA_ON_DEMO !== '1' && !READ_ONLY_TOOLS.includes(path.basename(process.argv[1] || '', '.mjs'))) {
+  console.error('The QA suites reset all data. Run them on the private copy: npm run qa:all -- ' + path.basename(process.argv[1] || '', '.mjs'))
+  process.exit(1)
+}
 export const P = `http://localhost:${env.PDMS_PORT}/#`
 export const I = `http://localhost:${env.IDMS_PORT}/#`
 export const P_ORIGIN = `http://localhost:${env.PDMS_PORT}`

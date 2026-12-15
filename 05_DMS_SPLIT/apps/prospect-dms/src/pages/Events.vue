@@ -1,7 +1,8 @@
 <script setup>
 // Events home (Fig 24661; D05 §4), reshaped by PROMPT_MEETINGS_V3 §3: meeting data shows only where it means something.
 //   All events (default): Client ID · Client Name · Client Stage · Event Type · Title · Date & Time · a narrow recording cell
-//   Meetings: 1-1 video conferences and in-person meetings, with Status, Client time and the recording cell
+//   Meetings: 1-1 video conferences and in-person meetings, with Status (no Client time column: product owner, 14 Dec 2026). No recording column: the
+//   recording is inside the event (product owner, 9 Dec 2026): Google Meet's arrives by itself, in-person ones are uploaded.
 // Visibility: events of clients owned by visible users, plus events the user created or attends (ROLE-002).
 import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -11,7 +12,7 @@ import { useList } from '@/composables/useList'
 import { EVENT_TYPES, EVENT_COLOR } from '@/data/masters'
 import { visibleUserIds, isAdmin, isSupervisor } from '@/services/access'
 import { clientName } from '@/services/lifecycle'
-import { eventTypeLabel, meetingStatusOf, clientMinutesOf, meetingEventsFilter, recordingCellOf } from '@/services/meetings'
+import { eventTypeLabel, meetingStatusOf, meetingEventsFilter } from '@/services/meetings'
 import { fmtDateTime, fmtDate, initials, DAY } from '@/utils/format'
 import PersonTip from '@/components/PersonTip.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -20,19 +21,18 @@ import SilentFilterBar from '@/components/SilentFilterBar.vue'
 import DataTable from '@/components/DataTable.vue'
 import UserChip from '@/components/UserChip.vue'
 import EventModal from '@/components/modals/EventModal.vue'
-import RecordingCell from '@/components/meetings/RecordingCell.vue'
+
 import BulkMeetView from '@/components/meetings/BulkMeetView.vue'
-import { bulkViewMeets } from '@/services/meetings'
 
 const db = useDb(); const route = useRoute(); const router = useRouter()
 const dot = { blue: 'bg-surface-blue-7', violet: 'bg-surface-violet-7', green: 'bg-surface-green-7', orange: 'bg-surface-orange-7', gray: 'bg-surface-gray-7', teal: 'bg-surface-teal-7' }
-// Bulk Meet appears while this user can see a bulk meet of this website (§3.3)
-const VIEWS = computed(() => [{ key: 'all', label: 'All events' }, { key: 'meetings', label: 'Meetings' }, ...(bulkViewMeets().list.length ? [{ key: 'bulk', label: 'Bulk Meet' }] : [])])
-const view = computed({ get: () => (VIEWS.value.some((v) => v.key === route.query.view) ? route.query.view : 'all'), set: (v) => router.replace({ query: { view: v === 'all' ? undefined : v } }) })
+// always the same three tabs (10 Dec 2026): Bulk Meet no longer appears and disappears while the meets load; with no meet it says so
+const VIEWS = [{ key: 'all', label: 'All events' }, { key: 'meetings', label: 'Meetings' }, { key: 'bulk', label: 'Bulk Meet' }]
+const view = computed({ get: () => (VIEWS.some((v) => v.key === route.query.view) ? route.query.view : 'all'), set: (v) => router.replace({ query: { view: v === 'all' ? undefined : v } }) })
 const visible = () => {
   const ids = visibleUserIds(); const me = db.sessionUserId
   return db.events
-    .filter((e) => !e.cancelled) // D06 §6.3
+    .filter((e) => !e.cancelled && e.type !== 'Bulk Meet') // D06 §6.3; a group's bulk meet interest is not an event (10 Dec 2026): it is in Events → Bulk Meet
     .map((e) => ({ e, c: e.clientId ? db.clientById(e.clientId) : null }))
     .filter(({ e, c }) => isAdmin() || e.createdBy === me || e.attendees?.includes(me) || (c && ids.includes(c.assignedTo)) || ids.includes(e.createdBy))
 }
@@ -41,16 +41,11 @@ const source = () => visible()
   .map(({ e, c }) => ({
     id: e.id, e, clientId: c?.id || '', clientName: c ? clientName(c) : '', stage: c?.stage || '', // an Internal Meeting leaves the client cells blank
     type: e.type, typeLabel: eventTypeLabel(e), title: e.title, start: e.start, attendees: e.attendees || [], createdBy: e.createdBy, createdByName: db.userById(e.createdBy)?.name, createdAt: e.createdAt, assignedTo: c?.assignedTo || null,
-    status: view.value === 'meetings' ? meetingStatusOf(e) : '', clientMin: view.value === 'meetings' ? clientMinutesOf(e) : null,
+    status: view.value === 'meetings' ? meetingStatusOf(e) : '',
   }))
-// the Meetings view's quick filters, with counts (V3 §3.3)
-const CHIPS = [
-  { key: 'toClose', label: 'To close', test: (r) => r.status === 'To close' },
-  { key: 'noRec', label: 'No recording', test: (r) => recordingCellOf(r.e).state === 'upload' },
-  { key: 'week', label: 'This week', test: (r) => { const d = new Date(); d.setHours(0, 0, 0, 0); const from = d.getTime() - ((d.getDay() + 6) % 7) * DAY; return r.start >= from && r.start < from + 7 * DAY } }, // Monday to Sunday
-]
-const chip = computed({ get: () => (CHIPS.some((c) => c.key === route.query.chip) ? route.query.chip : ''), set: (v) => router.replace({ query: { ...route.query, chip: v || undefined } }) })
-const L = useList(() => { const rows = source(); const c = CHIPS.find((x) => x.key === chip.value); return c && view.value === 'meetings' ? rows.filter(c.test) : rows }, {
+// Meetings: a Status filter instead of Event Type (the view already picks the meetings) and no quick chips (product owner, 14 Dec 2026)
+const MEETING_STATUSES = ['Today', 'Upcoming', 'Held', "Client didn't join", 'Done']
+const L = useList(source, {
   searchKeys: ['clientId', 'clientName', 'title'],
   defaultSort: { key: 'start', dir: 'asc' },
   upcomingKeys: ['start'],
@@ -64,22 +59,20 @@ const L = useList(() => { const rows = source(); const c = CHIPS.find((x) => x.k
     },
   },
 })
-watch([view, chip], () => L.refresh?.())
-const chipCounts = computed(() => { const rows = view.value === 'meetings' ? source() : []; return Object.fromEntries(CHIPS.map((c) => [c.key, rows.filter(c.test).length])) })
-const quick = [
-  { key: 'type', label: 'Event Type', options: EVENT_TYPES.map((t) => t.value) },
-  { key: 'when', label: 'Event Date', options: [{ label: 'Upcoming', value: 'upcoming' }, { label: 'Next 7 days', value: 'week' }, { label: 'Past', value: 'past' }] },
-]
-const REC = { key: 'rec', label: '', icon: 'lucide-mic', title: 'Recording', width: '110px' }
+watch(view, () => { L.quickValues.value = {}; L.refresh?.() }) // a filter of one view does not carry into the other
+const WHEN = { key: 'when', label: 'Event Date', options: [{ label: 'Upcoming', value: 'upcoming' }, { label: 'Next 7 days', value: 'week' }, { label: 'Past', value: 'past' }] }
+const quick = computed(() => (view.value === 'meetings'
+  ? [{ key: 'status', label: 'Status', multiple: true, options: MEETING_STATUSES }, WHEN]
+  : [{ key: 'type', label: 'Event Type', options: EVENT_TYPES.filter((t) => t.value !== 'Bulk Meet').map((t) => t.value) }, WHEN]))
 const columns = computed(() => (view.value === 'meetings'
-  ? [{ key: 'client', label: 'Client' }, { key: 'typeLabel', label: 'Event Type' }, { key: 'title', label: 'Title' }, { key: 'start', label: 'Date & Time' }, { key: 'status', label: 'Status' }, { key: 'clientMin', label: 'Client time', align: 'right' },
-    ...(isSupervisor() ? [{ key: 'assignedTo', label: 'Assigned To' }] : []), REC]
+  ? [{ key: 'client', label: 'Client' }, { key: 'typeLabel', label: 'Event Type' }, { key: 'title', label: 'Title' }, { key: 'start', label: 'Date & Time' }, { key: 'status', label: 'Status' },
+    ...(isSupervisor() ? [{ key: 'assignedTo', label: 'Assigned To' }] : [])]
   : [{ key: 'clientId', label: 'Client ID' }, { key: 'clientName', label: 'Client Name' }, { key: 'stage', label: 'Client Stage' }, { key: 'typeLabel', label: 'Event Type' }, { key: 'title', label: 'Title' }, { key: 'start', label: 'Date & Time' },
     { key: 'attendees', label: 'Attendees' }, { key: 'createdBy', label: 'Created By' }, { key: 'createdAt', label: 'Created Date' }, // as before Meetings V3 (9 Dec 2026)
     ...(isSupervisor() ? [{ key: 'assignedTo', label: 'Assigned To' }] : [])])) // the recording is inside the event (and in the Meetings view), not here
-const filterFields = [{ key: 'clientName', label: 'Client Name' }, { key: 'type', label: 'Event Type' }, { key: 'title', label: 'Title' }, { key: 'stage', label: 'Client Stage' }, { key: 'createdByName', label: 'Created By' }]
+const filterFields = computed(() => [{ key: 'clientName', label: 'Client Name' }, { key: 'type', label: 'Event Type' }, ...(view.value === 'meetings' ? [{ key: 'status', label: 'Status' }] : []), { key: 'title', label: 'Title' }, { key: 'stage', label: 'Client Stage' }, { key: 'createdByName', label: 'Created By' }])
 const sortFields = [{ key: 'start', label: 'Date & Time' }, { key: 'createdAt', label: 'Created Date' }, { key: 'clientName', label: 'Client Name' }]
-const STATUS_TONE = { Held: 'bg-surface-green-1 text-ink-green-7', 'To close': 'bg-surface-amber-1 text-ink-amber-8', Cancelled: 'bg-surface-red-1 text-ink-red-7' }
+const STATUS_TONE = { Held: 'bg-surface-green-1 text-ink-green-7', "Client didn't join": 'bg-surface-amber-1 text-ink-amber-8', Cancelled: 'bg-surface-red-1 text-ink-red-7' }
 const createOpen = ref(false)
 const edit = ref({ open: false, event: null })
 function openRow(r) {
@@ -87,6 +80,13 @@ function openRow(r) {
   else edit.value = { open: true, event: r.e } // Internal Meeting without a client (D05 §5.4)
 }
 const when = (r) => (r.e.allDay ? `${fmtDate(r.start)} · All Day` : fmtDateTime(r.start))
+// ?event=<id>: an internal meeting opened from a notification (client events open on the client's Events tab)
+watch(() => route.query.event, (id) => {
+  if (!id) return
+  const e = db.events.find((x) => x.id === id)
+  if (e && !e.clientId) edit.value = { open: true, event: e }
+  router.replace({ query: { ...route.query, event: undefined } })
+}, { immediate: true })
 </script>
 <template>
   <div class="flex h-full flex-col">
@@ -96,9 +96,6 @@ const when = (r) => (r.e.allDay ? `${fmtDate(r.start)} · All Day` : fmtDateTime
     <div class="flex flex-wrap items-center gap-3 px-5 pt-3">
       <div class="flex rounded-6 bg-surface-gray-2 p-0.5 text-sm" role="tablist" aria-label="View">
         <button v-for="v in VIEWS" :key="v.key" type="button" role="tab" :aria-selected="view === v.key" class="rounded-4 px-2.5 py-1" :class="view === v.key ? 'bg-surface-base text-ink-gray-9 shadow-sm' : 'text-ink-gray-6 hover:text-ink-gray-8'" :data-testid="`events-view-${v.key}`" @click="view = v.key">{{ v.label }}</button>
-      </div>
-      <div v-if="view === 'meetings'" class="flex flex-wrap gap-1.5" role="group" aria-label="Quick filters">
-        <button v-for="c in CHIPS" :key="c.key" type="button" class="rounded-full border px-2.5 py-0.5 text-sm" :class="chip === c.key ? 'border-outline-gray-5 bg-surface-gray-3 text-ink-gray-9' : 'border-outline-gray-2 text-ink-gray-7 hover:bg-surface-gray-1'" :data-testid="`events-chip-${c.key}`" @click="chip = chip === c.key ? '' : c.key">{{ c.label }} <b class="ml-0.5 font-semibold tabular-nums">{{ chipCounts[c.key] }}</b></button>
       </div>
     </div>
     <BulkMeetView v-if="view === 'bulk'" />
@@ -114,7 +111,6 @@ const when = (r) => (r.e.allDay ? `${fmtDate(r.start)} · All Day` : fmtDateTime
           <div class="truncate text-base text-ink-gray-9">{{ r.clientName ? `${r.clientName} · ` : '' }}{{ r.title }}</div>
           <div class="text-sm text-ink-gray-6">{{ when(r) }}<template v-if="r.status"> · {{ r.status }}</template></div>
         </div>
-        <RecordingCell :event="r.e" />
       </li>
       <li v-if="!L.rows.value.length" class="px-4 py-8 text-center text-sm text-ink-gray-6">No events found</li>
     </ul>
@@ -126,7 +122,6 @@ const when = (r) => (r.e.allDay ? `${fmtDate(r.start)} · All Day` : fmtDateTime
       <template #cell-typeLabel="{ row }"><span class="inline-flex items-center gap-1.5 whitespace-nowrap"><span class="size-2 rounded-full" :class="dot[EVENT_COLOR[row.type]]" />{{ row.typeLabel }}</span></template>
       <template #cell-start="{ row }"><span class="whitespace-nowrap text-sm">{{ when(row) }}</span></template>
       <template #cell-status="{ row }"><span class="whitespace-nowrap rounded-full px-2 py-0.5 text-xs" :class="STATUS_TONE[row.status] || 'bg-surface-gray-2 text-ink-gray-7'" data-testid="events-status">{{ row.status }}</span></template>
-      <template #cell-clientMin="{ row }"><span class="tabular-nums">{{ row.clientMin != null ? `${row.clientMin} min` : '' }}</span></template>
       <template #cell-attendees="{ row }">
         <span class="flex -space-x-1.5">
           <PersonTip v-for="a in row.attendees.slice(0, 3)" :key="a" :user-id="a"><span class="flex size-6 items-center justify-center rounded-full border-2 border-white bg-surface-gray-3 text-2xs font-medium">{{ initials(db.userById(a)?.name) }}</span></PersonTip>
@@ -137,7 +132,7 @@ const when = (r) => (r.e.allDay ? `${fmtDate(r.start)} · All Day` : fmtDateTime
       <template #cell-title="{ row }"><span class="block max-w-[200px] truncate" :title="row.title">{{ row.title }}</span></template>
       <template #cell-createdAt="{ row }"><span class="whitespace-nowrap">{{ row.createdAt ? fmtDate(row.createdAt) : '' }}</span></template>
       <template #cell-assignedTo="{ row }"><span><UserChip v-if="row.assignedTo" :user-id="row.assignedTo" /></span></template>
-      <template #cell-rec="{ row }"><RecordingCell :event="row.e" /></template>
+
     </DataTable>
     </template>
     <EventModal v-model:open="createOpen" />

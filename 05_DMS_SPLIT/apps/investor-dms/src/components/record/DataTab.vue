@@ -3,9 +3,12 @@
 // - Person tabs: Personal + Group Member-n; ⋮ menu Add / Remove group member (one group request at a time).
 // - Name / mobile / email add-edit-delete need approval -> button reads "Send for Approval"; all other fields save at once.
 // - Is WhatsApp Number tick saves without approval (APP-002). Investors get Unverified (DMS) / Verified (Transaction).
-import { ref, computed, watch } from 'vue'
-import { Button, Dropdown, Checkbox, toast } from 'frappe-ui'
-import { setNoMeetInvites, canInviteFor } from '@/services/meetings'
+import { ref, computed, watch, nextTick } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { Button, Dropdown, Switch, FormControl, toast } from 'frappe-ui'
+import { fmtDateTime } from '@/utils/format'
+import { isAdmin } from '@/services/access'
+import { optOut, clearOptOut, scopeOf } from '@/services/broadcasts'
 import { useDb } from '@/stores/db'
 import { DATA_SECTIONS, IDENTITY_FIELDS, VERIFIED_FIELDS } from '@/data/dataTabSchema'
 import { PRODUCT_INTEREST, CONTACT_TYPES, ADDRESS_TYPES, RELATIONSHIPS, LIMITS } from '@/data/masters'
@@ -44,6 +47,40 @@ function resetDraft() {
   errors.value = {}
 }
 watch([personIdx, () => c.value.id], () => { panResult.value = ''; resetDraft() }, { immediate: true })
+
+// ---------- deep link (PROMPT_BROADCAST.md §3 "Open Data" / "Add in Data"): ?person=<key>&section=contact picks the
+// person, opens that section and scrolls to it, then the two query keys are dropped (the tab stays)
+const route = useRoute(); const router = useRouter()
+function openFromQuery() {
+  const { person, section } = route.query; if (!person && !section) return
+  const i = c.value.members.findIndex((m) => m.key === person); if (i >= 0) personIdx.value = i
+  if (section) { const s = new Set(openSections.value); s.add(String(section)); openSections.value = s }
+  nextTick(() => {
+    if (section) document.querySelector(`[data-section="${section}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    const q = { ...route.query }; delete q.person; delete q.section; router.replace({ query: q })
+  })
+}
+watch(() => [route.query.person, route.query.section], openFromQuery, { immediate: true })
+
+// ---------- "No broadcast messages" (PROMPT_BROADCAST.md §6). Applies at once, outside Save. Anyone who works this
+// client turns it on (on the person's request); only the client's IS or Admin turns it off, with a reason (logged).
+const optedOut = computed(() => member.value.noBroadcast || null)
+const canOptOut = computed(() => !props.readonly && (isAdmin() || scopeOf(db.sessionUserId).includes(c.value.assignedTo)))
+const canClearOpt = computed(() => isAdmin() || c.value.assignedTo === db.sessionUserId)
+const optText = computed(() => {
+  const o = optedOut.value; if (!o) return 'Left out of every broadcast while this is on.'
+  const when = fmtDateTime(o.at)
+  return o.source === 'STOP reply' ? `Replied STOP to a broadcast on ${when}.` : `Turned on by ${db.userById(o.by)?.name || 'someone'} on ${when}${o.reason ? `: ${o.reason}` : '.'}`
+})
+const clearing = ref(false); const clearWhy = ref('')
+watch(personIdx, () => { clearing.value = false })
+function setOptOut(on) {
+  if (!on) { clearing.value = true; clearWhy.value = ''; return }
+  try { optOut(c.value.id, member.value.key); toast.success(`${fullName(member.value)} won't get broadcast messages.`) } catch (e) { toast.error(e.message) }
+}
+function confirmClear() {
+  try { clearOptOut(c.value.id, member.value.key, clearWhy.value); clearing.value = false; toast.success(`Broadcast messages are back on for ${fullName(member.value)}.`) } catch (e) { toast.error(e.message) }
+}
 watch(() => JSON.stringify(member.value), () => { if (!dirty.value) resetDraft() })
 
 const pending = computed(() => pendingFor(c.value.id))
@@ -106,7 +143,7 @@ function save() {
   const ch = sensitiveChanges()
   // 1) apply non-sensitive changes immediately (DT-006)
   const before = JSON.stringify(o)
-  for (const k of Object.keys(d)) if (!['contacts', 'emails', 'key', ...NAME_FIELDS].includes(k)) o[k] = JSON.parse(JSON.stringify(d[k]))
+  for (const k of Object.keys(d)) if (!['contacts', 'emails', 'key', 'noBroadcast', ...NAME_FIELDS].includes(k)) o[k] = JSON.parse(JSON.stringify(d[k]))
   for (const r of d.contacts) { const orig = o.contacts.find((x) => x.id === r.id); if (orig) { orig.type = r.type; orig.is_whatsapp = r.is_whatsapp } }
   if (d.extra?.pan) { o.pan = String(d.extra.pan).toUpperCase(); o.extra.pan = o.pan }
   const directChanged = JSON.stringify(o) !== before
@@ -179,10 +216,6 @@ const removeOpen = ref(false)
 // DECISION-23 (default, confirm): an investor group holds only people registered on the Transaction Platform. New
 // members arrive by the F1 handover (same Family ID), so Add / Remove group member are not offered in Investor DMS.
 const memberMenu = computed(() => [])
-const _unusedMenu = computed(() => [
-  { label: 'Add group member', icon: 'lucide-user-plus', disabled: !!groupReq.value, onClick: () => (addOpen.value = true) },
-  { label: 'Remove group member', icon: 'lucide-user-minus', disabled: !!groupReq.value || c.value.members.length < 2, onClick: () => (removeOpen.value = true) },
-])
 const personTabs = computed(() => c.value.members.map((m, i) => ({ i, key: m.key, label: i === 0 ? 'Personal' : `Group Member-${i}`, red: removalKeys.value.includes(m.key) })))
 const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals) : f.showIf ? !!vals[f.showIf] : true)
 </script>
@@ -220,12 +253,8 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
       </div>
     </div>
 
-    <!-- PROMPT_MEETINGS_V2 §6.1: this person's own wish, respected by every bulk meet message (DECISION-MEET-04) -->
-    <label v-if="member && !member.investor && canInviteFor(c)" class="flex w-fit items-center gap-2 text-sm text-ink-gray-7" data-testid="no-meet-invites">
-      <Checkbox :model-value="!!member.noMeetInvites" :disabled="readonly" @update:model-value="(v) => { const r = setNoMeetInvites(c, member.key, v); if (!r.ok) toast.error(r.message) }" />Doesn't want meet invitations
-    </label>
     <!-- sections -->
-    <section v-for="s in DATA_SECTIONS" :key="s.key" class="rounded-6 border">
+    <section v-for="s in DATA_SECTIONS" :key="s.key" class="scroll-mt-4 rounded-6 border" :data-section="s.key">
       <button class="flex w-full items-center justify-between rounded-t-6 bg-surface-gray-1 px-4 py-2.5 text-left" @click="toggleSection(s.key)">
         <span class="text-base font-medium text-ink-gray-8">{{ s.label }}<span v-if="s.kind === 'address'" class="block text-xs font-normal text-ink-gray-5">Repeatable row component</span></span>
         <span class="flex items-center gap-3 text-xs text-ink-gray-5"><span v-if="s.kind === 'identity'" class="text-sm text-ink-gray-6" data-testid="person-client-id">{{ clientIdLabel }}: <span class="font-medium text-ink-gray-8">{{ personClientId }}</span></span><span v-if="s.kind === 'address' && openSections.has(s.key)">Expanded</span><span :class="openSections.has(s.key) ? 'lucide-chevron-up' : 'lucide-chevron-down'" class="size-4" /></span>
@@ -273,6 +302,19 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
             <button v-if="rowSel.contacts.length" class="text-ink-red-6" @click="removeSelected('contacts')">− Remove</button>
           </div>
           <p v-if="errors.contacts" class="mt-1 text-xs text-ink-red-7">{{ errors.contacts }}</p>
+          <!-- broadcasts opt-out (PROMPT_BROADCAST.md §6) -->
+          <div v-if="!verifiedView" class="mt-4 flex items-start gap-3 border-t pt-3" data-testid="bc-optout" :data-on="!!optedOut">
+            <Switch :model-value="!!optedOut" :disabled="optedOut ? !canClearOpt : !canOptOut" class="mt-0.5" aria-label="No broadcast messages" data-testid="bc-optout-switch" @update:model-value="setOptOut" />
+            <div class="min-w-0 flex-1 text-sm">
+              <div class="font-medium text-ink-gray-8">No broadcast messages</div>
+              <div class="text-ink-gray-5">{{ optText }}<template v-if="optedOut && !canClearOpt"> Only {{ db.userById(c.assignedTo)?.name || "this client's IS" }} can turn broadcasts back on.</template></div>
+              <div v-if="clearing" class="mt-2 flex flex-wrap items-center gap-2">
+                <FormControl v-model="clearWhy" class="min-w-[220px] flex-1" placeholder="Why turn broadcasts back on? e.g. the client asked on a call" data-testid="bc-optout-why" />
+                <Button variant="solid" label="Turn back on" :disabled="!clearWhy.trim()" data-testid="bc-optout-clear" @click="confirmClear" />
+                <Button label="Cancel" @click="clearing = false" />
+              </div>
+            </div>
+          </div>
         </div>
         <!-- Email -->
         <div v-else-if="s.kind === 'email'">

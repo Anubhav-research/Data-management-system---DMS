@@ -1,23 +1,29 @@
 <script setup>
 // The Bulk Meet event (PROMPT_MEETINGS_V3 §5.3): one client group and one bulk meet, everything in one place.
-//   Before the meet: each person of the group with their email and status. Register opens inline (first name, last name,
-//   email, prefilled from the Data tab); no link until the person is registered; the common link only when Admin allowed it.
-//   After the meet: Attended · Time · Followed up, with Mark / Accept suggestion / Call, and the meet recording.
+//   Before the meet: each person of the group with their email and status. Register opens inline: first and last name from
+//   the client record (read-only; one name only -> the last name is the first name too) and the email picked from the
+//   family's saved emails (no typing: product owner, 14 Dec 2026); no link until the person is registered; the common link
+//   only when Admin allowed it.
+//   After the meet: Attended (rejoins, late, left early) · Time · Reason, with Mark / Accept suggestion. No Call here and no
+//   recording (product owner, 14 Dec 2026): calls are made with click-to-call from the record, or from the live board while
+//   the meet runs; the recording is in the Document Repository (folder "Bulk Meet Recordings").
 // Rules: services/meetings.js. Sending uses the bulk meet Send dialog (approved message; the IS picks the channels).
 import { computed, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { Button, Checkbox, Dropdown, TextInput, Tooltip, toast } from 'frappe-ui'
+import { Button, Checkbox, Dropdown, FormControl, TextInput, Tooltip, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import SendLinkComposer from '@/components/meetings/SendLinkComposer.vue'
-import RecordingList from '@/components/meetings/RecordingList.vue'
+import ReasonPicker from '@/components/meetings/ReasonPicker.vue'
 import { meetById, bulkEventPeople, bulkMeetPill, registrationOpen, registrationClosedText, registerPeople, retryInvite, removeFromBulkMeet, confirmAttendance,
-  attendedText, canInviteFor, recordingCellOf, inviteResult } from '@/services/meetings'
+  attendedText, canInviteFor, inviteResult } from '@/services/meetings'
 import { clock12, dayMonth } from '@mh/core-ui/meet/bulk.js'
 
 const props = defineProps({ event: { type: Object, required: true } })
 const emit = defineEmits(['navigate', 'removed'])
-const db = useDb(); const router = useRouter()
+const db = useDb()
 const meet = computed(() => meetById(props.event.bulkMeetId))
+// after the meet (10 Dec 2026): how often they rejoined, late / left early, and the reason they gave
+const extrasOf = (r) => { const a = r.invite?.attendance; if (!a || r.facts?.attended !== true) return ''; return [a.rejoins ? `rejoined ${a.rejoins} time${a.rejoins === 1 ? '' : 's'}` : '', r.facts.late ? 'joined late' : '', r.facts.leftEarly ? 'left early' : ''].filter(Boolean).join(' · ') }
+const reasonOf = (r) => r.invite?.liveNote?.text || r.invite?.attendance?.reason || ''
 const client = computed(() => db.clientById(props.event.clientId))
 const rows = computed(() => bulkEventPeople(props.event))
 const pill = computed(() => bulkMeetPill(meet.value))
@@ -46,24 +52,33 @@ function statusOf(r) {
 }
 
 // ---- inline registration (no new pop-up)
-const forms = reactive({}) // key -> { firstName, lastName, email, save, error }
+const forms = reactive({}) // key -> { email, error }
 const busy = ref('')
+// the names Zoom shows: as on the client record; a person with one name gets it as the last name too (Zoom needs both)
+const firstOf = (r) => String(r.firstName || '').trim() || String(r.name || '').trim()
+const lastOf = (r) => String(r.lastName || '').trim() || firstOf(r)
+// the family's saved emails (approved ones only): Zoom sends the personal link to the one picked; one email = one person per meet
+const familyEmails = computed(() => [...new Map(rows.value.filter((x) => x.email).map((x) => [x.email.toLowerCase(), x])).values()])
+const usedBy = (email, key) => rows.value.find((x) => x.key !== key && x.invite?.state === 'active' && x.invite.linkType === 'personal' && (x.invite.email || '').toLowerCase() === email.toLowerCase())
+const emailOptions = (r) => familyEmails.value.map((x) => {
+  const other = usedBy(x.email, r.key)
+  return { label: `${x.email}${x.key === r.key ? '' : ` (${x.name})`}${other ? ` – used for ${other.name}` : ''}`, value: x.email, disabled: !!other }
+})
 function openForm(r) {
-  forms[r.key] = { firstName: r.firstName, lastName: r.lastName, email: r.email, save: !r.email, error: '' }
+  const first = emailOptions(r).find((o) => !o.disabled && o.value === r.email) || emailOptions(r).find((o) => !o.disabled)
+  forms[r.key] = { email: first?.value || '', error: '' }
 }
 const closeForm = (r) => { delete forms[r.key] }
-const validEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v || '').trim())
 function rowFor(r) {
-  const f = forms[r.key]
-  const email = String(f?.email ?? r.email).trim().toLowerCase()
-  const fromRecord = !!r.email && email === r.email.toLowerCase()
-  return { key: r.key, mode: fromRecord ? 'record' : 'typed', email, save: !fromRecord && !!f?.save, firstName: f?.firstName ?? r.firstName, lastName: f?.lastName ?? r.lastName }
+  const email = String(forms[r.key]?.email ?? r.email ?? '').trim().toLowerCase()
+  const own = !!r.email && email === r.email.toLowerCase()
+  // another family member's saved email is used for this meet only; nothing is written to the record
+  return { key: r.key, mode: own ? 'record' : 'typed', email, save: false, firstName: firstOf(r), lastName: lastOf(r) }
 }
 async function register(list) {
   for (const r of list) {
-    const f = forms[r.key]; const x = rowFor(r)
-    if (!String(x.firstName || '').trim()) { openForm(r); forms[r.key].error = 'First name is required.'; return }
-    if (!validEmail(x.email)) { if (!f) openForm(r); forms[r.key].error = x.email ? 'The email address is not valid.' : 'Add an email to register this person.'; return }
+    const x = rowFor(r)
+    if (!x.email) { if (!forms[r.key]) openForm(r); forms[r.key].error = familyEmails.value.length ? 'Pick the email Zoom should send the link to.' : 'No email is saved for this family. Add one on the Data tab first.'; return }
   }
   busy.value = 'register'
   const res = await registerPeople(client.value, props.event.bulkMeetId, list.map(rowFor))
@@ -101,7 +116,7 @@ const tellTemplate = (r) => (r.invite?.tellStatus === 'newTime' ? 'bulk_meet_tim
 async function copy(text) { try { await navigator.clipboard.writeText(text) } catch { /* plain http on a LAN address */ } toast.success('Link copied') }
 const rowMenu = (r) => [{ label: 'Send again', icon: 'lucide-send', onClick: () => openSend([r.key]) }, { label: 'Copy link', icon: 'lucide-copy', onClick: () => copy(r.invite.joinLink) }]
 
-// ---- after the meet: mark attendance, accept a suggestion, call
+// ---- after the meet: mark attendance, accept a suggestion
 const marks = reactive({}) // key -> { answer, minutes, reason }
 const startMark = (r) => { marks[r.key] = { answer: 'yes', minutes: '', reason: '' } }
 function saveMark(r) {
@@ -112,7 +127,6 @@ function saveMark(r) {
 }
 function accept(r, sug) { const x = confirmAttendance(r.invite.id, 'yes', sug); if (!x.ok) toast.error(x.message); else toast.success('Matched') }
 const timeOf = (f) => (f?.minutes != null ? `${f.minutes} min` : '')
-const meetRec = computed(() => recordingCellOf(props.event))
 
 // ---- More: remove from the bulk meet (cancels registrations after confirming). No "Open client record", Call or
 // "Followed up" here (product owner, 9 Dec 2026)
@@ -158,7 +172,7 @@ const moreMenu = computed(() => [
       <table class="w-full min-w-[620px] text-sm" data-testid="bulk-people">
         <thead class="text-left text-ink-gray-6">
           <tr v-if="!ended" class="border-b border-outline-gray-1"><th class="w-8 px-3 py-2 font-normal" /><th class="px-3 py-2 font-normal">Member</th><th class="px-3 py-2 font-normal">Email</th><th class="px-3 py-2 font-normal">Status</th><th class="px-3 py-2 text-right font-normal">Action</th></tr>
-          <tr v-else class="border-b border-outline-gray-1"><th class="px-3 py-2 font-normal">Member</th><th class="px-3 py-2 font-normal">Attended</th><th class="px-3 py-2 font-normal">Time</th><th class="px-3 py-2 text-right font-normal"><span class="sr-only">Mark attendance</span></th></tr>
+          <tr v-else class="border-b border-outline-gray-1"><th class="px-3 py-2 font-normal">Member</th><th class="px-3 py-2 font-normal">Attended</th><th class="px-3 py-2 font-normal">Time</th><th class="px-3 py-2 font-normal">Reason</th><th class="px-3 py-2 text-right font-normal"><span class="sr-only">Mark</span></th></tr>
         </thead>
         <tbody>
           <template v-for="r in rows" :key="r.key">
@@ -193,15 +207,17 @@ const moreMenu = computed(() => [
               <td />
               <td colspan="4" class="px-3 py-2.5">
                 <div class="grid gap-2 sm:grid-cols-[1fr_1fr_1.4fr]">
-                  <TextInput v-model="forms[r.key].firstName" placeholder="First name" aria-label="First name" :data-testid="`bulk-first-${r.key}`" />
-                  <TextInput v-model="forms[r.key].lastName" placeholder="Last name" aria-label="Last name" :data-testid="`bulk-last-${r.key}`" />
-                  <TextInput v-model="forms[r.key].email" type="email" placeholder="Email" aria-label="Email" :data-testid="`bulk-email-${r.key}`" />
+                  <div><div class="mb-1 text-xs text-ink-gray-5">First name</div><TextInput :model-value="firstOf(r)" disabled aria-label="First name" :data-testid="`bulk-first-${r.key}`" /></div>
+                  <div><div class="mb-1 text-xs text-ink-gray-5">Last name</div><TextInput :model-value="lastOf(r)" disabled aria-label="Last name" :data-testid="`bulk-last-${r.key}`" /></div>
+                  <div>
+                    <div class="mb-1 text-xs text-ink-gray-5">Email for the Zoom link</div>
+                    <FormControl v-if="familyEmails.length" v-model="forms[r.key].email" type="select" :options="[{ label: 'Pick an email', value: '', disabled: true }, ...emailOptions(r)]" aria-label="Email for the Zoom link" :data-testid="`bulk-email-${r.key}`" />
+                    <p v-else class="py-1.5 text-sm text-ink-gray-6" :data-testid="`bulk-email-none-${r.key}`">No email saved for this family</p>
+                  </div>
                 </div>
                 <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-                  <label v-if="(forms[r.key].email || '').trim().toLowerCase() !== (r.email || '').toLowerCase()" class="flex items-center gap-1.5 text-sm text-ink-gray-7">
-                    <Checkbox v-model="forms[r.key].save" :data-testid="`bulk-save-${r.key}`" />Save this email to the client record
-                  </label>
-                  <span v-if="r.pendingEmail && !r.email" class="text-xs text-ink-gray-6">An email is waiting for approval: {{ r.pendingEmail }}</span>
+                  <span v-if="!familyEmails.length" class="text-xs text-ink-gray-6">Add an email on the Data tab (Admin approves it)<template v-if="allowCommon">, or send the common link</template>.</span>
+                  <span v-else-if="r.pendingEmail && !r.email" class="text-xs text-ink-gray-6">{{ r.name }}'s own email is waiting for approval: {{ r.pendingEmail }}</span>
                   <span class="ml-auto flex gap-2"><Button size="sm" label="Cancel" @click="closeForm(r)" /><Button size="sm" variant="solid" label="Register" :loading="busy === 'register'" :data-testid="`bulk-form-save-${r.key}`" @click="register([r])" /></span>
                 </div>
                 <p v-if="forms[r.key].error" class="mt-1.5 text-sm text-ink-red-7" role="alert" :data-testid="`bulk-form-error-${r.key}`">{{ forms[r.key].error }}</p>
@@ -211,8 +227,16 @@ const moreMenu = computed(() => [
             <tr v-if="ended" class="border-b border-outline-gray-1 last:border-0" :data-testid="`bulk-row-${r.key}`">
               <td class="px-3 py-2"><span class="text-ink-gray-9">{{ r.name }}</span><span class="text-ink-gray-6"> · {{ r.primary ? 'Primary' : r.relationship || 'Member' }}</span></td>
               <td class="px-3 py-2" :class="r.facts?.toConfirm ? 'text-ink-amber-8' : 'text-ink-gray-8'" :data-testid="`bulk-attended-${r.key}`">{{ registered(r) ? attendedText(r.facts, meet) : 'Not registered' }}
-                <span v-for="(sg, i) in (r.facts?.toConfirm ? r.invite.suggestions || [] : []).slice(0, 1)" :key="i" class="block text-xs text-ink-gray-6">Possible match: "{{ sg.displayName }}" – {{ sg.minutes }} min</span></td>
+                <span v-for="(sg, i) in (r.facts?.toConfirm ? r.invite.suggestions || [] : []).slice(0, 1)" :key="i" class="block text-xs text-ink-gray-6">Possible match: "{{ sg.displayName }}" – {{ sg.minutes }} min</span>
+                <span v-if="extrasOf(r)" class="block text-xs text-ink-gray-6" :data-testid="`bulk-extras-${r.key}`">{{ extrasOf(r) }}</span></td>
               <td class="px-3 py-2 tabular-nums text-ink-gray-7">{{ timeOf(r.facts) }}</td>
+              <!-- what they said on the reminder call, or after (10 Dec 2026) -->
+              <td class="px-3 py-2 text-ink-gray-8" :data-testid="`bulk-reason-${r.key}`">
+                <span v-if="registered(r) && r.facts?.attended !== true" class="inline-flex items-center gap-1">
+                  <span v-if="reasonOf(r)">{{ reasonOf(r) }}</span>
+                  <ReasonPicker v-if="can" :invite-id="r.invite.id" :current="reasonOf(r)" :testid="`bulk-reason-pick-${r.key}`" />
+                </span>
+              </td>
               <td class="whitespace-nowrap px-3 py-2 text-right">
                 <template v-if="can && registered(r)">
                   <template v-if="r.facts?.toConfirm">
@@ -223,7 +247,7 @@ const moreMenu = computed(() => [
               </td>
             </tr>
             <tr v-if="ended && marks[r.key]" class="border-b border-outline-gray-1 bg-surface-gray-1" :data-testid="`bulk-markform-${r.key}`">
-              <td colspan="4" class="px-3 py-2.5">
+              <td colspan="5" class="px-3 py-2.5">
                 <div class="flex flex-wrap items-center gap-3 text-sm">
                   <label class="flex items-center gap-1.5"><input v-model="marks[r.key].answer" type="radio" value="yes" :name="`mark-${r.key}`" />Present</label>
                   <label class="flex items-center gap-1.5"><input v-model="marks[r.key].answer" type="radio" value="no" :name="`mark-${r.key}`" />Absent</label>
@@ -239,12 +263,6 @@ const moreMenu = computed(() => [
     </div>
     <p v-if="!rows.length" class="text-sm text-ink-gray-6">Nobody in this group can be invited from this website.</p>
 
-    <!-- the meet recording, for the people allowed (V3 §3.2, §9.3) -->
-    <div v-if="ended && meetRec.state !== 'none'" class="space-y-1.5" data-testid="bulk-recording">
-      <div class="text-sm text-ink-gray-6">Meet recording</div>
-      <RecordingList v-if="meetRec.state === 'play'" :meet-id="meet.meetId" />
-      <p v-else class="text-sm text-ink-gray-6">Only Admin, the advisers of registered clients and the people above them can play it.</p>
-    </div>
     <SendLinkComposer v-if="client && send.key" v-model:open="send.open" :client="client" :member-key="send.key" :invite-id="sendInvite" :template="send.template || null" />
   </section>
   <p v-else class="text-sm text-ink-gray-6" data-testid="bulk-event-missing">This bulk meet is no longer available.</p>

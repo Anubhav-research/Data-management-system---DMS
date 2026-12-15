@@ -12,7 +12,7 @@ import { useDb } from '@/stores/db'
 import { perRun, byPerson, plainStore } from '@mh/core-ui/dash/data.js'
 import { visibleUserIds, isAdmin, isSupervisor, downline } from './access'
 import { myPendingApprovals, approve, reject } from './approvals'
-import { STAGE_ROUTE, LIMITS, PRODUCT_INTEREST, CALL_OUTCOMES } from '@/data/masters'
+import { STAGE_ROUTE, LIMITS, PRODUCT_INTEREST, CALL_OUTCOMES, MEET_CALL_OUTCOMES } from '@/data/masters'
 import { clientName, fullName } from './lifecycle'
 import { windowOpen, replyOpen } from './calls'
 import { DEF } from '@/data/dashboardDefinitions'
@@ -75,7 +75,6 @@ const dTasks = (l, t) => R.drill('/tasks', 'Tasks', l, t)
 const dWa = (l, t) => R.drill('/whatsapp-logs', 'WhatsApp Logs', l, t)
 const dEm = (l, t) => R.drill('/email-logs', 'Email Logs', l, t)
 /** WhatsApp and email messages together: one link per log. */
-const dMsgs = (wa, em, t) => [...(wa.length ? dWa(wa, t) : []), ...(em.length ? dEm(em, t) : [])]
 /** Records can sit in different lists (Prospects, Leads ...): one link per list. Pool and Junk lists are Admin only;
  *  records a person may not open are named in the menu, so the total always adds up. */
 export function dClients(list, l) {
@@ -447,7 +446,7 @@ function heatOf(p, users, X) {
 function calling(p, users, X) {
   const c = callsIn(p, users); const conn = c.filter(isConnected); const I = X.of(users)
   const calls = c.length + I.t('calls'); const connN = conn.length + I.t('conn')
-  const names = uniq([...CALL_OUTCOMES.Prospect, ...Object.keys(I.outcomes)])
+  const names = uniq([...CALL_OUTCOMES.Prospect, ...Object.values(MEET_CALL_OUTCOMES), ...Object.keys(I.outcomes)])
   const ended = [...names.map((o) => ({ label: o, p: ids(conn.filter((x) => x.subStatus === o)), i: I.outcomes[o] || 0 })),
     { label: 'Not connected', p: ids(c.filter((x) => !isConnected(x))), i: I.t('calls') - I.t('conn') }]
     .filter((x) => x.p.length || x.i).sort((a, b) => b.p.length + b.i - (a.p.length + a.i))

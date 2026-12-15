@@ -10,7 +10,7 @@
 // market automation from its next run, matched by name. A figure it did not bring is kept, faded (r.old); typing
 // or pasting a new figure clears that mark.
 import { ref, computed } from 'vue'
-import { Button, Dropdown, Tooltip } from 'frappe-ui'
+import { Button, Dropdown } from 'frappe-ui'
 import { SESSIONS, COLUMN_TYPES, isAuto, cell, pricesTable, flowsTable, blankTable, newColumnKey, num } from './market.js'
 
 const m = defineModel({ type: Object, required: true })

@@ -49,7 +49,12 @@ export const CALL_OUTCOMES = {
   Investor: ['Disconnected', 'Followup', 'Not Interested', 'Passive Communication', 'Interested'],
 }
 export const EVENT_REQUIRED_OUTCOMES = ['Followup', 'Interested'] // CALL-013
+// A call about a bulk meet (product owner, 14 Dec 2026): one outcome, "Bulk meet", offered on the call log only for a family
+// in a meet, 5 days before to 3 days after it - see services/meetings.js callMeetOptions. No new event is needed: the bulk meet is the next step.
+export const MEET_CALL_OUTCOMES = { bulkMeet: 'Bulk meet' }
 export const WINDOW_OUTCOMES = { Investor: ['Followup', 'Passive Communication', 'Interested'] } // MSG-001
+// the link is sent right after the call: "Bulk meet" opens the 12-hour message window like a Followup (MSG-001)
+for (const k of Object.keys(WINDOW_OUTCOMES)) WINDOW_OUTCOMES[k].push(MEET_CALL_OUTCOMES.bulkMeet)
 
 // No Convert in Investor DMS: there is no path back to Prospect DMS (split prompt §7.2.2)
 export const CONVERT_OPTIONS = {}

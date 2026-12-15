@@ -3,21 +3,23 @@
 //   Header: topic, status pill, one line of facts; the joining details in one compact card (copy on hover, "Copy joining
 //   details", the host link behind "Show host link"); Edit (primary) and a More menu (Duplicate · Send circular · Cancel meet).
 //   Tabs: Overview · Messages · Recording. Per-client details live in Events → Bulk Meet: every number opens it, filtered.
-// Prospect DMS Admin manages the meet; Investor DMS and other roles see it read-only.
+// Prospect DMS Admin manages the meet; Investor DMS Admin sees it read-only. Nobody else opens this page (9 Dec 2026): the
+// team works in Events → Bulk Meet and plays the recording from the Document Repository, where Admin files it.
 import { computed, ref, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Button, Dropdown, FormControl, Switch, toast } from 'frappe-ui'
+import { Button, Dropdown, FormControl, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import PageHeader from '@/components/PageHeader.vue'
 import CancelMeetDialog from '@/components/meetings/CancelMeetDialog.vue'
 import ScheduleEditor from '@/components/meetings/ScheduleEditor.vue'
 import RecordingList from '@/components/meetings/RecordingList.vue'
-import { meetById, refreshMeets, meetFacts, teamRows, ownerRows, meetPickerPeople, canManageBulkMeets, meetLinks, setShareRecording, meetStatusOf, pullMeet,
-  scheduleStatus, updateMeetSchedule, inviteChoices, loadDirectory, meetListCounts, bulkPeopleLink, bulkViewLink, bulkMeetEventsOf, bulkMeetPill, inviterNames } from '@/services/meetings'
+import PersonSelect from '@mh/core-ui/components/PersonSelect.vue'
+import { meetById, refreshMeets, meetFacts, teamRows, ownerRows, meetPickerPeople, canManageBulkMeets, meetLinks, meetStatusOf, pullMeet, recordingsOf, fileMeetRecording, recordingDocName, REC_FOLDER, scheduleStatus, updateMeetSchedule, inviteChoices, loadDirectory, bulkPeopleLink, bulkViewLink, bulkMeetEventsOf, bulkMeetPill, inviterNames } from '@/services/meetings'
 import { isAdmin } from '@/services/access'
 import { audienceLabel, fullDate, clock12, formatMeetingId, WHO_MODES, ITEM_KINDS, dayMonth } from '@mh/core-ui/meet/bulk.js'
 import { funnelOf, qualityOf } from '@mh/core-ui/meet/funnel.js'
 import { meetWhen } from '@mh/core-ui/meet/rules.js'
+import { library as hubLibrary, loadLibrary } from '@mh/core-ui/content/hub.js'
 
 const props = defineProps({ meetId: String })
 const db = useDb(); const route = useRoute(); const router = useRouter()
@@ -85,7 +87,8 @@ const moreMenu = computed(() => [
 // ---------------------------------------------------------------- Overview (V3 §9.2): every number opens Events → Bulk Meet
 const who = ref('')
 const pickerPeople = computed(() => (meet.value ? meetPickerPeople(props.meetId) : []))
-const pickerOptions = computed(() => [{ label: role.value === 'Admin' ? 'Everyone' : 'My team (all)', value: '' }, ...pickerPeople.value.map((p) => ({ label: p.id === db.sessionUserId ? `${p.name} (me)` : p.name, value: p.id }))])
+// searchable by name or employee ID, grouped by team (Admin can see 100+ people)
+const pickerUsers = computed(() => pickerPeople.value.map((p) => db.userById(p.id) || { id: p.id, name: p.name }))
 const owners = computed(() => (who.value ? new Set([who.value]) : null))
 const facts = computed(() => (meet.value ? meetFacts(props.meetId, owners.value) : []))
 const funnel = computed(() => funnelOf(facts.value))
@@ -165,7 +168,29 @@ const inDays = (t) => { const d = Math.round((new Date(t).setHours(0, 0, 0, 0) -
 const templatesUsed = computed(() => [meet.value?.messages?.waTemplatePersonal, meet.value?.messages?.waTemplateCommon].filter(Boolean).join(' · '))
 
 // ---------------------------------------------------------------- Recording (V3 §9.2)
-async function toggleShare(v) { const r = await setShareRecording(props.meetId, v); if (!r.ok) toast.error(r.message) }
+// the team plays it from the Document Repository: Admin adds it there, named after the meet and its date (9 Dec 2026)
+const meetRecs = computed(() => (meet.value ? recordingsOf({ meetId: meet.value.meetId }).filter((r) => !r.hidden) : []))
+const docName = ref('')
+watch(meet, (m) => { if (m && !docName.value) docName.value = recordingDocName(m) }, { immediate: true })
+const filing = ref(false)
+async function fileRecording() {
+  const rec = [...meetRecs.value].sort((a, b) => (b.duration || 0) - (a.duration || 0))[0]; if (!rec) return
+  filing.value = true
+  const r = await fileMeetRecording(props.meetId, rec.id, { name: docName.value })
+  filing.value = false
+  if (!r.ok) { toast.error(r.message); return }
+  toast.success('Added to the Document Repository. The team is told.')
+}
+// the copy in the Document Repository as it is now (14 Dec 2026): Admin may rename, replace or delete it there. Deleted: it
+// can be added again here.
+onMounted(() => { loadLibrary().catch(() => {}) })
+const repoDoc = computed(() => {
+  const ref0 = meet.value?.recordingDoc; if (!ref0?.docId) return null
+  if (!hubLibrary.value.loaded) return { id: ref0.docId, name: ref0.name }
+  return hubLibrary.value.docs.find((d) => d.id === ref0.docId && !d.deletedAt) || null
+})
+const repoGone = computed(() => !!meet.value?.recordingDoc?.docId && hubLibrary.value.loaded && !repoDoc.value)
+const openDoc = () => router.push({ path: '/documents', query: { doc: repoDoc.value.id } })
 void inviteChoices; void bulkViewLink
 </script>
 <template>
@@ -206,7 +231,7 @@ void inviteChoices; void bulkViewLink
       <!-- tabs -->
       <nav class="flex gap-5 overflow-x-auto border-b border-outline-gray-1 px-5" role="tablist">
         <button v-for="t in TABS" :key="t.value" role="tab" :aria-selected="tab === t.value" class="-mb-px whitespace-nowrap border-b-2 py-2.5 text-base" :class="tab === t.value ? 'border-ink-gray-9 font-medium text-ink-gray-9' : 'border-transparent text-ink-gray-6 hover:text-ink-gray-8'" :data-testid="`meet-tab-${t.value}`" @click="tab = t.value">{{ t.label }}</button>
-        <div v-if="role !== 'IS' && tab === 'overview'" class="ml-auto flex items-center py-1.5"><FormControl v-model="who" type="select" :options="pickerOptions" class="w-52" data-testid="meet-picker" /></div>
+        <div v-if="role !== 'IS' && tab === 'overview'" class="ml-auto flex items-center py-1.5"><PersonSelect v-model="who" :people="pickerUsers" :users="db.users" :all-label="role === 'Admin' ? 'Everyone' : 'My team (all)'" :me-id="db.sessionUserId" class="w-60" data-testid="meet-picker" /></div>
       </nav>
 
       <!-- Overview -->
@@ -274,7 +299,7 @@ void inviteChoices; void bulkViewLink
               <thead class="text-left text-ink-gray-6"><tr class="border-b border-outline-gray-1"><th class="px-3 py-2 font-normal">{{ byTeam ? 'Team' : 'IS' }}</th><th v-for="c in teamCols" :key="c[0]" class="px-3 py-2 text-right font-normal">{{ c[1] }}</th><th v-if="ended" class="px-3 py-2 text-right font-normal">Avg min</th></tr></thead>
               <tbody>
                 <tr v-for="r in teams" :key="r.id" class="border-b border-outline-gray-1 last:border-0" data-testid="meet-team-row">
-                  <td class="px-3 py-2 text-ink-gray-8">{{ r.name }}</td>
+                  <td class="px-3 py-2 text-ink-gray-8">{{ r.name }}<span v-if="!byTeam && db.userById(r.id)?.mhf_id" class="block text-xs tabular-nums text-ink-gray-5" data-testid="meet-team-id">{{ db.userById(r.id).mhf_id }}</span></td>
                   <td v-for="c in teamCols" :key="c[0]" class="px-3 py-2 text-right tabular-nums"><button type="button" class="text-ink-gray-9 enabled:hover:underline" :class="c[0] === 'failed' && c[2](r).n && 'text-ink-red-7'" :disabled="!c[2](r).n" @click="open(c[2](r).ids, `${r.name} · ${c[1]}`)">{{ c[2](r).n }}</button></td>
                   <td v-if="ended" class="px-3 py-2 text-right tabular-nums text-ink-gray-8">{{ r.quality.avgMinutes ?? '–' }}</td>
                 </tr>
@@ -319,12 +344,24 @@ void inviteChoices; void bulkViewLink
 
       <!-- Recording -->
       <section v-else class="space-y-3 px-5 py-4" data-testid="meet-recording">
-        <div v-if="admin" class="flex items-center justify-between gap-4 border-b border-outline-gray-1 pb-3">
-          <div><div class="text-base text-ink-gray-8">Let all employees play this recording</div><div class="text-sm text-ink-gray-6">Off: Admin, each IS with registered clients for this meet, and the people above them can play it.</div></div>
-          <Switch :model-value="!!meet.recordingShared" :disabled="!manage" data-testid="meet-share" @update:model-value="toggleShare" />
-        </div>
-        <p v-if="!ended" class="text-base text-ink-gray-6">The recording appears here after the meet.</p>
-        <RecordingList v-else :meet-id="meet.meetId" empty="No recording has arrived for this meet yet." />
+        <p v-if="!ended" class="text-base text-ink-gray-6">The recording appears here after the meet. Then add it to the Document Repository so the team can play it.</p>
+        <template v-else>
+          <RecordingList :meet-id="meet.meetId" empty="No recording has arrived for this meet yet." />
+          <div v-if="repoDoc" class="flex flex-wrap items-center gap-2 rounded-6 bg-surface-green-1 px-3 py-2 text-sm text-ink-gray-8" data-testid="meet-repo-done">
+            <span class="lucide-circle-check size-4 text-ink-green-7" aria-hidden="true" />
+            <span class="min-w-0">In the Document Repository as <b class="font-medium">{{ repoDoc.name }}</b> ({{ REC_FOLDER }}). Every employee can play it there.<template v-if="manage"> To rename it, upload an edited version or delete it, use ⋯ on the file there.</template></span>
+            <Button size="sm" label="Open" class="ml-auto" data-testid="meet-repo-open" @click="openDoc" />
+          </div>
+          <div v-else-if="meetRecs.length && manage" class="space-y-2 rounded-6 border border-outline-gray-2 p-3" data-testid="meet-repo">
+            <div class="text-base text-ink-gray-8">Share it with the team</div>
+            <p v-if="repoGone" class="text-sm text-ink-amber-8" data-testid="meet-repo-gone">The recording was deleted from the Document Repository. Add it again if the team should play it.</p>
+            <p class="text-sm text-ink-gray-6">Only Admin sees this page. Add the recording to the Document Repository, folder {{ REC_FOLDER }}, for every team. The IS with registered clients and their seniors are told.</p>
+            <div class="flex flex-col gap-2 sm:flex-row">
+              <FormControl v-model="docName" class="flex-1" aria-label="Name in the Document Repository" data-testid="meet-repo-name" />
+              <Button variant="solid" icon-left="lucide-folder-up" label="Add to Document Repository" :loading="filing" :disabled="!docName.trim()" data-testid="meet-repo-add" @click="fileRecording" />
+            </div>
+          </div>
+        </template>
       </section>
     </div>
     <CancelMeetDialog v-if="meet && manage" v-model:open="cancelOpen" :meet="meet" />

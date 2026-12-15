@@ -30,7 +30,9 @@
     "stop:meet-sim": "node scripts/service.mjs stop meet-sim",
     "start:meet-sim": "node scripts/service.mjs start meet-sim",
     "market:feed": "node scripts/market-feed.mjs",
-    "demo:meetings": "node scripts/demo-meetings.mjs"
+    "demo:meetings": "node scripts/demo-meetings.mjs",
+    "demo:live": "node scripts/demo-live.mjs",
+    "demo:broadcast": "node scripts/demo-broadcast.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.49.1"

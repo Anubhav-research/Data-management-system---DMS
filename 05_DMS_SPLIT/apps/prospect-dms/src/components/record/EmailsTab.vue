@@ -12,11 +12,11 @@
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { Button, Dialog, Dropdown, Popover, TextInput, Tooltip, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
-import { sendEmail, messagingBlockReason, windowOpen, replyOpen, emailRecipients, staffEmail } from '@/services/calls'
+import { sendEmail, messagingBlockReason, emailRecipients, staffEmail } from '@/services/calls'
 import { clientName } from '@/services/lifecycle'
 import { isAdmin } from '@/services/access'
 import { openSettings } from '@/composables/settings'
-import { timeAgo, fmtDateTime, fmtTimeShort, initials } from '@/utils/format'
+import { timeAgo, fmtDateTime, initials } from '@/utils/format'
 import { safeHtml, textToHtml } from '@mh/core-ui/safeHtml.js'
 import RichText from '@mh/core-ui/content/RichText.vue'
 import { copiedDoc, docFromPaste, clearCopied, api as content, library, loadLibrary, fmtSize } from '@mh/core-ui/content/hub.js'
@@ -80,7 +80,6 @@ const kind = computed(() => (f.value.template ? 'template' : 'custom'))
 const kindBlock = computed(() => (f.value.template ? tplBlock.value : customBlock.value))
 const locked = computed(() => !!f.value.template || !!customBlock.value) // a template's text is fixed; no free text without the permission / reply
 const canSend = computed(() => f.value.to.length && f.value.subject.trim() && textOf(f.value.html) && !kindBlock.value)
-const me = computed(() => db.me)
 const signature = computed(() => '<p><br></p><p>Money Honey Financial Services</p>')
 
 // templates

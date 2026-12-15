@@ -75,11 +75,12 @@ const to = computed(() => Math.min(page.value * pageSize.value, props.rows.lengt
     <transition enter-active-class="duration-300 ease-out" enter-from-class="opacity-0" enter-to-class="opacity-100"
       leave-active-class="duration-300 ease-in" leave-from-class="opacity-100" leave-to-class="opacity-0">
       <div v-if="selectable && selection.length" class="absolute inset-x-0 bottom-16 z-20 mx-auto w-max max-w-[calc(100%-2rem)] text-base" data-testid="bulk-bar">
-        <div class="flex items-center gap-3 rounded-6 bg-surface-elevation-2 px-4 py-2 shadow-2xl sm:min-w-[596px]">
-          <div class="flex flex-1 items-center justify-between border-r border-outline-gray-2 text-ink-gray-9">
+        <!-- phones: the bar wraps onto two lines and reads "{n} selected" -->
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-6 bg-surface-elevation-2 px-4 py-2 shadow-2xl sm:min-w-[596px] sm:flex-nowrap">
+          <div class="flex flex-1 flex-wrap items-center justify-between gap-2 text-ink-gray-9 sm:flex-nowrap sm:border-r sm:border-outline-gray-2">
             <div class="flex items-center gap-3">
               <Checkbox :model-value="true" disabled class="text-ink-gray-9" />
-              <span>{{ selection.length }} {{ selection.length === 1 ? 'row' : 'rows' }} selected</span>
+              <span class="hidden sm:inline">{{ selection.length }} {{ selection.length === 1 ? 'row' : 'rows' }} selected</span><span class="sm:hidden">{{ selection.length }} selected</span>
             </div>
             <div class="me-3 flex items-center gap-2">
               <slot name="bulk" :selection="selection" />

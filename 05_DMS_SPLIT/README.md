@@ -278,9 +278,9 @@ On Windows, the firewall asks once per port whether to allow network access. Cho
 | `npm run reset:all` | Return both websites, the bridge, the simulator and the Content Hub to their seed data (the audit log is archived, never edited). **This erases all current data.** |
 | `npm run stop:<service>` / `npm run start:<service>` | Stop or start one service: `p-api`, `i-api`, `tp-sim`, `bridge`, `content` (for example, to demo "bridge down") |
 | `npm run market:feed -- <file.xlsx \| file.json>` | Publish a Market Update through the automation feed |
-| `node qa/dashboard.mjs [quick]` | Dashboard tests DB-01…DB-14 on both websites (read-only; needs `dev:all`). DB-12 runs on a throwaway copy: `node qa/dashboard-handover.mjs <served pages-dist URL>` |
+| `npm run qa:all -- dashboard` | Dashboard tests DB-01…DB-14 on both websites (on the private QA copy). DB-12 runs on a throwaway copy: `node qa/dashboard-handover.mjs <served pages-dist URL>` |
 | `npm run build:pages` | Build the GitHub Pages demo into `pages-dist/`: both websites, with the five services running inside the visitor's browser and this PC's current demo data as the starting data (`pages/`) |
-| `npm run qa:all` | Build and run every QA suite and write `qa/REPORT.md`. Needs `dev:all` running. **It resets the data.** |
+| `npm run qa:all` | Build and run every QA suite on a **private copy** of the system (ports 5185/5186 and 4111–4116, data in `.qa/`), write `qa/REPORT.md` and stop the copy. The demo on 5175/5176 and its data are never touched, so it can stay open. One suite: `npm run qa:all -- meetings`. |
 
 To run a single website only: `npm run dev -w apps/prospect-dms` (the services must be running for data).
 
