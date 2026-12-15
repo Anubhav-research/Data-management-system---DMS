@@ -1,19 +1,18 @@
 <script setup>
-// Right panel, "Broadcast lists" (PROMPT_BROADCAST.md §4.3): the lists this family is in, and which of its people.
-// The list name opens the list; Remove (on hover, always shown on touch screens) takes this family's people out of that
-// list after a confirm. "+ Add" opens the same dialog as the header "⋯" (primary pre-ticked).
+// Right panel, "Broadcast lists" (PROMPT_BROADCAST.md §4.3; V2): the lists this family is in, and which of its people
+// (a person can be in several lists); people still waiting for approval show as "waiting". The list name opens the list;
+// Remove (on hover, always shown on touch screens) takes this family's people out of that list after a confirm: Admin,
+// or whoever works with this client. "+ Add" opens the same dialog as the header "⋯" (primary pre-ticked).
 import { ref, computed } from 'vue'
 import { dialog, toast } from 'frappe-ui'
-import { useDb } from '@/stores/db'
-import { familyLists, canManageList, removeFamily, canAddFromRecord } from '@/services/broadcasts'
+import { familyLists, removeFamily, canAddFromRecord, canCreateList } from '@/services/broadcasts'
 
 const props = defineProps({ client: Object })
 const emit = defineEmits(['add'])
-const db = useDb()
 const open = ref(true)
 const rows = computed(() => familyLists(props.client.id))
 const canAdd = computed(() => canAddFromRecord(props.client.id))
-const canRemove = (x) => canManageList(x.list) || x.people.every((p) => p.addedBy === db.sessionUserId)
+const canRemove = (x) => x.people.length > 0 && (canCreateList() || canAdd.value)
 const names = (x) => x.people.map((p) => p.firstName).join(', ')
 function remove(x) {
   dialog.confirm({
@@ -35,7 +34,7 @@ function remove(x) {
       <ul v-if="rows.length" class="space-y-0.5">
         <li v-for="x in rows" :key="x.list.id" class="group/bl -mx-1.5 flex items-center gap-2 rounded-4 px-1.5 py-1 hover:bg-surface-gray-1" :data-list="x.list.id">
           <RouterLink :to="`/broadcasts/list/${x.list.id}`" class="min-w-0 flex-1 truncate text-ink-gray-8 hover:underline" :title="x.list.name">{{ x.list.name }}</RouterLink>
-          <span class="max-w-[45%] truncate text-ink-gray-5" :title="names(x)">{{ names(x) }}</span>
+          <span class="max-w-[45%] truncate text-ink-gray-5" :title="names(x)">{{ names(x) }}<template v-if="x.pending.length">{{ x.people.length ? ' · ' : '' }}<span class="text-ink-amber-8" data-testid="panel-bc-waiting">{{ x.pending.map((p) => p.firstName).join(', ') }} waiting</span></template></span>
           <button v-if="canRemove(x)" type="button" class="shrink-0 rounded-4 px-1 text-ink-red-6 hover:bg-surface-red-1 focus-visible:opacity-100 group-hover/bl:opacity-100 [@media(hover:hover)]:opacity-0"
             :aria-label="`Remove from ${x.list.name}`" data-testid="panel-bc-remove" @click="remove(x)">Remove</button>
         </li>

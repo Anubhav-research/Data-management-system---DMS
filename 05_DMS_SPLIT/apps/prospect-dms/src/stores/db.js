@@ -13,7 +13,7 @@ import { EMAIL_TEMPLATES } from '@/data/masters'
 import { SITE } from '@/site'
 import { meetSettingsOf } from '@mh/core-ui/meet/settings.js'
 import { bcSettingsOf } from '@mh/core-ui/broadcast/rules.js'
-import { seedBroadcastTemplates } from '@mh/core-ui/broadcast/templates.js'
+import { seedBroadcastTemplates, upgradeBroadcastTemplates } from '@mh/core-ui/broadcast/templates.js'
 
 /** Per-tab overlays: never saved to the server (each person keeps their own sign-in, call and pending pop-ups). */
 export const LOCAL_KEYS = ['sessionUserId', 'activeCall', 'pendingLog', 'pendingConvert']
@@ -59,8 +59,9 @@ export const useDb = defineStore('db', {
     // Meetings (PROMPT_MEETINGS): Admin settings, and this website's own invitations, recordings and play log
     s.settings.meetings = meetSettingsOf(s.settings.meetings)
     // Broadcasts (PROMPT_BROADCAST.md, 15 Dec 2026): this website's own lists, templates, requests and messages, and Admin's settings
-    for (const k of ['broadcastLists', 'broadcastMembers', 'broadcastRequests', 'broadcastMessages']) if (!s[k]) s[k] = []
+    for (const k of ['broadcastLists', 'broadcastMembers', 'broadcastRequests', 'broadcastMessages', 'broadcastAddRequests']) if (!s[k]) s[k] = [] // V2: add requests for lists "With approval"
     if (!s.broadcastTemplates) s.broadcastTemplates = seedBroadcastTemplates('prospect')
+    upgradeBroadcastTemplates(s.broadcastTemplates)
     s.settings.broadcasts = bcSettingsOf(s.settings.broadcasts)
     for (const k of ['meetCache', 'meetInvites', 'meetingRecordings', 'recordingPlays', 'meetJobsDone', 'meetDrafts']) if (!s[k]) s[k] = []
     // "Doesn't want meet invitations" is no longer an option (product owner, 14 Dec 2026): a tick saved before must not hide anyone

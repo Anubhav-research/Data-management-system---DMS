@@ -177,6 +177,8 @@ const label = 'w-16 shrink-0 text-xs uppercase tracking-wide text-ink-gray-4'
               <div class="min-w-0">
                 <div class="truncate text-sm"><span class="font-medium text-ink-gray-9">{{ who(m).name }}</span> <span class="text-ink-gray-5">&lt;{{ who(m).addr }}&gt;</span></div>
                 <div class="mt-0.5 truncate text-base text-ink-gray-9">{{ m.subject }}</div>
+                <!-- a broadcast email (BROADCAST V2): tagged, and the tag opens its report -->
+                <RouterLink v-if="m.broadcastId" :to="`/broadcasts/report/${m.broadcastId}`" class="mt-1 inline-flex items-center gap-1 rounded-full bg-surface-violet-2 px-2 py-0.5 text-2xs font-medium text-ink-violet-7 hover:underline" data-testid="email-broadcast-tag"><span class="lucide-megaphone size-3" />Broadcast · {{ m.broadcastList }}</RouterLink>
               </div>
               <div class="flex shrink-0 items-center gap-1">
                 <span class="mr-1 text-xs" :class="statusCls[m.status]">{{ m.direction === 'Received' ? 'Received' : m.status }}</span>

@@ -1,6 +1,6 @@
 <script setup>
-// Broadcast list picker (PROMPT_BROADCAST.md §3, §4.2): searchable, with "Create a new list" as the last choice
-// (the parent dialog then shows the name and description fields inline, without a second dialog).
+// Broadcast list picker (PROMPT_BROADCAST.md §3, §4.2; V2): searchable; for Admin only, "Create a new list" is the last
+// choice (the parent dialog then shows the name, description and adding fields inline, without a second dialog).
 import { ref, computed, nextTick } from 'vue'
 import { Popover } from 'frappe-ui'
 
@@ -8,6 +8,7 @@ const props = defineProps({
   modelValue: { type: String, default: '' },
   lists: { type: Array, default: () => [] }, // [{ id, name, sub }]
   creating: Boolean,
+  canCreate: Boolean, // V2: only Admin makes lists
 })
 const emit = defineEmits(['update:modelValue', 'create'])
 const q = ref('')
@@ -39,9 +40,9 @@ function create(close) { emit('update:modelValue', ''); emit('create', q.value.t
             <span class="lucide-check mt-0.5 size-3.5 shrink-0" :class="l.id === modelValue ? 'text-ink-gray-8' : 'invisible'" />
             <span class="min-w-0"><span class="block truncate text-base text-ink-gray-8">{{ l.name }}</span><span v-if="l.sub" class="block truncate text-xs text-ink-gray-5">{{ l.sub }}</span></span>
           </button>
-          <p v-if="!shown.length" class="px-2 py-2 text-sm text-ink-gray-5">{{ lists.length ? 'No list matches.' : 'You have no broadcast lists yet.' }}</p>
+          <p v-if="!shown.length" class="px-2 py-2 text-sm text-ink-gray-5">{{ lists.length ? 'No list matches.' : canCreate ? 'No broadcast lists yet.' : 'No broadcast lists yet. Admin makes them.' }}</p>
         </div>
-        <button type="button" class="mt-1 flex w-full items-center gap-2 rounded-4 border-t border-outline-gray-1 px-2 pb-1 pt-2 text-left text-base text-ink-gray-8 hover:bg-surface-gray-2" data-testid="bc-list-create" @click="create(close)">
+        <button v-if="canCreate" type="button" class="mt-1 flex w-full items-center gap-2 rounded-4 border-t border-outline-gray-1 px-2 pb-1 pt-2 text-left text-base text-ink-gray-8 hover:bg-surface-gray-2" data-testid="bc-list-create" @click="create(close)">
           <span class="lucide-plus size-3.5" />Create a new list<span v-if="q.trim()" class="truncate text-ink-gray-5">"{{ q.trim() }}"</span>
         </button>
       </div>

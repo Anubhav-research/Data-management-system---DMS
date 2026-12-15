@@ -137,19 +137,34 @@ Code markers read `DECISION-BC-xx (default, confirm)`. BC-01 to BC-06 come from 
 | DECISION-BC-02 | Templates need compliance approval as well as Meta approval | Yes: only templates approved by both can be picked | Meta approval only |
 | DECISION-BC-03 | Approved broadcasts go outside the 12-hour-after-call rule | Yes. **Compliance to confirm.** | Only inside the window |
 | DECISION-BC-04 | Most people in one broadcast | 1,000 (Settings → Broadcasts). Adding to a list has no limit; the limit is checked when a broadcast is requested | Other number |
-| DECISION-BC-05 | TL and above need approval for their own broadcasts | No (Admin can switch it on) | Yes |
-| DECISION-BC-06 | Email broadcasts | Not in this release (WhatsApp only) | – |
+| DECISION-BC-05 | TL and above need approval for their own broadcasts | **Replaced by V2**: only Admin sends, with no send approval | – |
+| DECISION-BC-06 | Email broadcasts | **Replaced by V2**: WhatsApp and email (§22b) | – |
 | DECISION-BC-07 | Who approves | The first person above the requester who is Present and active. If the direct senior is absent or inactive, it goes up at once. At 3 days waiting, the next level is told, but the request stays with the approver | Wait for the direct senior |
 | DECISION-BC-08 | Sender | The company WhatsApp number. Replies show on the client record and notify the client's IS | The IS's own number |
 | DECISION-BC-09 | A person with several reasons not to receive | Counted once, under the first reason in the §6 order, so the counts add up | Show every reason |
 | DECISION-BC-10 | Reply notifications | Grouped per IS per hour | One per reply |
 | DECISION-BC-11 | The approver takes a person out of a broadcast | Only from that broadcast; they stay in the list | Also from the list |
-| DECISION-BC-12 | Team lists | Only a TL creates one. Their team sees it; each IS adds only their own clients | Anyone creates team lists |
+| DECISION-BC-12 | Team lists | **Replaced by V2**: only Admin makes lists; everyone sees every list and adds their own clients | – |
 | BC-R3 | "No broadcast messages" switch on the person (Data → Contact) | Built as the prompt asks (§6). Note: the earlier "Doesn't want meet invitations" flag was removed on request (MEET-04); this one is separate and only stops broadcasts | Remove it and rely on STOP replies only |
 | BC-P2-01 | Who can pick rows on Prospects / Leads / Investor Family (Investor DMS: Investors) | Everyone, for "Add to broadcast list". The Admin's Assign / Move / Release / Junk stay under "⋯" and only the Admin sees them | Admin and TL+ only |
 | BC-P2-02 | Investor Family record whose primary is an investor | The record dialog pre-ticks the first person who can be added (the investor primary is not offered) | Nothing pre-ticked |
 | BC-P2-03 | Turning "No broadcast messages" back on | Only the client's IS (or Admin), with a reason; logged on the record | Their seniors too |
 | BC-P5-01 | Whose people the Sent tab and the report count | Only the people the viewer may see: the IS their own clients, seniors their team, Admin everyone. The requester and the approver see the broadcast; anyone whose client got it sees it too, with only their clients | Everyone who can see the broadcast sees every person |
 | BC-P5-02 | The report's row action for a failed message | "Fix in Data" only when the number is not on WhatsApp. A provider error has no action (the provider is retried by the next broadcast) | Fix in Data for every failure |
-| BC-P5-03 | Call from the report | Same rules as the record: the client's IS, their seniors and Admin; not while the record is call-blocked or another call is on | Only the client's IS |
+| BC-P5-03 | Call from the report (**removed in V2**) | Same rules as the record: the client's IS, their seniors and Admin; not while the record is call-blocked or another call is on | Only the client's IS |
 | BC-P5-04 | Broadcast messages in WhatsApp Logs | Shown to the client's IS and their seniors (they are sent by DMS, not a person). Sent By reads "DMS (broadcast)" | Only Admin |
+
+## 22b. Broadcasts V2: defaults to confirm (`docs/BROADCAST_V2.md`, 15 Dec 2026)
+
+Code markers read `DECISION-BC-V2-xx (default, confirm)`. DECISION-BC-05, BC-06, BC-12 and BC-P5-03 above are replaced.
+
+| ID | Question | Default used | Alternative |
+|---|---|---|---|
+| DECISION-BC-V2-01 | How a new list takes people | **Directly**, unless Admin picks With approval when making it | With approval by default |
+| DECISION-BC-V2-02 | Default channel when sending | WhatsApp, and email to people without WhatsApp | WhatsApp only; both to everyone |
+| DECISION-BC-V2-03 | A WhatsApp number that can't be used (wrong number, failed twice, or the same number as another person in the broadcast) | The person gets the email instead, when the channel is "WhatsApp, and email to people without WhatsApp" | Leave them out |
+| DECISION-BC-V2-04 | Email address that bounced | Left out after **one** bounced broadcast email, until the address is changed | After 2 bounces |
+| DECISION-BC-V2-05 | Who is told when a broadcast is sent | Admin (who sent it) and each IS whose clients got it. TL, VP and President are not told; they see it in the Sent tab | Seniors told too |
+| DECISION-BC-V2-06 | Reason when rejecting a request to add people | Optional | Required |
+| DECISION-BC-V2-07 | Making a list from the "Add to broadcast list" dialog | Admin can, and chooses Directly / With approval there | Only from the Broadcasts page |
+| DECISION-BC-V2-08 | A list changed from With approval to Directly | Requests already waiting carry on up the chain | Approve them at once |

@@ -13,7 +13,7 @@ import { clientName, fullName } from '@/services/lifecycle'
 import { fmtPanelDate, now } from '@/utils/format'
 import { MASK } from '@/services/family'
 import { clientMeetingsLine } from '@/services/meetings'
-import { waNumberOf, canAddFromRecord } from '@/services/broadcasts'
+import { waNumberOf, emailOf, canAddFromRecord } from '@/services/broadcasts'
 import PanelBroadcastLists from '@/components/broadcast/PanelBroadcastLists.vue'
 
 const props = defineProps({ client: Object, readonly: Boolean })
@@ -38,7 +38,8 @@ const allNumbers = computed(() => book.value.flatMap((b) => b.numbers.map((n) =>
 function callClick(open) { if (allNumbers.value.length === 1) dial(allNumbers.value[0].n, allNumbers.value[0].name) } // single number dials directly (D04 §2.1)
 const tagClass = (t) => (t === 'PRIMARY' ? 'border-outline-blue-3 bg-surface-blue-1 text-ink-blue-7' : 'border-outline-gray-2 bg-surface-gray-1 text-ink-gray-6')
 
-// Group member rows (PROMPT_BROADCAST.md §4.4): a WhatsApp / No WhatsApp pill so the IS sees who can receive, and a
+// Group member rows (PROMPT_BROADCAST.md §4.4; V2): a WhatsApp / Email only / No WhatsApp or email pill so the IS sees
+// how each person gets broadcasts, and a
 // "⋯" (on hover; always shown on touch screens) with Add {name} to broadcast list… · Call · Send WhatsApp. Call and
 // Send WhatsApp keep their existing rules.
 const canBroadcast = computed(() => canAddFromRecord(c.value.id))
@@ -120,7 +121,7 @@ function memberMenu(m) {
       <div v-if="openSec.group" class="mt-1 space-y-3 pl-5 text-sm">
         <dl v-for="m in c.members.slice(1)" :key="m.key" class="group/m grid grid-cols-[110px_1fr] gap-y-1.5" :data-member="fullName(m)">
           <dt class="text-ink-gray-6">Name</dt>
-          <dd class="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 text-right text-ink-gray-8"><span>{{ fullName(m) }}</span><span v-if="m.investor" class="rounded-4 border border-outline-green-3 bg-surface-green-1 px-1 text-2xs font-semibold text-ink-green-7">INVESTOR</span><template v-else><span class="rounded-full px-1.5 text-2xs" :class="waNumberOf(m) ? 'bg-surface-green-1 text-ink-green-7' : 'bg-surface-amber-2 text-ink-amber-8'" data-testid="member-wa">{{ waNumberOf(m) ? 'WhatsApp' : 'No WhatsApp' }}</span><Dropdown :options="memberMenu(m)" align="end"><button type="button" class="flex size-5 items-center justify-center rounded-4 text-ink-gray-6 hover:bg-surface-gray-2 hover:text-ink-gray-9 focus-visible:opacity-100 group-hover/m:opacity-100 data-[state=open]:opacity-100 [@media(hover:hover)]:opacity-0" :aria-label="`Actions for ${fullName(m)}`" data-testid="member-more"><span class="lucide-ellipsis size-4" /></button></Dropdown></template></dd>
+          <dd class="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 text-right text-ink-gray-8"><span>{{ fullName(m) }}</span><span v-if="m.investor" class="rounded-4 border border-outline-green-3 bg-surface-green-1 px-1 text-2xs font-semibold text-ink-green-7">INVESTOR</span><template v-else><span class="rounded-full px-1.5 text-2xs" :class="waNumberOf(m) ? 'bg-surface-green-1 text-ink-green-7' : emailOf(m) ? 'bg-surface-blue-1 text-ink-blue-7' : 'bg-surface-amber-2 text-ink-amber-8'" data-testid="member-wa">{{ waNumberOf(m) ? 'WhatsApp' : emailOf(m) ? 'Email only' : 'No WhatsApp or email' }}</span><Dropdown :options="memberMenu(m)" align="end"><button type="button" class="flex size-5 items-center justify-center rounded-4 text-ink-gray-6 hover:bg-surface-gray-2 hover:text-ink-gray-9 focus-visible:opacity-100 group-hover/m:opacity-100 data-[state=open]:opacity-100 [@media(hover:hover)]:opacity-0" :aria-label="`Actions for ${fullName(m)}`" data-testid="member-more"><span class="lucide-ellipsis size-4" /></button></Dropdown></template></dd>
           <template v-if="m.investor"><dt class="text-ink-gray-6">RWP</dt><dd class="text-right text-ink-gray-5">{{ MASK }}</dd><dt class="text-ink-gray-6">Mobile No.</dt><dd class="text-right text-ink-gray-5">{{ MASK }}</dd></template>
           <template v-else>
           <dt class="text-ink-gray-6">RWP</dt><dd class="text-right text-ink-gray-7">{{ m.relationship }}</dd>

@@ -11,17 +11,18 @@ import { transact } from '@/stores/sync'
 import { COMPANY_SENDER } from './calls'
 
 const bc = createBroadcasts({
-  db: () => useDb(), downline, approvalChain, notify, RuleError, fullName, transact, sender: COMPANY_SENDER.wa,
+  db: () => useDb(), downline, approvalChain, notify, RuleError, fullName, transact, sender: COMPANY_SENDER,
   site: { label: 'Investor DMS', stages: ['Investor'], isInvestor: () => false },
 })
 
 export const {
-  settings, saveSettings, setFailNext, scopeOf, waNumberOf, personOf,
-  listById, visibleLists, canSeeList, canAddToList, canManageList, activeMembers, createList, renameList, describeList, duplicateList, deleteList,
-  addPeople, removeMembers, removeFamily, listRows, listSummary, familyLists, familyChoices, previewAdd, canAddFromRecord,
+  settings, saveSettings, setFailNext, scopeOf, waNumberOf, emailOf, personOf, facts, leaveReason,
+  listById, visibleLists, canSeeList, canAddToList, canManageList, canCreateList, canSend, activeMembers, liveMembers,
+  createList, editList, renameList, describeList, setAddMode, duplicateList, deleteList,
+  addPeople, removeMembers, removeFamily, canRemoveRow, listRows, listSummary, familyLists, familyChoices, previewAdd, canAddFromRecord, needsApproval, firstApprover,
+  addRequestById, addRequestsFor, addRequestPeople, approveAdd, rejectAdd, cancelAdd, isMyAddTurn, currentStep, waitingForMe,
   templates, templateById, pickableTemplates, saveTemplate, deleteTemplate,
-  approverFor, needsApproval, requestById, openRequestOf, listRecipients, recipients, requestBroadcast, resubmitRequest, cancelRequest,
-  isMyApproval, approveRequest, sendBack, rejectRequest, requestsFor, waitingForMe, dailyUse,
-  sendDue, advanceMessages, receiveReply, optOut, clearOptOut, messagesOf, reportRows, reportCounts, sentRequests, followUpPending, runJobs,
+  requestById, scheduledOf, sendPlan, sendBroadcast, cancelBroadcast, dailyUse, scheduledBroadcasts,
+  sendDue, advanceMessages, receiveReply, optOut, clearOptOut, messagesOf, reportRows, reportCounts, sentRequests, followUpAdds, cleanMembers, runJobs,
   REASONS,
 } = bc

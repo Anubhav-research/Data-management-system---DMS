@@ -85,7 +85,7 @@ const to = computed(() => Math.min(page.value * pageSize.value, props.rows.lengt
             <div class="me-3 flex items-center gap-2">
               <slot name="bulk" :selection="selection" />
               <Dropdown v-if="bulkOptions.length" :options="bulkOptions" side="top" align="end">
-                <Button variant="ghost" icon="lucide-ellipsis" aria-label="Bulk actions" />
+                <Button variant="ghost" icon="lucide-ellipsis" aria-label="Bulk actions" data-testid="bulk-more" />
               </Dropdown>
             </div>
           </div>

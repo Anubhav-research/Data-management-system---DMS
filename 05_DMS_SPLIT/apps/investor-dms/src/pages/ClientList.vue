@@ -117,8 +117,8 @@ function hideBanner(name, list) { hiddenBanners.value = { ...hiddenBanners.value
 
 // Admin bulk actions (X04 BULK_ACTIONS, D06 §6.2.1)
 const selection = ref([])
-// Broadcasts (PROMPT_BROADCAST.md §3): everyone picks Investor rows to add their primaries to a broadcast list; the
-// Admin "Assign to" stays under "⋯"
+// Broadcasts (PROMPT_BROADCAST.md §3; V2): everyone picks Investor rows to add their primaries to a broadcast list, from
+// the selection bar's "⋯" (first item); Admin's "Assign to" follows it in the same menu
 const bc = useBroadcastAdd(selection, L)
 const pickOpen = ref(false)
 function bulkReassign(advisorId) {
@@ -132,9 +132,10 @@ function bulkReassign(advisorId) {
 const junkOpen = ref(false)
 function doJunk() {} // no Junk from the Investor list
 // Investors: Assign to only. No Release to Pool (no path back to Prospect DMS) and no Junk (only from Unassigned) - split prompt §7.2.2
-const bulkMenu = computed(() => (!isAdmin() ? [] : [
-  { label: 'Assign to', icon: 'lucide-user-plus', onClick: () => (pickOpen.value = true) },
-]))
+const bulkMenu = computed(() => [
+  ...(props.stage === 'Investor' ? [{ label: 'Add to broadcast list', icon: 'lucide-megaphone', onClick: () => bc.start() }] : []),
+  ...(!isAdmin() ? [] : [{ label: 'Assign to', icon: 'lucide-user-plus', onClick: () => (pickOpen.value = true) }]),
+])
 </script>
 <template>
   <div class="flex h-full flex-col">
@@ -191,11 +192,10 @@ const bulkMenu = computed(() => (!isAdmin() ? [] : [
       <template #cell-assignedTo="{ row }"><UserChip :user-id="row.assignedTo" /></template>
       <template #cell-bcNoWa="{ row }">
         <span v-if="bc.isFlagged(row)" class="flex items-center gap-2 whitespace-nowrap" data-testid="bc-nowa-row">
-          <span class="rounded-full bg-surface-amber-2 px-2 py-0.5 text-xs text-ink-amber-8">No WhatsApp number</span>
+          <span class="rounded-full bg-surface-amber-2 px-2 py-0.5 text-xs text-ink-amber-8">No WhatsApp or email</span>
           <button type="button" class="text-sm font-medium text-ink-amber-8 underline" @click.stop="bc.openData(row)">Add in Data</button>
         </span>
       </template>
-      <template v-if="stage === 'Investor'" #bulk><Button variant="solid" icon-left="lucide-megaphone" label="Add to broadcast list" data-testid="bc-add-btn" @click="bc.start" /></template>
     </DataTable>
     <AddToListDialog v-model:open="bc.open.value" :client-ids="bc.ids.value" @added="bc.added" />
     <PersonFormModal v-model:open="createOpen" mode="prospect" />

@@ -15,6 +15,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import RecordSidePanel from '@/components/record/RecordSidePanel.vue'
 import AddToListDialog from '@/components/broadcast/AddToListDialog.vue'
 import { canAddFromRecord } from '@/services/broadcasts'
+import { addedToast } from '@/composables/useBroadcastAdd'
 import ActivityTab from '@/components/record/ActivityTab.vue'
 import EmailsTab from '@/components/record/EmailsTab.vue'
 import DataTab from '@/components/record/DataTab.vue'
@@ -101,14 +102,7 @@ const bcCan = computed(() => canAddFromRecord(client.value?.id))
 const bcOpen = ref(false); const bcMember = ref('')
 function openBroadcast(memberKey = '') { bcMember.value = memberKey || ''; bcOpen.value = true }
 const moreMenu = computed(() => [{ label: 'Add to broadcast list…', icon: 'lucide-megaphone', onClick: () => openBroadcast() }])
-function bcAdded(r) {
-  const n = r.noWhatsApp.length
-  const who = r.added === 1 ? '1 person' : `${r.added} people`
-  const warn = !n ? '' : r.added === 1 ? ' They have no WhatsApp number' : ` ${n} of them ${n === 1 ? 'has' : 'have'} no WhatsApp number`
-  toast.success(`Added ${who} to ${r.list.name}.${warn ? `${warn} and won't receive broadcasts until one is added in Data.` : ''}`, {
-    action: { label: 'View list', onClick: () => router.push(`/broadcasts/list/${r.list.id}`) },
-  })
-}
+function bcAdded(r) { addedToast(r, router) } // V2: added, or sent for approval; email-only and unreachable notes
 </script>
 <template>
   <Invalid v-if="!client || !visible" />

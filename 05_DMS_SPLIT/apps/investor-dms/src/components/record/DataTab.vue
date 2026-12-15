@@ -62,14 +62,17 @@ function openFromQuery() {
 }
 watch(() => [route.query.person, route.query.section], openFromQuery, { immediate: true })
 
-// ---------- "No broadcast messages" (PROMPT_BROADCAST.md §6). Applies at once, outside Save. Anyone who works this
-// client turns it on (on the person's request); only the client's IS or Admin turns it off, with a reason (logged).
+// ---------- "No broadcast messages" (PROMPT_BROADCAST.md §6; V2: WhatsApp and email). Applies at once, outside Save.
+// Set by a STOP reply on WhatsApp, by Unsubscribe in a broadcast email, or by anyone who works this client (on the
+// person's request); only the client's IS or Admin turns it off, with a reason (logged). The person stays in their
+// lists, shown as Opted out, and gets no broadcast on either channel.
 const optedOut = computed(() => member.value.noBroadcast || null)
 const canOptOut = computed(() => !props.readonly && (isAdmin() || scopeOf(db.sessionUserId).includes(c.value.assignedTo)))
 const canClearOpt = computed(() => isAdmin() || c.value.assignedTo === db.sessionUserId)
 const optText = computed(() => {
-  const o = optedOut.value; if (!o) return 'Left out of every broadcast while this is on.'
+  const o = optedOut.value; if (!o) return 'Left out of every broadcast, WhatsApp and email, while this is on.'
   const when = fmtDateTime(o.at)
+  if (o.source === 'Email unsubscribe') return `Unsubscribed from a broadcast email on ${when}.`
   return o.source === 'STOP reply' ? `Replied STOP to a broadcast on ${when}.` : `Turned on by ${db.userById(o.by)?.name || 'someone'} on ${when}${o.reason ? `: ${o.reason}` : '.'}`
 })
 const clearing = ref(false); const clearWhy = ref('')
