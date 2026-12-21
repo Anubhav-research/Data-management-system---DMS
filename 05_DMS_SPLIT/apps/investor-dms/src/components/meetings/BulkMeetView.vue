@@ -4,16 +4,17 @@
 // client ID, stage). A meet picker (the next upcoming meet, else the latest past one), a one-line summary, quick filters with
 // counts, one next step per row, the owner for TL and above. Reminder notifications open this view already filtered
 // (?meet=…&filter=…). Rows: services/meetings.js (bulkViewPeopleBefore, bulkViewPeople); the live board while the meet runs.
-import { computed, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { FormControl, Button } from 'frappe-ui'
 import LiveMeetBoard from './LiveMeetBoard.vue'
 import PersonSelect from '@mh/core-ui/components/PersonSelect.vue'
 import { useDb } from '@/stores/db'
 import { isSupervisor, isAdmin } from '@/services/access'
-import { bulkViewMeets, bulkViewRows, bulkViewPeople, bulkViewPeopleBefore, meetById, bulkMeetPill, refreshMeets } from '@/services/meetings'
-import { dayMonth, clock12 } from '@mh/core-ui/meet/bulk.js'
-import { timeAgo } from '@/utils/format'
+import { bulkViewMeets, bulkViewRows, bulkViewPeople, bulkViewPeopleBefore, meetById, bulkMeetPill, refreshMeets, attendanceState, pullMeet } from '@/services/meetings'
+import { dayMonth } from '@mh/core-ui/meet/bulk.js'
+import MeetStatusPill from '@mh/core-ui/meet/MeetStatusPill.vue'
+import { meetRange, relativeTime } from '@mh/core-ui/meet/time.js'
 
 const route = useRoute(); const router = useRouter()
 onMounted(() => refreshMeets())
@@ -56,7 +57,6 @@ const AFTER_FILTERS = [
   { key: 'present', label: 'Attended', test: (x) => x.state === 'present' },
   { key: 'absent', label: 'Absent', test: (x) => x.state === 'absent' },
   { key: 'no_reason', label: 'Absent – no reason', test: (x) => x.state === 'absent' && !x.reason },
-  { key: 'to_mark', label: 'To mark', test: (x) => x.state === 'to_mark' },
 ]
 const chips = computed(() => (ended.value ? AFTER_FILTERS : BEFORE_FILTERS))
 const allPeople = computed(() => {
@@ -68,38 +68,49 @@ const counts = computed(() => Object.fromEntries(chips.value.map((f) => [f.key, 
 const people = computed(() => { const f = chips.value.find((x) => x.key === filter.value); return f ? allPeople.value.filter(f.test) : allPeople.value })
 const summary = computed(() => {
   const n = allPeople.value.length; const k = (st) => allPeople.value.filter((x) => x.state === st).length
-  if (ended.value) { const a = k('present'); return { n, a, absent: k('absent'), toMark: k('to_mark'), pct: n ? Math.round((a * 100) / n) : 0 } }
+  if (ended.value) { const a = k('present'); return { n, a, absent: k('absent'), pct: n ? Math.round((a * 100) / n) : 0 } }
   const reg = allPeople.value.filter((x) => ['not_sent', 'sent', 'send_failed'].includes(x.state)).length
   return { n, reg, sent: k('sent'), notReg: k('not_registered'), failed: counts.value.failed }
 })
-// the badge per person (Frappe CRM badge look: one soft tone per state)
+// the pill per person (MeetStatusPill, V4 §7.2: the same colours on every meeting screen)
 const BADGE = {
-  present: ['Attended', 'bg-surface-green-2 text-ink-green-7'], absent: ['Absent', 'bg-surface-red-2 text-ink-red-7'], to_mark: ['To mark', 'bg-surface-amber-2 text-ink-amber-8'],
-  not_registered: ['Not registered', 'bg-surface-gray-2 text-ink-gray-7'], registering: ['Registering…', 'bg-surface-gray-2 text-ink-gray-7'], reg_failed: ['Registration failed', 'bg-surface-red-2 text-ink-red-7'],
-  not_sent: ['Registered', 'bg-surface-blue-2 text-ink-blue-7'], sent: ['Registered', 'bg-surface-blue-2 text-ink-blue-7'], send_failed: ['Registered', 'bg-surface-blue-2 text-ink-blue-7'],
+  present: ['Attended', 'attended'], absent: ['Absent', 'muted'], to_mark: ['Not known yet', 'muted'],
+  not_registered: ['Not registered', 'muted'], registering: ['Registering…', 'processing'], reg_failed: ['Failed', 'failed'],
+  not_sent: ['Registered', 'registered'], sent: ['Registered', 'registered'], send_failed: ['Registered', 'registered'],
 }
-const regDetail = (x) => (x.state === 'reg_failed' ? x.failMessage : ['not_sent', 'sent', 'send_failed'].includes(x.state) ? (x.linkType === 'common' ? 'Common link' : 'Personal link') : x.state === 'not_registered' && !x.registrationOpen ? 'Registration closed' : '')
+// after the meet, Zoom prepares the list in about 2 minutes (V4 §3.1): say so, and read it again until it is there
+const attState = computed(() => (ended.value && meet.value ? attendanceState(meet.value.meetId) : 'none'))
+let poll = null
+watch(attState, (st) => { clearInterval(poll); poll = null; if (st === 'preparing') { pullMeet(meetId.value); poll = setInterval(() => pullMeet(meetId.value), 10000) } }, { immediate: true })
+onBeforeUnmount(() => clearInterval(poll))
+const preparing = (x) => attState.value === 'preparing' && x.state === 'to_mark'
+const NEXT_ICON = { Register: 'lucide-user-check', 'Send link': 'lucide-send', 'Send again': 'lucide-send', Retry: 'lucide-rotate-cw' }
+const regDetail = (x) => (x.state === 'reg_failed' ? x.failMessage : ['not_sent', 'sent', 'send_failed'].includes(x.state) ? 'Personal link' : x.state === 'not_registered' && !x.registrationOpen ? 'Registration closed' : '')
 const linkText = (x) => (x.state === 'sent' ? `Sent${x.sent?.status && x.sent.status !== 'Sent' ? ` · ${x.sent.status}` : ''}` : x.state === 'send_failed' ? 'Failed' : x.state === 'not_sent' ? 'Not sent' : '')
-const attDetail = (x) => (x.state === 'present' ? [x.minutes != null ? `${x.minutes} min` : '', x.late ? 'joined late' : '', x.leftEarly ? 'left early' : '', x.rejoins ? `rejoined ${x.rejoins} time${x.rejoins === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ') : '')
+const attDetail = (x) => (x.state === 'present' ? [x.minutes != null ? `${x.minutes} min` : '', x.late ? 'joined late' : '', x.leftEarly ? 'left early' : '', x.rejoins ? `rejoined ${x.rejoins === 1 ? 'once' : `${x.rejoins} times`}` : ''].filter(Boolean).join(' · ') : '')
 const callsText = (x) => (x.calls ? `${x.calls} call${x.calls === 1 ? '' : 's'} · ${x.connectedCalls} connected` : '')
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 // a row (or its next step) opens the person's Bulk Meet event on the record, where registering and sending happen
-const openPerson = (x) => router.push({ path: `/record/${x.clientId}`, query: { tab: 'events', event: x.eventId } })
+// a row opens the record at the family's Bulk Meet card (scrolled to and highlighted); the next-step button opens the card
+// itself to register or send (21 Dec 2026)
+const openPerson = (x) => router.push({ path: `/record/${x.clientId}`, query: { tab: 'events', focus: x.eventId } })
+const openStep = (x) => router.push({ path: `/record/${x.clientId}`, query: { tab: 'events', focus: x.eventId, event: x.eventId } })
 const emptyText = computed(() => (filter.value ? 'Nobody matches this filter.' : ended.value ? 'Nobody was registered for this meet.' : 'No interested clients yet. Tick "Interested in …" on any event of the client to add them.'))
 </script>
 <template>
-  <div class="flex min-h-0 flex-1 flex-col" data-testid="bulk-view">
-    <div class="flex flex-wrap items-center gap-3 px-5 py-2.5">
-      <div class="w-full sm:w-80"><FormControl v-model="meetId" type="select" :options="meetOptions.length ? meetOptions : [{ label: 'No bulk meet yet', value: '' }]" aria-label="Bulk meet" data-testid="bulk-view-meet" /></div>
-      <span v-if="meet" class="text-sm text-ink-gray-6">{{ dayMonth(meet.start) }}, {{ clock12(meet.start) }} IST · <span data-testid="bulk-view-pill">{{ pill.text }}</span></span>
+  <div class="flex min-h-0 flex-1 flex-col pt-2.5" data-testid="bulk-view">
+    <!-- on the Events tab row (Events.vue); defer: the row is drawn in the same pass -->
+    <Teleport defer to="#events-view-tools">
+      <div class="w-full sm:w-72"><FormControl v-model="meetId" type="select" :options="meetOptions.length ? meetOptions : [{ label: 'No bulk meet yet', value: '' }]" aria-label="Bulk meet" data-testid="bulk-view-meet" /></div>
+      <span v-if="meet" class="flex min-w-0 items-center gap-2 text-sm text-ink-gray-6"><span class="truncate">{{ meetRange(meet.start, meet.duration) }}</span><MeetStatusPill v-if="!isLive" :text="pill.text" :tone="pill.tone" data-testid="bulk-view-pill" /></span>
       <div v-if="sup && owners.length > 1" class="w-full sm:ml-auto sm:w-56"><PersonSelect v-model="owner" :people="ownerUsers" :users="db.users" :all-label="isAdmin() ? 'Everyone' : 'Everyone in my team'" :me-id="db.sessionUserId" aria-label="Person" data-testid="bulk-view-owner" /></div>
-    </div>
+    </Teleport>
     <!-- what is in view, said once -->
     <p v-if="meet && !isLive" class="px-5 pb-2.5 text-sm text-ink-gray-7" data-testid="bulk-summary">
       <template v-if="ended">
         <b class="font-semibold tabular-nums text-ink-gray-9">{{ summary.n }}</b> registered ·
         <b class="font-semibold tabular-nums text-ink-green-7">{{ summary.a }}</b> attended<template v-if="summary.n"> ({{ summary.pct }}%)</template> ·
-        <b class="font-semibold tabular-nums text-ink-red-7">{{ summary.absent }}</b> absent<template v-if="summary.toMark"> · <b class="font-semibold tabular-nums text-ink-amber-8">{{ summary.toMark }}</b> to mark</template>
+        <b class="font-semibold tabular-nums text-ink-red-7">{{ summary.absent }}</b> absent
       </template>
       <template v-else>
         <b class="font-semibold tabular-nums text-ink-gray-9">{{ summary.n }}</b> {{ summary.n === 1 ? 'person' : 'people' }} interested ·
@@ -112,6 +123,12 @@ const emptyText = computed(() => (filter.value ? 'Nobody matches this filter.' :
         :disabled="!counts[f.key] && filter !== f.key" :aria-pressed="filter === f.key" :data-testid="`bulk-filter-${f.key}`" @click="filter = filter === f.key ? '' : f.key">{{ f.label }} <b class="ml-0.5 font-semibold tabular-nums">{{ counts[f.key] }}</b></button>
       <button v-if="filter" type="button" class="text-sm text-ink-gray-6 underline" data-testid="bulk-filter-clear" @click="filter = ''">Clear</button>
     </div>
+    <p v-if="attState === 'preparing'" class="mx-5 mb-2.5 flex items-center gap-2 rounded-6 bg-surface-gray-1 px-3 py-2 text-sm text-ink-gray-7" role="status" data-testid="bulk-view-preparing">
+      <span class="lucide-loader-circle size-4 animate-spin text-ink-gray-5" aria-hidden="true" />Preparing attendance… (usually 2 minutes)
+    </p>
+    <p v-else-if="attState === 'error'" class="mx-5 mb-2.5 flex items-center gap-2 rounded-6 bg-surface-red-1 px-3 py-2 text-sm text-ink-red-7" role="alert">
+      <span class="min-w-0 flex-1">The attendance could not be read. Try again in a minute.</span><Button size="sm" label="Retry" @click="pullMeet(meetId)" />
+    </p>
     <div v-if="silentIds && !isLive" class="px-5 pb-2.5" data-testid="silent-filter"><div class="flex items-center gap-2 rounded-4 bg-surface-gray-2 px-3 py-1.5 text-sm text-ink-gray-8">
       <span class="min-w-0 truncate">Showing {{ plural(allPeople.length, 'person', 'people') }}<template v-if="route.query.from">: <b class="font-medium">{{ route.query.from }}</b></template></span>
       <button type="button" class="ml-auto shrink-0 font-medium underline" data-testid="bulk-silent-clear" @click="clearSilent">Remove filter</button>
@@ -124,7 +141,7 @@ const emptyText = computed(() => (filter.value ? 'Nobody matches this filter.' :
         <li v-for="x in people" :key="x.key" class="px-4 py-3" @click="openPerson(x)">
           <div class="flex items-start gap-2">
             <div class="min-w-0 flex-1"><div class="truncate text-base text-ink-gray-9">{{ x.name }}</div><div class="truncate text-xs tabular-nums text-ink-gray-5">{{ x.clientId }} · {{ x.stage }}<template v-if="sup"> · {{ withId(x) }}</template></div></div>
-            <span class="shrink-0 rounded-full px-2 py-0.5 text-xs font-medium" :class="BADGE[x.state][1]">{{ BADGE[x.state][0] }}</span>
+            <span v-if="preparing(x)" class="shrink-0 text-xs text-ink-gray-5">Preparing…</span><MeetStatusPill v-else class="shrink-0" :text="BADGE[x.state][0]" :tone="BADGE[x.state][1]" />
           </div>
           <template v-if="ended">
             <div v-if="attDetail(x)" class="mt-1 text-sm text-ink-gray-6">{{ attDetail(x) }}</div>
@@ -132,7 +149,7 @@ const emptyText = computed(() => (filter.value ? 'Nobody matches this filter.' :
           </template>
           <div v-else class="mt-1 flex items-center gap-2 text-sm text-ink-gray-6">
             <span class="min-w-0 flex-1 truncate">{{ [regDetail(x), linkText(x) && `Link ${linkText(x).toLowerCase()}`].filter(Boolean).join(' · ') }}</span>
-            <Button v-if="x.next" size="sm" :label="x.next.label" @click.stop="openPerson(x)" />
+            <Button v-if="x.next" size="sm" :icon-left="NEXT_ICON[x.next.label]" :label="x.next.label" @click.stop="openStep(x)" />
           </div>
         </li>
         <li v-if="!people.length" class="px-4 py-8 text-center text-sm text-ink-gray-6">{{ emptyText }}</li>
@@ -152,21 +169,21 @@ const emptyText = computed(() => (filter.value ? 'Nobody matches this filter.' :
           <tbody>
             <tr v-for="x in people" :key="x.key" class="cursor-pointer border-b border-outline-gray-1 hover:bg-surface-gray-1" :data-testid="`bulk-person-${x.inviteId || x.key}`" :data-state="x.state" :data-client="x.clientId" @click="openPerson(x)">
               <!-- each person as a client of their own: name and client ID, not how they relate to the primary -->
-              <td class="px-4 py-2"><span class="block text-ink-gray-9">{{ x.name }}</span><span class="block text-xs tabular-nums text-ink-gray-5">{{ x.clientId }} · {{ x.stage }}</span></td>
+              <td class="max-w-[16rem] px-4 py-2"><span class="block truncate text-ink-gray-9" :title="x.name">{{ x.name }}</span><span class="block truncate text-xs tabular-nums text-ink-gray-5">{{ x.clientId }} · {{ x.stage }}</span></td>
               <template v-if="ended">
-                <td class="px-3 py-2"><span class="inline-block rounded-full px-2 py-0.5 text-xs font-medium" :class="BADGE[x.state][1]" data-testid="bulk-person-att">{{ BADGE[x.state][0] }}</span><span v-if="attDetail(x)" class="mt-0.5 block text-xs text-ink-gray-6">{{ attDetail(x) }}</span></td>
-                <td class="px-3 py-2" data-testid="bulk-person-reason"><span v-if="x.state === 'present'" class="text-ink-gray-4">–</span><span v-else-if="x.reason" class="text-ink-gray-8">{{ x.reason }}</span><span v-else class="text-ink-gray-5">No reason given</span></td>
-                <td class="px-3 py-2 text-ink-gray-7"><template v-if="x.calls">{{ callsText(x) }}<span class="block text-xs text-ink-gray-5">Last by {{ x.lastCall.by }}<template v-if="empId(x.lastCall.byId)"> ({{ empId(x.lastCall.byId) }})</template></span></template><span v-else class="text-ink-gray-4">–</span></td>
+                <td class="max-w-[18rem] px-3 py-2"><span class="flex min-w-0 items-center gap-2"><span v-if="preparing(x)" class="text-ink-gray-5" data-testid="bulk-person-att">Preparing…</span><MeetStatusPill v-else :text="BADGE[x.state][0]" :tone="BADGE[x.state][1]" data-testid="bulk-person-att" /><span v-if="attDetail(x)" class="min-w-0 truncate text-ink-gray-6" :title="attDetail(x)">{{ attDetail(x) }}</span></span></td>
+                <td class="max-w-[14rem] px-3 py-2" data-testid="bulk-person-reason"><span v-if="x.state === 'present'" class="text-ink-gray-4">–</span><span v-else-if="x.reason" class="block truncate text-ink-gray-8" :title="x.reason">{{ x.reason }}</span><span v-else class="text-ink-gray-5">No reason given</span></td>
+                <td class="max-w-[16rem] px-3 py-2 text-ink-gray-7"><template v-if="x.calls"><span class="block truncate">{{ callsText(x) }}</span><span class="block truncate text-xs text-ink-gray-5">Last by {{ x.lastCall.by }}<template v-if="empId(x.lastCall.byId)"> ({{ empId(x.lastCall.byId) }})</template></span></template><span v-else class="text-ink-gray-4">–</span></td>
               </template>
               <template v-else>
-                <td class="px-3 py-2"><span class="inline-block rounded-full px-2 py-0.5 text-xs font-medium" :class="BADGE[x.state][1]" data-testid="bulk-person-reg">{{ BADGE[x.state][0] }}</span><span v-if="regDetail(x)" class="mt-0.5 block max-w-[260px] truncate text-xs" :class="x.state === 'reg_failed' ? 'text-ink-red-7' : 'text-ink-gray-6'">{{ regDetail(x) }}</span></td>
+                <td class="max-w-[18rem] px-3 py-2"><span class="flex min-w-0 items-center gap-2"><MeetStatusPill :text="BADGE[x.state][0]" :tone="BADGE[x.state][1]" data-testid="bulk-person-reg" /><span v-if="regDetail(x)" class="min-w-0 truncate" :class="x.state === 'reg_failed' ? 'text-ink-red-7' : 'text-ink-gray-6'" :title="regDetail(x)">{{ regDetail(x) }}</span></span></td>
                 <td class="px-3 py-2" data-testid="bulk-person-link">
                   <span v-if="!linkText(x)" class="text-ink-gray-4">–</span>
-                  <template v-else><span :class="x.state === 'send_failed' ? 'text-ink-red-7' : x.state === 'sent' ? 'text-ink-gray-8' : 'text-ink-gray-6'">{{ linkText(x) }}</span><span v-if="x.sent?.at" class="block text-xs text-ink-gray-5">{{ timeAgo(x.sent.at) }}</span></template>
+                  <template v-else><span :class="x.state === 'send_failed' ? 'text-ink-red-7' : x.state === 'sent' ? 'text-ink-gray-8' : 'text-ink-gray-6'">{{ linkText(x) }}</span><span v-if="x.sent?.at" class="text-ink-gray-5"> · {{ relativeTime(x.sent.at) }}</span></template>
                 </td>
-                <td class="px-3 py-2"><Button v-if="x.next" size="sm" :label="x.next.label" :data-testid="`bulk-person-next-${x.inviteId || x.key}`" @click.stop="openPerson(x)" /></td>
+                <td class="whitespace-nowrap px-3 py-2"><Button v-if="x.next" size="sm" :icon-left="NEXT_ICON[x.next.label]" :label="x.next.label" :data-testid="`bulk-person-next-${x.inviteId || x.key}`" @click.stop="openStep(x)" /></td>
               </template>
-              <td v-if="sup" class="px-3 py-2"><div class="text-ink-gray-7">{{ x.ownerName }}</div><div v-if="empId(x.owner)" class="text-xs tabular-nums text-ink-gray-5" data-testid="bulk-owner-id">{{ empId(x.owner) }}</div></td>
+              <td v-if="sup" class="max-w-[14rem] px-3 py-2"><div class="flex min-w-0 gap-1" :title="withId(x)"><span class="truncate text-ink-gray-7">{{ x.ownerName }}</span><span v-if="empId(x.owner)" class="shrink-0 tabular-nums text-ink-gray-5" data-testid="bulk-owner-id">{{ empId(x.owner) }}</span></div></td>
             </tr>
             <tr v-if="!people.length"><td :colspan="sup ? 5 : 4" class="px-4 py-10 text-center text-ink-gray-6">{{ emptyText }}</td></tr>
           </tbody>

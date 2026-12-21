@@ -97,6 +97,8 @@ watch(() => route.query.event, (id) => {
       <div class="flex rounded-6 bg-surface-gray-2 p-0.5 text-sm" role="tablist" aria-label="View">
         <button v-for="v in VIEWS" :key="v.key" type="button" role="tab" :aria-selected="view === v.key" class="rounded-4 px-2.5 py-1" :class="view === v.key ? 'bg-surface-base text-ink-gray-9 shadow-sm' : 'text-ink-gray-6 hover:text-ink-gray-8'" :data-testid="`events-view-${v.key}`" @click="view = v.key">{{ v.label }}</button>
       </div>
+      <!-- the Bulk Meet view puts its meet picker here, so the people get the room below (21 Dec 2026) -->
+      <div id="events-view-tools" class="flex min-w-0 flex-1 flex-wrap items-center gap-3" />
     </div>
     <BulkMeetView v-if="view === 'bulk'" />
     <template v-else>

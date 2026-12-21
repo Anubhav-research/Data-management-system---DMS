@@ -23,6 +23,6 @@ export const {
   addRequestById, addRequestsFor, addRequestPeople, approveAdd, rejectAdd, cancelAdd, isMyAddTurn, currentStep, waitingForMe,
   templates, templateById, pickableTemplates, saveTemplate, deleteTemplate,
   requestById, scheduledOf, sendPlan, sendBroadcast, cancelBroadcast, dailyUse, scheduledBroadcasts,
-  sendDue, advanceMessages, receiveReply, optOut, clearOptOut, messagesOf, reportRows, reportCounts, sentRequests, followUpAdds, cleanMembers, runJobs,
+  sendDue, advanceMessages, receiveReply, optOut, messagesOf, reportRows, reportCounts, sentRequests, followUpAdds, cleanMembers, runJobs,
   REASONS,
 } = bc

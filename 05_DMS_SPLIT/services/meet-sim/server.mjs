@@ -24,11 +24,15 @@ const AUDIENCES = ['prospects', 'investors', 'b2c']
 const ITEM_KINDS = ['isReminder', 'isDayCall', 'clientReminder', 'thankYou', 'missedYou']
 const seesSite = (audience, site) => audience === 'b2c' || (audience === 'prospects' && site === 'prospect') || (audience === 'investors' && site === 'investor')
 
-const fresh = () => ({ version: 2, meets: [], registrations: [], unregistered: [], oneToOnes: [], tokens: {}, failNext: null, seq: 1000, settings: null, directory: {}, stats: {} })
+// Meetings V4 §3.1, §3.2: like Zoom, attendance and recordings come some time after a meet ends (the API reference: wait
+// 60–120 s for past participants; recordings are processed, moved to Money Honey storage and deleted from Zoom). Seconds
+// on the demo clock; the console changes them (QA sets 0 for the older tests).
+const TIMING = Object.freeze({ attendanceDelaySec: 90, recordingDelaySec: 240 })
+const ZOOM_MAX_REGISTRANTS = 4999 // the API reference: at most 4,999 registrants per meeting (V4 §3.5)
+const fresh = () => ({ version: 2, meets: [], registrations: [], unregistered: [], oneToOnes: [], tokens: {}, failNext: null, seq: 1000, settings: null, directory: {}, stats: {}, timing: { ...TIMING } })
 let db = migrate(readJson(FILE, null) || fresh())
 const save = () => writeJson(FILE, db)
 save()
-ensureSamples()
 
 // ---- the demo clock (PROMPT_MEETINGS_V3 §13.2, DECISION-MEET-23): one shared offset, DEMO_MODE only. Both websites read it
 // and shift their own browser clock; this service shifts its own, so registration closing, "live" and attendance agree.
@@ -54,6 +58,27 @@ function migrate(d) {
   }
   for (const u of d.unregistered || []) u.email = u.email || null
   return Object.assign(d, { version: 2, settings: d.settings || null, directory: d.directory || {}, stats: d.stats || {} })
+}
+const timing = () => ({ ...TIMING, ...(db.timing || {}) })
+
+// ---- V4 §3.1–3.3: what is ready after a meeting ends. A meet or 1-1 ended before V4 has everything ready.
+/** 'processing' until the attendance (past participants) is final, then 'ready'. Only meaningful once ended. */
+const attendanceStatusOf = (x) => (x.status !== 'ended' ? null : Number.isFinite(x.attendanceReadyAt) && Date.now() < x.attendanceReadyAt ? 'processing' : 'ready')
+/** 'processing' (it is coming) · 'ready' (in Money Honey storage) · 'none' (no recording for this meeting). */
+function recordingStatusOf(x) {
+  if (x.status !== 'ended') return 'none'
+  const pending = x.recordingPlanned === true && !(x.recordings || []).length
+  if (Number.isFinite(x.recordingReadyAt) && Date.now() < x.recordingReadyAt && (pending || (x.recordings || []).length)) return 'processing'
+  return (x.recordings || []).length ? 'ready' : 'none'
+}
+/** The recordings a website may see now: none while they are still processing. */
+const readyRecordings = (x) => (recordingStatusOf(x) === 'ready' ? x.recordings || [] : [])
+/** When a meeting has just ended (console, demo clock or the end of a live run): attendance and recording arrive later. */
+function endTiming(x, b = {}) {
+  const t = timing(); const now = Date.now(); const instant = b.instant === true
+  x.endedAt = now
+  x.attendanceReadyAt = instant ? now : now + (Number(b.attendanceDelaySec ?? t.attendanceDelaySec) || 0) * 1000
+  x.recordingReadyAt = instant ? now : now + (Number(b.recordingDelaySec ?? t.recordingDelaySec) || 0) * 1000
 }
 
 // ---------------------------------------------------------------- helpers
@@ -89,16 +114,21 @@ function oneById(req, id) {
 }
 /** What a website may see of a bulk meet; the host start link only for Admin. */
 function meetView(m, admin) {
-  const { hostStartLink, recordings, ...rest } = m
-  return { ...rest, hostStartLink: admin ? hostStartLink : undefined, recordingCount: (recordings || []).length }
+  const { hostStartLink, recordings, attendanceReadyAt, recordingReadyAt, recordingPlanned, endedAt, ...rest } = m
+  return { ...rest, hostStartLink: admin ? hostStartLink : undefined, recordingCount: readyRecordings(m).length,
+    attendanceStatus: attendanceStatusOf(m), recordingStatus: recordingStatusOf(m), // V4: Preparing attendance… / Processing
+    registrationCount: db.registrations.filter((r) => r.meetId === m.meetId && r.status === 'approved').length, registrationLimit: ZOOM_MAX_REGISTRANTS }
 }
-function playback(rec) {
+function playback(rec, transcript = false) {
+  const id = transcript ? `${rec.id}-T` : rec.id
   const t = token(24); const expiresAt = Date.now() + 15 * MIN
-  db.tokens[t] = { recordingId: rec.id, expiresAt }
+  db.tokens[t] = { recordingId: id, expiresAt }
   for (const [k, v] of Object.entries(db.tokens)) if (v.expiresAt < Date.now()) delete db.tokens[k]
-  return { url: `/meet/media/${rec.id}?t=${t}`, expiresAt }
+  return { url: `/meet/media/${id}?t=${t}`, expiresAt }
 }
-const recView = (rec) => ({ id: rec.id, mediaType: rec.mediaType, duration: rec.duration, createdAt: rec.createdAt, ...playback(rec) })
+// V4 §3.3: Zoom's .vtt (and Google's transcript) is archived with the recording; it plays through the same route with its own id
+const transcriptOf = (rec) => (rec.transcript === false ? { available: false, playbackId: null } : { available: true, playbackId: `${rec.id}-T` })
+const recView = (rec) => ({ id: rec.id, mediaType: rec.mediaType, duration: rec.duration, createdAt: rec.createdAt, status: 'ready', transcript: transcriptOf(rec), ...playback(rec) })
 
 /** The console's "make the next call fail": any call, or only the next one with this method and path start (so background
  *  jobs of open websites don't use it up). */
@@ -251,6 +281,8 @@ function register(req, id, b) {
   if (same) { const e = fail('ALREADY_REGISTERED', 'This person is already registered for this meet.'); e.registrationId = same.registrationId; throw e }
   // Zoom gives one personal link per email per meet. Answered yes/no only - never which website or person holds it (§6.3)
   if (active.some((r) => r.email === email)) throw fail('EMAIL_ALREADY_REGISTERED', 'This email is already registered for this meet.')
+  if (active.length >= ZOOM_MAX_REGISTRANTS) throw fail('REGISTRATION_CLOSED', 'This meet is full. Zoom allows 4,999 registrations.') // V4 §3.5
+  // V4 §1.4: only first name, last name, email and the reference reach Zoom; anything else sent is dropped, never stored
   const r = {
     registrationId: nextId('RG'), meetId: id, site: req.site, firstName: str(b.firstName, 60), lastName: str(b.lastName, 60),
     email, externalRef: str(b.externalRef, 120), joinLink: `https://zoom.example/j/${m.meetingNumber}?r=${token(22)}`, status: 'approved', createdAt: Date.now(), sessions: [],
@@ -289,12 +321,9 @@ function liveSessions(r, start, upTo) {
   return liveProfile(r).map(([j, l]) => ({ join: Math.round(start + j * MIN), leave: l == null ? null : Math.round(start + l * MIN) }))
     .filter((x) => x.join <= upTo).map((x) => ({ join: x.join, leave: x.leave != null && x.leave <= upTo ? x.leave : null }))
 }
-/** What Zoom reports about a participant who joined (participant_joined: email and phone_number, neither guaranteed). */
-function zoomContact(r) {
-  const k = bucket(r.registrationId + ':contact')
-  const phone = k % 3 === 0 ? '9' + String((bucket(r.registrationId + ':p1') * 10000000 + bucket(r.registrationId + ':p2') * 100000 + k * 1000 + bucket(r.registrationId + ':p3')) % 1e9).padStart(9, '0') : null
-  return { email: r.email || null, phone: phone ? '91' + phone : null }
-}
+/** What Zoom reports about a participant who joined: the email (participant.email; not guaranteed). Never a phone number
+ *  (Meetings V4 §1.4: no mobile number is sent to Zoom for a meeting registration, or taken back from it). */
+const zoomContact = (r) => ({ email: r.email || null })
 function live(req, id) {
   const m = meetFor(req, id)
   if (m.status !== 'live') return { status: m.status, registrants: [] }
@@ -306,9 +335,11 @@ function live(req, id) {
 }
 function attendance(req, id) {
   const m = meetFor(req, id)
-  if (m.status !== 'ended') return { status: m.status, registrants: [], unmatched: [] }
+  if (m.status !== 'ended') return { status: m.status, attendanceStatus: null, registrants: [], unmatched: [] }
+  // V4 §3.1: Zoom's past participants arrive 60–120 s after the end; until then nobody is "not attended"
+  if (attendanceStatusOf(m) === 'processing') return { status: m.status, attendanceStatus: 'processing', actualStart: m.actualStart, actualEnd: m.actualEnd, registrants: [], unmatched: [] }
   return {
-    status: m.status, actualStart: m.actualStart, actualEnd: m.actualEnd,
+    status: m.status, attendanceStatus: 'ready', actualStart: m.actualStart, actualEnd: m.actualEnd,
     registrants: db.registrations.filter((r) => r.meetId === id && r.site === req.site).map((r) => ({ registrationId: r.registrationId, status: r.status, sessions: r.sessions, ...(r.sessions?.length ? zoomContact(r) : {}) })),
     // people Zoom could not match to a registration: the name they typed, the email they used (if any), their sessions
     unmatched: db.unregistered.filter((u) => u.meetId === id).map((u) => ({ displayName: u.displayName, email: u.email || null, sessions: u.sessions })),
@@ -371,8 +402,9 @@ function createOne(req, b) {
     status: 'scheduled', createdAt: Date.now(), actualStart: null, actualEnd: null, participants: [], recordings: [],
   }
   o.calendarInvites = [organiser, ...internal, ...(o.sendClientInvite ? [clientEmail] : [])]
+  o.coHosts = [organiser, ...internal] // everyone from the company joins as a host (gap 7)
   db.oneToOnes.push(o)
-  return { providerId: o.providerId, meetLink: o.meetLink }
+  return { providerId: o.providerId, meetLink: o.meetLink, coHosts: o.coHosts }
 }
 function updateOne(req, id, b) {
   const o = oneById(req, id)
@@ -385,6 +417,7 @@ function updateOne(req, id, b) {
     const internal = [...new Set(b.internalAttendeeEmails.map((e) => String(e).trim().toLowerCase()))]
     if (internal.some((e) => !EMAIL_RE.test(e))) throw fail('INVALID_EMAIL', 'An attendee email is not valid.')
     o.internalAttendeeEmails = internal
+    o.coHosts = [o.organiser, ...internal]
   }
   if (b.clientEmail !== undefined) {
     const ce = b.clientEmail ? String(b.clientEmail).trim().toLowerCase() : null
@@ -398,8 +431,8 @@ function updateOne(req, id, b) {
 function cancelOne(req, id) { const o = oneById(req, id); if (o.status === 'ended') throw fail('BAD_REQUEST', 'This meeting has ended.'); o.status = 'cancelled'; o.updatedAt = Date.now(); return { status: o.status } }
 function oneAttendance(req, id) {
   const o = oneById(req, id)
-  if (o.status !== 'ended') return { status: o.status, actualStart: null, actualEnd: null, participants: [] }
-  return { status: o.status, actualStart: o.actualStart, actualEnd: o.actualEnd, participants: o.participants }
+  if (o.status !== 'ended') return { status: o.status, attendanceStatus: null, actualStart: null, actualEnd: null, participants: [] }
+  return { status: o.status, attendanceStatus: 'ready', actualStart: o.actualStart, actualEnd: o.actualEnd, participants: o.participants }
 }
 
 // ---------------------------------------------------------------- simulator console actions
@@ -416,6 +449,7 @@ function endMeet(m, b = {}) {
   const end = wasLive ? Math.max(start + MIN, Math.min(Date.now(), start + (m.duration + 9) * MIN)) : start + (m.duration + 9) * MIN
   const L = end - start
   m.actualStart = start; m.actualEnd = end; m.status = 'ended'
+  endTiming(m, b); m.recordingPlanned = b.recording !== false
   let attended = 0
   const regs = db.registrations.filter((x) => x.meetId === m.meetId && x.status === 'approved')
   for (const r of regs) {
@@ -445,7 +479,7 @@ function endMeet(m, b = {}) {
   }
   m.totalParticipants = attended + list.length + 2 // + host and co-host
   m.peakParticipants = Math.max(1, Math.round(m.totalParticipants * 0.88))
-  if (b.recording !== false && !m.recordings.length) m.recordings.push({ id: nextId('REC'), mediaType: 'video', duration: Math.round(L / 1000), createdAt: Date.now() })
+  if (b.recording !== false && !m.recordings.length) m.recordings.push({ id: nextId('REC'), mediaType: 'video', duration: Math.round(L / 1000), createdAt: (m.recordingReadyAt || Date.now()), transcript: b.transcript !== false })
 }
 const DEFAULT_UNMATCHED = [{ displayName: 'Sunita K', minutes: 41 }, { displayName: 'Guest 4821', email: 'guest4821@mail.example', minutes: 12 }, { displayName: 'iPhone', minutes: 6 }]
 
@@ -454,6 +488,7 @@ function endOne(o, b = {}) {
   const len = (o.duration + 1 + bucket(o.providerId) % 3) * MIN
   const start = Math.min(o.start + MIN, Date.now() - len); const end = start + len // it has just happened
   o.actualStart = start; o.actualEnd = end; o.status = 'ended'
+  endTiming(o, { ...b, attendanceDelaySec: 0 }); o.recordingPlanned = !!b.recording
   const parts = [{ email: o.organiser, sessions: [{ join: start, leave: end }] }]
   for (const e of o.internalAttendeeEmails) {
     if (e === o.organiser) continue
@@ -469,11 +504,13 @@ function endOne(o, b = {}) {
     }
   }
   o.participants = parts
-  if (b.recording && !o.recordings.length) o.recordings.push({ id: nextId('REC'), mediaType: 'video', duration: Math.round((end - start) / 1000), createdAt: Date.now() })
+  if (b.recording && !o.recordings.length) o.recordings.push({ id: nextId('REC'), mediaType: 'video', duration: Math.round((end - start) / 1000), createdAt: (o.recordingReadyAt || Date.now()), transcript: b.transcript !== false })
 }
 
 // ---------------------------------------------------------------- sample media (a short clip stands in for every recording)
 function ensureSamples() {
+  const vtt = path.join(SAMPLES, 'sample.vtt')
+  if (!fs.existsSync(vtt)) { fs.mkdirSync(SAMPLES, { recursive: true }); fs.writeFileSync(vtt, SAMPLE_VTT) }
   const wav = path.join(SAMPLES, 'sample-audio.wav')
   if (fs.existsSync(wav)) return
   // 12 s of a soft two-tone hum at 8 kHz mono, so the audio player has something real to play
@@ -484,9 +521,21 @@ function ensureSamples() {
   for (let i = 0; i < n; i++) { const t = i / rate; const v = 0.18 * Math.sin(2 * Math.PI * 220 * t) * (0.6 + 0.4 * Math.sin(2 * Math.PI * 0.5 * t)) + 0.05 * Math.sin(2 * Math.PI * 330 * t); buf.writeInt16LE(Math.round(v * 32767), 44 + i * 2) }
   fs.mkdirSync(SAMPLES, { recursive: true }); fs.writeFileSync(wav, buf)
 }
+// a few lines of a pretend talk (V4 §3.3): Zoom's transcript is WebVTT with the speaker before each line
+const SAMPLE_VTT = ['WEBVTT', '',
+  '1', '00:00:04.000 --> 00:00:09.500', 'Host: Good evening, everyone, and welcome. We will start in a minute.', '',
+  '2', '00:00:41.200 --> 00:00:48.000', 'Host: Today we look at where markets may go next month and what it means for your plan.', '',
+  '3', '00:01:12.000 --> 00:01:20.400', 'Speaker: First, interest rates. Most forecasts expect them to stay where they are.', '',
+  '4', '00:02:05.000 --> 00:02:13.900', 'Speaker: Second, equity valuations. Large companies look fairly priced; smaller ones less so.', '',
+  '5', '00:03:30.000 --> 00:03:36.000', 'Speaker: Third, gold. It has done well this year and often helps when markets are nervous.', '',
+  '6', '00:05:02.500 --> 00:05:09.000', 'Host: Questions are welcome in the chat. Your relationship manager will also call you.', '',
+  '7', '00:05:40.000 --> 00:05:44.000', 'Host: Thank you for joining. The recording will be shared soon.', ''].join('\n')
+ensureSamples() // after SAMPLE_VTT exists
+/** A recording, or its transcript (id + "-T"), with the website that may see it (null: a bulk meet, company data). */
 function findRecording(id) {
-  for (const m of db.meets) { const r = m.recordings.find((x) => x.id === id); if (r) return { rec: r, site: null } }
-  for (const o of db.oneToOnes) { const r = o.recordings.find((x) => x.id === id); if (r) return { rec: r, site: o.site } }
+  const tr = /-T$/.test(id); const rid = tr ? id.slice(0, -2) : id
+  for (const m of db.meets) { const r = readyRecordings(m).find((x) => x.id === rid); if (r && (!tr || r.transcript !== false)) return { rec: r, site: null, transcript: tr } }
+  for (const o of db.oneToOnes) { const r = readyRecordings(o).find((x) => x.id === rid); if (r && (!tr || r.transcript !== false)) return { rec: r, site: o.site, transcript: tr } }
   return null
 }
 
@@ -529,7 +578,7 @@ serve({
     ['GET', /^\/meet\/bulk\/([\w-]+)\/summary$/, api(async (req, m) => summary(req, m[1]))],
     ['GET', /^\/meet\/bulk\/([\w-]+)\/attendance$/, api(async (req, m) => attendance(req, m[1]))],
     ['GET', /^\/meet\/bulk\/([\w-]+)\/live$/, api(async (req, m) => live(req, m[1]))], // who is in a running meet
-    ['GET', /^\/meet\/bulk\/([\w-]+)\/recordings$/, api(async (req, m) => ({ recordings: meetFor(req, m[1]).recordings.map(recView) }))],
+    ['GET', /^\/meet\/bulk\/([\w-]+)\/recordings$/, api(async (req, m) => { const x = meetFor(req, m[1]); return { recordingStatus: recordingStatusOf(x), recordings: readyRecordings(x).map(recView) } })],
     ['PUT', /^\/meet\/bulk\/([\w-]+)\/stats$/, api(async (req, m) => putStats(req, m[1], await readBody(req)))],
     ['GET', /^\/meet\/bulk\/([\w-]+)\/stats$/, api(async (req, m) => getStats(req, m[1]))],
     // ---- contract: company settings for bulk meets, employee directory ----
@@ -556,17 +605,18 @@ serve({
     ['PATCH', /^\/meet\/one-to-one\/([\w-]+)$/, api(async (req, m) => updateOne(req, m[1], await readBody(req)))],
     ['POST', /^\/meet\/one-to-one\/([\w-]+)\/cancel$/, api(async (req, m) => cancelOne(req, m[1]))],
     ['GET', /^\/meet\/one-to-one\/([\w-]+)\/attendance$/, api(async (req, m) => oneAttendance(req, m[1]))],
-    ['GET', /^\/meet\/one-to-one\/([\w-]+)\/recordings$/, api(async (req, m) => ({ recordings: oneById(req, m[1]).recordings.map(recView) }))],
+    ['GET', /^\/meet\/one-to-one\/([\w-]+)\/recordings$/, api(async (req, m) => { const o = oneById(req, m[1]); return { recordingStatus: recordingStatusOf(o), recordings: readyRecordings(o).map(recView) } })],
     // a fresh short-lived URL for one recording (the website checks who may play before asking)
     ['GET', /^\/meet\/recordings\/([\w-]+)\/playback$/, api(async (req, m) => {
       const f = findRecording(m[1])
       if (!f || (f.site && f.site !== req.site)) throw fail('MEET_NOT_FOUND', 'This recording does not exist.')
-      return playback(f.rec)
+      return playback(f.rec, f.transcript)
     })],
     ['GET', /^\/meet\/media\/([\w-]+)$/, (req, res, m, url) => {
       const t = db.tokens[url.searchParams.get('t') || '']
       if (!t || t.recordingId !== m[1] || t.expiresAt < Date.now()) return send(res, 403, { ok: false, code: 'NO_PERMISSION', message: 'This playback link has expired.' })
       const f = findRecording(m[1]); if (!f) return send(res, 404, { ok: false, code: 'MEET_NOT_FOUND', message: 'Recording not found.' })
+      if (f.transcript) return serveFile(req, res, path.join(SAMPLES, 'sample.vtt'), 'text/vtt; charset=utf-8')
       const file = path.join(SAMPLES, f.rec.mediaType === 'video' ? 'sample-video.webm' : 'sample-audio.wav')
       if (!fs.existsSync(file)) return send(res, 404, { ok: false, code: 'MEET_NOT_FOUND', message: 'Sample media missing.' })
       serveFile(req, res, file, f.rec.mediaType === 'video' ? 'video/webm' : 'audio/wav')
@@ -614,6 +664,15 @@ serve({
       const len = target.actualEnd && target.actualStart ? Math.round((target.actualEnd - target.actualStart) / 1000) : target.duration * 60
       const rec = { id: nextId('REC'), mediaType, duration: len, createdAt: Date.now() }
       target.recordings.push(rec); return { recordingId: rec.id }
+    })],
+    // V4: how long after the end attendance and recordings take (seconds); QA sets 0 for the older tests
+    ['POST', /^\/console\/timing$/, consoleAct(async (req) => { const b = await readBody(req); const t = timing(); db.timing = { attendanceDelaySec: Math.max(0, Number(b.attendanceDelaySec ?? t.attendanceDelaySec) || 0), recordingDelaySec: Math.max(0, Number(b.recordingDelaySec ?? t.recordingDelaySec) || 0) }; return { timing: db.timing } })],
+    // V4 §3.5: fill a meet with pretend registrations from nobody's website (QA of Zoom's 4,999 limit)
+    ['POST', /^\/console\/meets\/([\w-]+)\/fill$/, consoleAct(async (req, m) => {
+      const x = meetById(m[1]); const b = await readBody(req).catch(() => ({})); const to = Math.min(ZOOM_MAX_REGISTRANTS, Math.max(0, Number(b?.to) || 4990))
+      const have = db.registrations.filter((r) => r.meetId === x.meetId && r.status === 'approved').length
+      for (let i = have; i < to; i++) db.registrations.push({ registrationId: nextId('RG'), meetId: x.meetId, site: 'filler', firstName: 'Filler', lastName: String(i), email: `filler${i}@fill.example`, externalRef: `filler:${i}`, joinLink: '', status: 'approved', createdAt: Date.now(), sessions: [] })
+      return { registrations: Math.max(have, to) }
     })],
     ['POST', /^\/console\/fail-next$/, consoleAct(async (req) => {
       const b = await readBody(req); const code = b.code || null

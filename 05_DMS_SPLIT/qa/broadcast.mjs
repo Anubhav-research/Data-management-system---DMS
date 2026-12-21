@@ -323,6 +323,7 @@ check(results, 'BC-16 Investor DMS keeps its own lists', inv.names.includes('QA 
   await pIS.getByTestId('bc-list-search').fill('zz no such list'); await sleep(200)
   const canMake = await pIS.getByTestId('bc-list-create').count()
   await pIS.getByTestId('bc-list-search').fill('QA Approval'); await sleep(200)
+  const optText = (await pIS.locator('[data-testid^=bc-list-opt-]').first().innerText()).replace(/\s+/g, ' ').trim()
   await pIS.locator('[data-testid^=bc-list-opt-]').first().click(); await sleep(400)
   const appr = await pIS.getByTestId('bc-add-approval').innerText()
   const counts = await pIS.getByTestId('bc-counts').innerText()
@@ -330,9 +331,9 @@ check(results, 'BC-16 Investor DMS keeps its own lists', inv.names.includes('QA 
   const uNote = await pIS.getByTestId('bc-unreach-note').innerText()
   const btn = await pIS.getByTestId('bc-add-save').innerText()
   await shot(pIS, 'ui_add_dialog_approval')
-  check(results, 'BC-UI-01 bulk ⋯ menu; approval dialog', oldBtn === 0 && items.includes('Add to broadcast list') && canMake === 0 && /David Miller/.test(appr) && counts === 'Already in this list: 0 · Will be sent for approval: 3'
+  check(results, 'BC-UI-01 bulk ⋯ menu; approval dialog', oldBtn === 0 && items.includes('Add to broadcast list') && canMake === 0 && /of your people/.test(optText) && !/Directly|With approval/.test(optText) && /David Miller/.test(appr) && counts === 'Already in this list: 0 · Will be sent for approval: 3'
       && eNote.includes(fx.uiNames[1]) && /will get broadcasts by email/.test(eNote) && /no WhatsApp number and no email/.test(uNote) && /Send 3 people for approval/.test(btn),
-    `old button ${oldBtn}; menu ${items.join(', ')}; John can make a list ${canMake}; "${appr.replace(/\s+/g, ' ')}"; "${counts}"; "${eNote.trim()}"; button "${btn}"`)
+    `old button ${oldBtn}; menu ${items.join(', ')}; John can make a list ${canMake}; option "${optText}"; "${appr.replace(/\s+/g, ' ')}"; "${counts}"; "${eNote.trim()}"; button "${btn}"`)
   await pIS.getByTestId('bc-add-save').click(); await sleep(900)
   const t = await toastText(pIS)
   const flagged = await pIS.getByTestId('bc-nowa-row').count()
@@ -345,25 +346,69 @@ const uiReq = await inPage(pIS, (db, S, lid) => S('broadcasts').addRequestsFor('
 
 // BC-UI-03: the Requests tab and the drawer, up the chain to Admin's "Approve and add"
 {
-  await sync(pTL); await go(pTL, P, '/broadcasts?tab=requests', 1500)
+  // from the list itself: the approver sees what waits for them and opens it; the asker can follow theirs
+  await sync(pTL); await go(pTL, P, `/broadcasts/list/${lists.approval}`, 1600)
+  const strip = await pTL.getByTestId('bc-list-requests').innerText().catch(() => '')
+  await pTL.getByTestId('bc-chip-pending').click(); await sleep(400)
+  const rowLinks = (await pTL.getByTestId('bc-person-review').allInnerTexts()).map((x) => x.trim())
+  await shot(pTL, 'ui_list_waiting_tl')
+  await pTL.getByTestId('bc-list-review').first().click(); await sleep(1200)
+  const opened = (await pTL.evaluate(() => location.href)).includes(`request=${uiReq}`) && await pTL.getByTestId('bc-drawer').isVisible()
+  await go(pIS, P, `/broadcasts/list/${lists.approval}`, 1600)
+  const isStrip = await pIS.getByTestId('bc-list-requests').innerText().catch(() => '')
+  await pIS.getByTestId('bc-chip-pending').click(); await sleep(400)
+  const isLinks = (await pIS.getByTestId('bc-person-review').allInnerTexts()).map((x) => x.trim())
+  check(results, 'BC-UI-03a the list shows what waits and opens it', /John Smith asks to add 3 people to this list\. It's waiting for you\./.test(strip) && rowLinks.length === 3 && rowLinks.every((x) => x === 'Review') && opened
+      && /Your request to add 3 people is with David Miller/.test(isStrip) && isLinks.length === 3 && isLinks.every((x) => x === 'View request'),
+    `David: "${strip.replace(/\s+/g, ' ').trim()}", rows ${rowLinks.join(', ')}, Review opens the request ${opened}; John: "${isStrip.replace(/\s+/g, ' ').trim()}", rows ${isLinks.join(', ')}`)
+  await go(pTL, P, '/broadcasts?tab=requests', 1500)
   const rows = await pTL.getByTestId('bc-req-table').locator('tbody tr').count()
+  const headTL = (await pTL.getByTestId('bc-req-table').locator('thead').innerText().catch(() => '')).replace(/\s+/g, ' ')
   await shot(pTL, 'ui_requests_tl')
-  const steps = []
+  const steps = []; let vpNotes = []
   for (const [pg, who] of [[pTL, 'tl'], [pVP, 'vp'], [pPres, 'pres'], [pA, 'admin']]) {
     await sync(pg)
     await go(pg, P, `/broadcasts?tab=requests&request=${uiReq}`, 1500)
     const label = await pg.getByTestId('bc-drawer-approve').innerText().catch(() => 'none')
     const chain = await pg.getByTestId('bc-drawer-chain').locator('li').evaluateAll((li) => li.map((x) => x.dataset.state)).catch(() => [])
-    if (who === 'tl') { await pg.getByTestId('bc-drawer-people').waitFor({ timeout: 5000 }).catch(() => {}); await shot(pg, 'ui_drawer_tl') }
+    if (who === 'tl') { await pg.getByTestId('bc-drawer-people').waitFor({ timeout: 5000 }).catch(() => {}); await shot(pg, 'ui_drawer_tl'); await pg.locator('[data-testid=bc-drawer-comment] textarea, textarea[data-testid=bc-drawer-comment]').first().fill('QA: David checked these three') }
+    if (who === 'vp') { vpNotes = (await pg.getByTestId('bc-drawer-note').allInnerTexts()).map((x) => x.trim()); await shot(pg, 'ui_drawer_vp_sees_comment') }
     await tap(pg, 'bc-drawer-approve'); await sleep(900)
     steps.push(`${who}:${label.trim()}:${chain.join('/')}`)
   }
   const after = await inPage(pA, (db, S, rid, lid, ids) => { const B = S('broadcasts'); return { status: B.addRequestById(rid).status, n: B.activeMembers(lid).filter((x) => ids.includes(x.clientId)).length } }, uiReq, lists.approval, fx.ui)
-  await go(pIS, P, '/broadcasts?tab=requests', 1500)
+  await sync(pIS); await go(pIS, P, '/broadcasts?tab=requests', 1500)
   const views = await pIS.locator('[data-testid^=bc-req-view-]').evaluateAll((b) => b.map((x) => x.dataset.testid.replace('bc-req-view-', '')))
+  // a work queue: the approved request has left John's "My requests"
+  const mineText = await pIS.getByTestId('bc-req-table').innerText().catch(() => '')
+  const mineLeft = !(await pIS.getByTestId('bc-req-table').locator('tbody tr').filter({ hasText: 'QA Approval' }).count())
+  await go(pA, P, '/broadcasts?tab=requests', 1500)
   const adminViews = await pA.locator('[data-testid^=bc-req-view-]').evaluateAll((b) => b.map((x) => x.dataset.testid.replace('bc-req-view-', ''))).catch(() => [])
   check(results, 'BC-UI-03 drawer: approve up the chain; the last level adds', rows >= 1 && steps[0].startsWith('tl:Approve:') && steps[3].startsWith('admin:Approve and add:') && after.status === 'Approved' && after.n === 3 && views.includes('mine') && !adminViews.includes('mine'),
     `David's queue ${rows}; ${steps.join(' | ')}; ${after.status}, ${after.n} added; John's views ${views.join(', ')}; Admin's ${adminViews.join(', ')}`)
+check(results, 'BC-UI-03b a comment goes up; a queue of waiting requests only', vpNotes.some((x) => x.includes('QA: David checked these three')) && /Waiting/.test(headTL) && !/Status/.test(headTL) && adminViews.join() === 'approve' && mineLeft,
+  `Emma sees ${JSON.stringify(vpNotes)}; David's columns "${headTL.trim()}"; Admin's views ${adminViews.join(', ')}; approved request gone from John's list ${mineLeft} ("${mineText.replace(/\s+/g, ' ').slice(0, 80)}")`)
+
+// BC-UI-03c: Reject opens a dialog that asks why (needed); John is told why; it leaves the queues
+{
+  const rid = await inPage(pIS, (db, S, lid, cid) => S('broadcasts').addPeople(lid, [{ clientId: cid, memberKey: 'p' }]).request?.id || null, lists.approval, fx.ex[2])
+  await sync(pTL); await go(pTL, P, `/broadcasts?tab=requests&request=${rid}`, 1500)
+  await tap(pTL, 'bc-drawer-reject'); await sleep(500)
+  const dlg = await pTL.getByTestId('bc-reject-dialog').isVisible().catch(() => false)
+  const offEmpty = await pTL.getByTestId('bc-drawer-confirm').isDisabled().catch(() => false)
+  const refused = await tryIn(pTL, (db, S, x) => S('broadcasts').rejectAdd(x, '  '), rid)
+  // the dialog sits above the drawer: typing into it works (Playwright refuses a covered field)
+  const typed = await pTL.locator('[data-testid=bc-reject-dialog] textarea').first().fill('QA: not in the 30% slab', { timeout: 4000 }).then(() => true).catch(() => false)
+  const onFilled = await pTL.getByTestId('bc-drawer-confirm').isEnabled().catch(() => false)
+  await shot(pTL, 'ui_reject_dialog')
+  await pTL.getByTestId('bc-drawer-confirm').click().catch(() => {}); await sleep(900)
+  const st = await inPage(pTL, (db, S, x) => S('broadcasts').addRequestById(x)?.status, rid)
+  const told = await inPage(pIS, (db, S, x) => db.notifications.find((n) => n.to === 'u_is1' && n.code === 'N-BC-ADD-NO' && n.link?.query?.request === x)?.text || '', rid)
+  await go(pTL, P, '/broadcasts?tab=requests&view=approve', 1300)
+  const tlLeft = await inPage(pTL, (db, S, x) => !S('broadcasts').addRequestsFor('approve').some((r) => r.id === x), rid)
+  check(results, 'BC-UI-03c reject asks why in a dialog', !!rid && dlg && offEmpty && !refused.ok && /Say why/.test(refused.error) && typed && onFilled && st === 'Rejected' && /David Miller rejected adding 1 person .*QA: not in the 30% slab/.test(told) && tlLeft,
+    `request ${rid}; dialog ${dlg}; Reject off while empty ${offEmpty}; blank reason: "${refused.error}"; typed ${typed}; on ${onFilled}; ${st}; John told "${told}"; gone from David's queue ${tlLeft}`)
+}
 }
 
 // BC-UI-04: Admin makes a list from the add dialog and chooses how people get in
@@ -390,14 +435,15 @@ const openList = async (pg, name) => {
 {
   await go(pIS, P, '/broadcasts', 1500)
   const isNew = await pIS.getByTestId('bc-new-list-btn').count(); const isSend = await pIS.getByTestId('bc-lists-send').count()
-  const mode = await pIS.getByTestId('bc-lists-table').locator('tbody tr').filter({ hasText: 'QA Approval' }).first().getByTestId('bc-lists-mode').innerText()
+  const mode = String(await pIS.getByTestId('bc-lists-table').locator('tbody tr').filter({ hasText: 'QA Approval' }).first().getByTestId('bc-lists-mode').count())
   const scopeNote = await pIS.getByTestId('bc-lists-scope').innerText()
   await shot(pIS, 'ui_lists_is')
   await go(pA, P, '/broadcasts', 1500)
   const aNew = await pA.getByTestId('bc-new-list-btn').count(); const aSend = await pA.getByTestId('bc-lists-send').count()
+  const aMode = await pA.getByTestId('bc-lists-table').locator('tbody tr').filter({ hasText: 'QA Approval' }).first().getByTestId('bc-lists-mode').innerText().catch(() => '')
   await shot(pA, 'ui_lists_admin')
-  check(results, 'BC-UI-05 Lists tab', isNew === 0 && isSend === 0 && /With approval/.test(mode) && /your own clients/.test(scopeNote) && aNew === 1 && aSend >= 3,
-    `John: New list ${isNew}, Send ${isSend}, "${mode.trim()}", "${scopeNote.trim()}"; Admin: New list ${aNew}, Send ${aSend}`)
+  check(results, 'BC-UI-05 Lists tab', isNew === 0 && isSend === 0 && mode === '0' && /your own clients/.test(scopeNote) && aNew === 1 && aSend >= 3 && /With approval/.test(aMode),
+    `John: New list ${isNew}, Send ${isSend}, how people get in shown ${mode}, "${scopeNote.trim()}"; Admin: New list ${aNew}, Send ${aSend}, "${aMode.trim()}"`)
 }
 
 // BC-UI-06: a list: categories for John; Admin's ⋯ → Edit list changes how people get in
@@ -466,31 +512,28 @@ let ridUi = null
   await go(pIS, P, `/record/${fx.fam}`, 2000)
   const pills = (await pIS.getByTestId('member-wa').allInnerTexts()).map((x) => x.trim())
   const sect = await pIS.getByTestId('panel-bc-lists').innerText()
-  await pIS.getByTestId('record-more').click(); await sleep(300)
-  await pIS.getByRole('menuitem', { name: 'Add to broadcast list…' }).click(); await sleep(600)
+  const headerMore = await pIS.getByTestId('record-more').isVisible().catch(() => false)
+  await pIS.getByTestId('panel-bc-add').first().click(); await sleep(600)
   await pIS.getByTestId('bc-list-picker').click(); await sleep(300)
   await pIS.getByTestId('bc-list-search').fill('QA Second'); await sleep(200)
   await pIS.locator('[data-testid^=bc-list-opt-]').first().click(); await sleep(400)
   const st = await pIS.getByTestId('bc-people').locator('li').evaluateAll((li) => li.map((x) => x.dataset.state))
   await shot(pIS, 'ui_record_dialog')
   await pIS.keyboard.press('Escape'); await sleep(300)
-  check(results, 'BC-UI-09 record: tags, pills, lists', /Broadcast · QA Direct/.test(eTag) && (eHref || '').includes(`/broadcasts/report/${sent.id}`) && pills.includes('WhatsApp') && pills.includes('Email only') && /QA Second/.test(sect) && st.slice(0, 3).every((x) => x === 'in_list'),
-    `email tag "${eTag.trim()}" → ${eHref}; pills ${pills.join(', ')}; panel "${sect.replace(/\s+/g, ' ')}"; family in QA Second: ${st.join(', ')}`)
+  check(results, 'BC-UI-09 record: tags, pills, lists', /Broadcast · QA Direct/.test(eTag) && (eHref || '').includes(`/broadcasts/report/${sent.id}`) && pills.includes('WhatsApp') && pills.includes('Email only') && /QA Second/.test(sect) && st.slice(0, 3).every((x) => x === 'in_list') && !headerMore,
+    `email tag "${eTag.trim()}" → ${eHref}; pills ${pills.join(', ')}; panel "${sect.replace(/\s+/g, ' ')}"; header ⋯ at 1440 ${headerMore}; family in QA Second: ${st.join(', ')}`)
 }
 
-// BC-UI-10: "No broadcast messages" in Data covers WhatsApp and email; off only with a reason
+// BC-UI-10: nobody is opted out by hand: no switch in Data, and the service refuses it; STOP and Unsubscribe still do it
 {
   await go(pIS, P, `/record/${fx.ui[0]}?tab=data`, 1800)
-  const sw = pIS.getByTestId('bc-optout-switch')
-  const text = await pIS.getByTestId('bc-optout').innerText()
-  await sw.click(); await sleep(600)
-  const on = await pIS.getByTestId('bc-optout').getAttribute('data-on')
-  await shot(pIS, 'ui_data_optout')
-  await sw.click(); await sleep(300)
-  const clearDisabled = await pIS.getByTestId('bc-optout-clear').isDisabled()
-  await pIS.getByTestId('bc-optout-why').fill('Client asked on a call'); await pIS.getByTestId('bc-optout-clear').click(); await sleep(600)
-  const off = await pIS.getByTestId('bc-optout').getAttribute('data-on')
-  check(results, 'BC-UI-10 Data switch', on === 'true' && /WhatsApp and email/.test(text) && clearDisabled && off === 'false', `on ${on}; "${text.replace(/\s+/g, ' ').slice(0, 90)}"; needs a reason ${clearDisabled}; off ${off}`)
+  const sw = await pIS.getByTestId('bc-optout').count() + await pIS.getByText('No broadcast messages').count()
+  await shot(pIS, 'ui_data_no_optout')
+  const manual = await tryIn(pIS, (db, S, cid) => S('broadcasts').optOut(cid, 'p'), fx.ui[0])
+  const manualA = await tryIn(pA, (db, S, cid) => S('broadcasts').optOut(cid, 'p', { source: 'IS' }), fx.ui[0])
+  const still = await inPage(pIS, (db, S, cid) => !!db.clientById(cid).members[0].noBroadcast, fx.ui[0])
+  check(results, 'BC-UI-10 no manual opt-out', sw === 0 && !manual.ok && /opt out themselves/.test(manual.error) && !manualA.ok && !still,
+    `switch in Data ${sw}; John: "${manual.error}"; Admin refused too ${!manualA.ok}; person opted out ${still}`)
 }
 
 // BC-UI-11: Investor DMS never shows a Prospect DMS list or report
@@ -530,8 +573,7 @@ for (const theme of ['dark', 'light']) {
   await go(pA, P, '/broadcasts', 300); await pA.reload(); await sleep(1500); await shot(pA, `ui_lists_${theme}`)
   await go(pA, P, `/broadcasts/report/${ridUi}`, 1500); await shot(pA, `ui_report_${theme}`)
   await go(pA, P, `/record/${fx.fam}`, 1800)
-  await pA.getByTestId('record-more').click(); await sleep(300)
-  await pA.getByRole('menuitem', { name: 'Add to broadcast list…' }).click(); await sleep(600)
+  await pA.getByTestId('panel-bc-add').first().click(); await sleep(600)
   await shot(pA, `ui_record_dialog_${theme}`)
   await pA.keyboard.press('Escape'); await sleep(300)
 }

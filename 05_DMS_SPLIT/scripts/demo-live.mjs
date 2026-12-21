@@ -64,7 +64,7 @@ if (prev) {
     s.meetCache = (s.meetCache || []).filter((m) => m.meetId !== prev.liveMeetId)
     delete s.liveDemo
   }
-  await http(`${SIM}/console/meets/${prev.liveMeetId}/end`, { method: 'POST', body: { unmatched: [], recording: false } }).catch(() => {})
+  await http(`${SIM}/console/meets/${prev.liveMeetId}/end`, { method: 'POST', body: { unmatched: [], recording: false, instant: true } }).catch(() => {})
 }
 
 // ---------------------------------------------------------------- the meets: the next scheduled one, and a new live one
@@ -148,15 +148,14 @@ for (const site of Object.keys(SITES)) {
     for (const [p, inv] of regs) if (inv.state === 'active') sendLink(next, u, c, p, inv, status, state === 'sent' ? 25 * MIN : (1 + (k % 3)) * DAY)
   }
 
-  // ---- 2. the live meet: everyone registered with their own link (a few on the common link), link sent this morning
+  // ---- 2. the live meet: everyone registered with their own link, link sent this morning
   const liveRows = []
   for (const { u, live: groups } of plan) for (const [gi, c] of groups.entries()) {
     const ppl = workable(c).slice(0, 3)
     giveEmails(c, 3)
     const e = bulkEvent(liveMeet, u, c, (6 + gi) * DAY)
     for (const [i, p] of ppl.entries()) {
-      const common = gi === 1 && i === ppl.length - 1 && ppl.length > 1 // now and then one person joins on the common link (not trackable)
-      const inv = await register(liveMeet, e, u, c, p, { common, ago: (4 + (gi % 3)) * DAY })
+      const inv = await register(liveMeet, e, u, c, p, { ago: (4 + (gi % 3)) * DAY }) // everyone on their own link (no common link, 21 Dec 2026)
       if (inv.state !== 'active') continue
       sendLink(liveMeet, u, c, p, inv, i % 2 ? 'Delivered' : 'Read', 6 * H)
       liveRows.push({ u, c, p, inv, profile: inv.registrationId ? profileOf(inv.registrationId) : 'common' })

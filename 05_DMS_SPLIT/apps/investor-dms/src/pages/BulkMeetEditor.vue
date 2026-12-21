@@ -157,7 +157,12 @@ const timeline = computed(() => {
     last = day; return row
   })]
 })
-const expand = ref(false)
+// Review (21 Dec 2026): the timeline grouped by day; the date as a tile; one message preview with a WhatsApp / Email switch
+const timelineDays = computed(() => { const out = []; for (const x of timeline.value) { if (x.day || !out.length) out.push({ day: x.day, items: [] }); out[out.length - 1].items.push(x) } return out })
+const tile = computed(() => { const t = new Date(start.value); const o = (x) => t.toLocaleDateString('en-IN', { ...x, timeZone: 'Asia/Kolkata' }); return Number.isFinite(start.value) ? { month: o({ month: 'short' }), day: o({ day: 'numeric' }), week: o({ weekday: 'short' }) } : null })
+const endAt = computed(() => start.value + Number(d.value?.duration || 0) * 60000)
+const revMsg = ref('wa')
+const scheduled = computed(() => (d.value?.schedule || []).filter((i) => i.on).length)
 const reviewMsgs = computed(() => (d.value && asMeet.value ? bulkMessage(d.value.messages.waTemplatePersonal, asMeet.value, { link: SAMPLE_LINK }) : null))
 const checklist = computed(() => [
   { ok: BULK_TEMPLATES.some((t) => t.name === d.value?.messages.waTemplatePersonal), text: 'WhatsApp template approved', fix: 2 },
@@ -207,7 +212,7 @@ const title = computed(() => (made.value ? 'Meet created' : editing.value ? 'Edi
       <div class="mx-auto max-w-2xl space-y-3 text-base" data-testid="meet-created">
         <h1 class="text-xl font-semibold text-ink-gray-9">Meet created</h1>
         <p class="text-ink-gray-8">{{ made.topic }} · {{ when(made.start) }}</p>
-        <div v-for="row in [['Common link', made.commonJoinLink], ['Meeting ID', formatMeetingId(made.meetingNumber)], ['Passcode', made.passcode], ['Host link', made.hostStartLink]]" :key="row[0]" class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-outline-gray-1 pb-2">
+        <div v-for="row in [['Meeting ID', formatMeetingId(made.meetingNumber)], ['Passcode', made.passcode], ['Host link', made.hostStartLink]]" :key="row[0]" class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-outline-gray-1 pb-2">
           <div class="w-28 shrink-0 text-ink-gray-6">{{ row[0] }}<div v-if="row[0] === 'Host link'" class="text-xs text-ink-gray-5">Admin only</div></div>
           <div class="min-w-0 flex-1 break-all text-ink-gray-8" :data-testid="`created-${row[0].toLowerCase().replace(/ /g, '-')}`">{{ row[1] }}</div>
           <Button size="sm" label="Copy" @click="copy(row[1])" />
@@ -288,11 +293,6 @@ const title = computed(() => (made.value ? 'Meet created' : editing.value ? 'Edi
                   <div class="w-36"><FormControl v-model="d.regClosesDate" type="date" format="D MMM YYYY" :min="todayIso()" /></div>
                   <div class="w-28"><FormControl v-model="d.regClosesTime" type="time" :format="TIME_FORMAT" :options="timeOptions({ date: d.regClosesDate, keep: d.regClosesTime })" /></div>
                 </template>
-              </div>
-              <label class="self-start pt-1 text-ink-gray-6">Common link</label>
-              <div>
-                <label class="flex items-center gap-2 text-base text-ink-gray-8"><Checkbox v-model="d.allowCommonLink" data-testid="bm-allow-common" />Allow common link for people without email</label>
-                <p class="mt-0.5 text-sm text-ink-gray-6">If off, a person must be registered with their email before the IS can send any link.</p>
               </div>
             </div>
           </section>
@@ -412,17 +412,15 @@ const title = computed(() => (made.value ? 'Meet created' : editing.value ? 'Edi
                   <button v-for="c in [['personal', 'Personal link'], ['common', 'Common link']]" :key="c[0]" type="button" class="rounded-4 px-2 py-0.5" :class="pv.link === c[0] ? 'bg-surface-base text-ink-gray-9 shadow-sm' : 'text-ink-gray-6'" :data-testid="`pv-${c[0]}`" @click="pv.link = c[0]">{{ c[1] }}</button>
                 </div>
               </div>
-              <div class="mt-2 grid grid-cols-2 gap-2 text-sm">
-                <label class="text-xs text-ink-gray-6">Preview as<TextInput v-model="pv.name" class="mt-0.5 w-full" /></label>
+              <div class="mt-2 text-sm">
                 <label class="text-xs text-ink-gray-6">Message<FormControl v-model="pv.what" type="select" :options="WHAT" class="mt-0.5" data-testid="pv-what" /></label>
               </div>
               <div v-if="previewMsg" class="mt-3" data-testid="pv-message">
                 <div v-if="pv.channel === 'wa'" class="rounded-8 bg-[#e5ddd5] p-3 dark:bg-surface-gray-3">
-                  <div class="mb-1 text-xs text-ink-gray-6">To {{ pv.name }}</div>
                   <div class="max-w-[95%] whitespace-pre-line rounded-8 rounded-tl-none bg-[#dcf8c6] px-3 py-2 text-sm text-ink-gray-9 shadow-sm dark:bg-surface-green-2" data-testid="pv-wa-text">{{ previewMsg.wa }}</div>
                 </div>
                 <div v-else class="rounded-8 border border-outline-gray-2 text-sm">
-                  <div class="border-b border-outline-gray-1 px-3 py-2"><div class="text-xs text-ink-gray-6">To {{ pv.name }}</div><div class="font-medium text-ink-gray-9" data-testid="pv-subject">{{ previewMsg.subject }}</div></div>
+                  <div class="border-b border-outline-gray-1 px-3 py-2"><div class="font-medium text-ink-gray-9" data-testid="pv-subject">{{ previewMsg.subject }}</div></div>
                   <div class="whitespace-pre-line px-3 py-2 text-ink-gray-8" data-testid="pv-email-text">{{ previewMsg.email }}</div>
                 </div>
               </div>
@@ -432,53 +430,79 @@ const title = computed(() => (made.value ? 'Meet created' : editing.value ? 'Edi
           </aside>
         </div>
 
-        <!-- Step 3: Review (scannable in 20 seconds) -->
-        <div v-else class="mx-auto max-w-4xl space-y-5 text-base" data-testid="wizard-review">
-          <section class="rounded-8 border border-outline-gray-2 p-4" data-testid="review-glance">
-            <div class="flex items-start justify-between gap-3"><div><div class="text-sm text-ink-gray-6">{{ d.type }} meet</div><h2 class="text-xl font-semibold text-ink-gray-9">{{ d.topic }}</h2></div><button type="button" class="text-sm text-ink-gray-6 underline" @click="goTo(1)">Edit</button></div>
-            <dl class="mt-3 grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-[150px_1fr]">
-              <dt class="text-ink-gray-6">When</dt><dd class="text-ink-gray-8">{{ when(start) }} · {{ durationText(Number(d.duration)) }}</dd>
-              <dt class="text-ink-gray-6">Hosted by</dt><dd class="text-ink-gray-8">{{ d.hostedBy }}<template v-if="d.speakers"> · {{ d.speakers }}</template></dd>
-              <dt class="text-ink-gray-6">Audience</dt><dd class="text-ink-gray-8">{{ audienceLabel(d.audience) }}</dd>
-              <dt class="text-ink-gray-6">Who can invite</dt><dd class="text-ink-gray-8">{{ WHO_MODES.find((w) => w.value === d.whoCanInvite.mode).label }} · {{ notifiedTotal }} employees <button type="button" class="ml-1 underline" data-testid="bm-names-toggle" @click="showNames = !showNames">{{ showNames ? 'Hide list' : 'View list' }}</button><p v-if="showNames" class="text-xs text-ink-gray-6" data-testid="bm-names">{{ names.join(' · ') }}</p></dd>
-              <dt class="text-ink-gray-6">Registration closes</dt><dd class="text-ink-gray-8">{{ d.regCloses === 'start' ? 'At the meet start' : `${d.regClosesDate} ${d.regClosesTime} IST` }}</dd>
-              <dt class="text-ink-gray-6">Common link</dt><dd class="text-ink-gray-8">{{ d.allowCommonLink ? 'Allowed' : 'Not allowed' }}</dd>
-            </dl>
-          </section>
-          <section class="rounded-8 border border-outline-gray-2 p-4">
-            <div class="mb-2 flex items-baseline justify-between"><h2 class="text-base font-semibold text-ink-gray-9">What happens and when</h2><button type="button" class="text-sm text-ink-gray-6 underline" @click="goTo(2)">Edit</button></div>
-            <ol class="text-sm" data-testid="bm-timeline">
-              <li v-for="(x, k) in timeline" :key="k" class="grid grid-cols-[100px_70px_1fr] gap-2 border-l-2 py-1 pl-3" :class="x.strong ? 'border-outline-gray-5' : 'border-outline-gray-2'">
-                <span class="tabular-nums text-ink-gray-6">{{ x.day }}</span><span class="tabular-nums text-ink-gray-6">{{ x.time }}</span><span :class="x.strong ? 'font-medium text-ink-gray-9' : 'text-ink-gray-8'">{{ x.text }}</span>
-              </li>
-            </ol>
-          </section>
-          <section class="rounded-8 border border-outline-gray-2 p-4">
-            <div class="mb-2 flex items-baseline justify-between"><h2 class="text-base font-semibold text-ink-gray-9">Messages</h2><span class="flex gap-3 text-sm"><button type="button" class="text-ink-gray-6 underline" @click="expand = !expand">{{ expand ? 'Collapse' : 'Expand' }}</button><button type="button" class="text-ink-gray-6 underline" @click="goTo(2)">Edit</button></span></div>
-            <div v-if="reviewMsgs" class="grid gap-3 sm:grid-cols-2" data-testid="review-messages">
-              <div class="rounded-8 bg-surface-gray-1 p-3 text-sm"><div class="mb-1 text-xs text-ink-gray-6">WhatsApp</div><p class="whitespace-pre-line text-ink-gray-8" :class="!expand && 'line-clamp-6'">{{ reviewMsgs.wa }}</p></div>
-              <div class="rounded-8 border border-outline-gray-2 p-3 text-sm"><div class="mb-1 text-xs text-ink-gray-6">Email · {{ reviewMsgs.subject }}</div><p class="whitespace-pre-line text-ink-gray-8" :class="!expand && 'line-clamp-6'">{{ reviewMsgs.email }}</p></div>
-            </div>
-          </section>
-          <!-- time change (Addendum B) -->
-          <section v-if="moved" class="rounded-8 border border-outline-gray-2 p-4" data-testid="bm-time-notice">
-            <p class="font-medium text-ink-gray-9">Send a time-changed message to {{ totals ? totals.total : '…' }} registered clients?</p>
-            <div class="mt-1 flex gap-4">
-              <label class="flex items-center gap-1.5"><input v-model="notice.send" type="radio" :value="true" data-testid="bm-notice-yes" />Yes</label>
-              <label class="flex items-center gap-1.5"><input v-model="notice.send" type="radio" :value="false" data-testid="bm-notice-no" />No</label>
-            </div>
-            <div v-if="notice.send" class="mt-2 flex gap-3 text-sm">
-              <label v-for="ch in ['wa', 'email']" :key="ch" class="flex items-center gap-1.5"><Checkbox :model-value="notice.channels.includes(ch)" @update:model-value="(v) => (notice.channels = v ? [...new Set([...notice.channels, ch])] : notice.channels.filter((c) => c !== ch))" />{{ CHANNEL_LABEL[ch] }}</label>
-            </div>
-            <p v-else-if="notice.send === false" class="mt-1 text-sm text-ink-gray-6">Nothing is sent. Each IS gets the "Tell about new time" list.</p>
-            <p class="mt-2 text-sm text-ink-gray-6">Links stay the same. Messages and reminders not yet due move with the new time.</p>
-          </section>
-          <section class="rounded-8 border border-outline-gray-2 p-4" data-testid="review-checklist">
-            <h2 class="mb-2 text-base font-semibold text-ink-gray-9">Ready to {{ editing ? 'save' : 'create' }}</h2>
-            <ul class="space-y-1 text-sm">
-              <li v-for="c in checklist" :key="c.text" class="flex items-center gap-2"><span :class="c.ok ? 'lucide-circle-check text-ink-green-7' : 'lucide-circle-alert text-ink-red-7'" class="size-4 shrink-0" /><span :class="c.ok ? 'text-ink-gray-8' : 'text-ink-red-7'">{{ c.text }}</span><button v-if="!c.ok && c.fix" type="button" class="font-medium underline" @click="goTo(c.fix)">Fix</button></li>
-            </ul>
-          </section>
+        <!-- Step 3: Review (21 Dec 2026): the meet at a glance on the left, what is ready on the right; scannable in 20 seconds -->
+        <div v-else class="mx-auto grid max-w-5xl items-start gap-5 text-base lg:grid-cols-[minmax(0,1fr)_320px]" data-testid="wizard-review">
+          <div class="min-w-0 space-y-5">
+            <section class="rounded-8 border border-outline-gray-2 p-4" data-testid="review-glance">
+              <div class="flex items-start gap-4">
+                <div v-if="tile" class="w-16 shrink-0 overflow-hidden rounded-8 border border-outline-gray-2 text-center" aria-hidden="true">
+                  <div class="bg-surface-gray-2 py-0.5 text-xs font-medium uppercase text-ink-gray-7">{{ tile.month }}</div>
+                  <div class="pt-1 text-2xl font-semibold leading-none tabular-nums text-ink-gray-9">{{ tile.day }}</div>
+                  <div class="pb-1.5 pt-0.5 text-xs text-ink-gray-6">{{ tile.week }}</div>
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="text-sm text-ink-gray-6">{{ d.type }} meet</div>
+                  <h2 class="text-xl font-semibold text-ink-gray-9">{{ d.topic }}</h2>
+                  <p class="mt-0.5 text-ink-gray-8">{{ when(start) }} – {{ clock12(endAt) }} · {{ durationText(Number(d.duration)) }}</p>
+                  <p class="text-sm text-ink-gray-6">Hosted by {{ d.hostedBy }}<template v-if="d.speakers"> · {{ d.speakers }}</template></p>
+                </div>
+                <button type="button" class="shrink-0 text-sm text-ink-gray-6 underline" @click="goTo(1)">Edit</button>
+              </div>
+              <dl class="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+                <div class="rounded-6 bg-surface-gray-1 px-3 py-2"><dt class="text-xs text-ink-gray-6">Audience</dt><dd class="text-ink-gray-9">{{ audienceLabel(d.audience) }}</dd></div>
+                <div class="rounded-6 bg-surface-gray-1 px-3 py-2"><dt class="text-xs text-ink-gray-6">Who can invite</dt><dd class="text-ink-gray-9">{{ WHO_MODES.find((w) => w.value === d.whoCanInvite.mode).label }} · {{ notifiedTotal }} <button type="button" class="underline" data-testid="bm-names-toggle" @click="showNames = !showNames">{{ showNames ? 'hide' : 'who' }}</button></dd></div>
+                <div class="rounded-6 bg-surface-gray-1 px-3 py-2"><dt class="text-xs text-ink-gray-6">Registration closes</dt><dd class="text-ink-gray-9">{{ d.regCloses === 'start' ? 'When the meet starts' : `${d.regClosesDate} ${d.regClosesTime} IST` }}</dd></div>
+              </dl>
+              <p v-if="showNames" class="mt-2 text-xs text-ink-gray-6" data-testid="bm-names">{{ names.join(' · ') }}</p>
+            </section>
+            <section class="rounded-8 border border-outline-gray-2 p-4">
+              <div class="mb-2 flex items-baseline justify-between"><h2 class="text-base font-semibold text-ink-gray-9">What happens and when <span class="font-normal text-ink-gray-6">· {{ scheduled }} reminders and messages</span></h2><button type="button" class="text-sm text-ink-gray-6 underline" @click="goTo(2)">Edit</button></div>
+              <ol class="space-y-2 text-sm" data-testid="bm-timeline">
+                <li v-for="g in timelineDays" :key="g.day">
+                  <div class="text-xs font-medium text-ink-gray-6">{{ g.day }}</div>
+                  <ul class="mt-0.5 border-l-2 border-outline-gray-2 pl-3">
+                    <li v-for="(x, k) in g.items" :key="k" class="grid grid-cols-[64px_1fr] gap-2 py-0.5"><span class="tabular-nums text-ink-gray-6">{{ x.time }}</span><span :class="x.strong ? 'font-medium text-ink-gray-9' : 'text-ink-gray-8'">{{ x.text }}</span></li>
+                  </ul>
+                </li>
+              </ol>
+            </section>
+            <section class="rounded-8 border border-outline-gray-2 p-4">
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-base font-semibold text-ink-gray-9">The invitation</h2>
+                <span class="flex items-center gap-3 text-sm">
+                  <span class="flex rounded-6 bg-surface-gray-2 p-0.5" role="tablist"><button v-for="c in [['wa', 'WhatsApp'], ['email', 'Email']]" :key="c[0]" type="button" role="tab" :aria-selected="revMsg === c[0]" class="rounded-4 px-2.5 py-0.5" :class="revMsg === c[0] ? 'bg-surface-base text-ink-gray-9 shadow-sm' : 'text-ink-gray-6'" @click="revMsg = c[0]">{{ c[1] }}</button></span>
+                  <button type="button" class="text-ink-gray-6 underline" @click="goTo(2)">Edit</button>
+                </span>
+              </div>
+              <div v-if="reviewMsgs" data-testid="review-messages">
+                <div v-if="revMsg === 'wa'" class="rounded-8 bg-[#e5ddd5] p-3 dark:bg-surface-gray-3"><p class="max-w-md whitespace-pre-line rounded-8 rounded-tl-none bg-[#dcf8c6] px-3 py-2 text-sm text-ink-gray-9 shadow-sm dark:bg-surface-green-2">{{ reviewMsgs.wa }}</p></div>
+                <div v-else class="rounded-8 border border-outline-gray-2 text-sm"><div class="border-b border-outline-gray-1 px-3 py-2 font-medium text-ink-gray-9">{{ reviewMsgs.subject }}</div><p class="whitespace-pre-line px-3 py-2 text-ink-gray-8">{{ reviewMsgs.email }}</p></div>
+              </div>
+            </section>
+            <!-- time change (Addendum B) -->
+            <section v-if="moved" class="rounded-8 border border-outline-gray-2 p-4" data-testid="bm-time-notice">
+              <p class="font-medium text-ink-gray-9">Send a time-changed message to {{ totals ? totals.total : '…' }} registered clients?</p>
+              <div class="mt-1 flex gap-4">
+                <label class="flex items-center gap-1.5"><input v-model="notice.send" type="radio" :value="true" data-testid="bm-notice-yes" />Yes</label>
+                <label class="flex items-center gap-1.5"><input v-model="notice.send" type="radio" :value="false" data-testid="bm-notice-no" />No</label>
+              </div>
+              <div v-if="notice.send" class="mt-2 flex gap-3 text-sm">
+                <label v-for="ch in ['wa', 'email']" :key="ch" class="flex items-center gap-1.5"><Checkbox :model-value="notice.channels.includes(ch)" @update:model-value="(v) => (notice.channels = v ? [...new Set([...notice.channels, ch])] : notice.channels.filter((c) => c !== ch))" />{{ CHANNEL_LABEL[ch] }}</label>
+              </div>
+              <p v-else-if="notice.send === false" class="mt-1 text-sm text-ink-gray-6">Nothing is sent. Each IS gets the "Tell about new time" list.</p>
+              <p class="mt-2 text-sm text-ink-gray-6">Links stay the same. Messages and reminders not yet due move with the new time.</p>
+            </section>
+          </div>
+          <!-- what is ready, beside the meet; the button is in the footer -->
+          <aside class="space-y-3 lg:sticky lg:top-0">
+            <section class="rounded-8 border p-4" :class="ready ? 'border-outline-green-2 bg-surface-green-1' : 'border-outline-red-2 bg-surface-red-1'" data-testid="review-checklist">
+              <h2 class="mb-2 flex items-center gap-2 text-base font-semibold" :class="ready ? 'text-ink-green-8' : 'text-ink-red-7'"><span :class="ready ? 'lucide-circle-check' : 'lucide-circle-alert'" class="size-5" aria-hidden="true" />{{ ready ? `Ready to ${editing ? 'save' : 'create'}` : 'Fix before you go on' }}</h2>
+              <ul class="space-y-1 text-sm">
+                <li v-for="c in checklist" :key="c.text" class="flex items-start gap-2"><span :class="c.ok ? 'lucide-check text-ink-green-7' : 'lucide-x text-ink-red-7'" class="mt-0.5 size-4 shrink-0" aria-hidden="true" /><span :class="c.ok ? 'text-ink-gray-8' : 'text-ink-red-7'">{{ c.text }}</span><button v-if="!c.ok && c.fix" type="button" class="font-medium underline" @click="goTo(c.fix)">Fix</button></li>
+              </ul>
+            </section>
+            <p v-if="!editing" class="px-1 text-sm text-ink-gray-6">After you create it, the {{ notifiedTotal }} employees who can invite get a notification and can add their clients' families straight away.</p>
+          </aside>
         </div>
         <p v-if="error && d.step !== 1" class="mx-auto mt-3 max-w-4xl text-sm text-ink-red-7" role="alert" data-testid="wizard-error">{{ error }}</p>
         <p v-else-if="error" class="mx-auto mt-3 max-w-3xl text-sm text-ink-red-7" role="alert" data-testid="wizard-error">{{ error }}</p>

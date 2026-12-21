@@ -5,10 +5,7 @@
 // - Is WhatsApp Number tick saves without approval (APP-002). Investors get Unverified (DMS) / Verified (Transaction).
 import { ref, computed, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Button, Dropdown, Switch, FormControl, toast } from 'frappe-ui'
-import { fmtDateTime } from '@/utils/format'
-import { isAdmin } from '@/services/access'
-import { optOut, clearOptOut, scopeOf } from '@/services/broadcasts'
+import { Button, Dropdown, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { DATA_SECTIONS, IDENTITY_FIELDS, VERIFIED_FIELDS } from '@/data/dataTabSchema'
 import { PRODUCT_INTEREST, CONTACT_TYPES, ADDRESS_TYPES, RELATIONSHIPS, LIMITS } from '@/data/masters'
@@ -62,28 +59,6 @@ function openFromQuery() {
 }
 watch(() => [route.query.person, route.query.section], openFromQuery, { immediate: true })
 
-// ---------- "No broadcast messages" (PROMPT_BROADCAST.md §6; V2: WhatsApp and email). Applies at once, outside Save.
-// Set by a STOP reply on WhatsApp, by Unsubscribe in a broadcast email, or by anyone who works this client (on the
-// person's request); only the client's IS or Admin turns it off, with a reason (logged). The person stays in their
-// lists, shown as Opted out, and gets no broadcast on either channel.
-const optedOut = computed(() => member.value.noBroadcast || null)
-const canOptOut = computed(() => !props.readonly && (isAdmin() || scopeOf(db.sessionUserId).includes(c.value.assignedTo)))
-const canClearOpt = computed(() => isAdmin() || c.value.assignedTo === db.sessionUserId)
-const optText = computed(() => {
-  const o = optedOut.value; if (!o) return 'Left out of every broadcast, WhatsApp and email, while this is on.'
-  const when = fmtDateTime(o.at)
-  if (o.source === 'Email unsubscribe') return `Unsubscribed from a broadcast email on ${when}.`
-  return o.source === 'STOP reply' ? `Replied STOP to a broadcast on ${when}.` : `Turned on by ${db.userById(o.by)?.name || 'someone'} on ${when}${o.reason ? `: ${o.reason}` : '.'}`
-})
-const clearing = ref(false); const clearWhy = ref('')
-watch(personIdx, () => { clearing.value = false })
-function setOptOut(on) {
-  if (!on) { clearing.value = true; clearWhy.value = ''; return }
-  try { optOut(c.value.id, member.value.key); toast.success(`${fullName(member.value)} won't get broadcast messages.`) } catch (e) { toast.error(e.message) }
-}
-function confirmClear() {
-  try { clearOptOut(c.value.id, member.value.key, clearWhy.value); clearing.value = false; toast.success(`Broadcast messages are back on for ${fullName(member.value)}.`) } catch (e) { toast.error(e.message) }
-}
 watch(() => JSON.stringify(member.value), () => { if (!dirty.value) resetDraft() })
 
 const pending = computed(() => pendingFor(c.value.id))
@@ -305,19 +280,6 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
             <button v-if="rowSel.contacts.length" class="text-ink-red-6" @click="removeSelected('contacts')">− Remove</button>
           </div>
           <p v-if="errors.contacts" class="mt-1 text-xs text-ink-red-7">{{ errors.contacts }}</p>
-          <!-- broadcasts opt-out (PROMPT_BROADCAST.md §6) -->
-          <div v-if="!verifiedView" class="mt-4 flex items-start gap-3 border-t pt-3" data-testid="bc-optout" :data-on="!!optedOut">
-            <Switch :model-value="!!optedOut" :disabled="optedOut ? !canClearOpt : !canOptOut" class="mt-0.5" aria-label="No broadcast messages" data-testid="bc-optout-switch" @update:model-value="setOptOut" />
-            <div class="min-w-0 flex-1 text-sm">
-              <div class="font-medium text-ink-gray-8">No broadcast messages</div>
-              <div class="text-ink-gray-5">{{ optText }}<template v-if="optedOut && !canClearOpt"> Only {{ db.userById(c.assignedTo)?.name || "this client's IS" }} can turn broadcasts back on.</template></div>
-              <div v-if="clearing" class="mt-2 flex flex-wrap items-center gap-2">
-                <FormControl v-model="clearWhy" class="min-w-[220px] flex-1" placeholder="Why turn broadcasts back on? e.g. the client asked on a call" data-testid="bc-optout-why" />
-                <Button variant="solid" label="Turn back on" :disabled="!clearWhy.trim()" data-testid="bc-optout-clear" @click="confirmClear" />
-                <Button label="Cancel" @click="clearing = false" />
-              </div>
-            </div>
-          </div>
         </div>
         <!-- Email -->
         <div v-else-if="s.kind === 'email'">

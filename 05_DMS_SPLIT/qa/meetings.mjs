@@ -68,6 +68,7 @@ const chipPeople = (t) => Number((/Showing (\d+) (people|person)/.exec(t || '') 
 const service = (action, name) => execFileSync(process.execPath, [path.join(QA_DIR, '..', 'scripts', 'service.mjs'), action, name], { stdio: 'ignore' })
 
 execFileSync(process.execPath, [path.join(QA_DIR, '..', 'scripts', 'reset-all.mjs')], { stdio: 'ignore' })
+await sim("/console/timing", { attendanceDelaySec: 0, recordingDelaySec: 0 }) // V4: the older tests read attendance and recordings right after the end
 await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // start on real time
 await sleep(500)
 const browser = await launch()
@@ -287,8 +288,10 @@ if (PHASE >= 2) {
   const inv = await inPage(pIS, (db, S, id, mid) => db.meetInvites.filter((i) => i.clientId === id && i.meetId === mid && i.state !== 'cancelled').map((i) => ({ id: i.id, key: i.memberKey, type: i.linkType, link: i.joinLink, state: i.state, eventId: i.eventId })), fam.id, meet2.meetId)
   const byKey = Object.fromEntries(inv.map((i) => [i.key, i]))
   const common = (await meetP('GET', '/meet/bulk')).data.meets.find((m) => m.meetId === meet2.meetId)?.commonJoinLink
-  check(results, 'MT-03 invite 3 people', reg3?.ok && choices.length === 2 && !choices.some((c) => /Bulk meet/.test(c)) && inv.length === 3 && byKey[kA]?.type === 'personal' && byKey[kB]?.type === 'personal' && byKey[kA].link !== byKey[kB].link && byKey[kC]?.type === 'common' && byKey[kC].link === common,
-    `choices: ${choices.map((c) => c.split('\n')[0]).join(' / ')}; ${inv.map((i) => `${i.key} ${i.type}`).join(', ')}; personal links differ ${byKey[kA]?.link !== byKey[kB]?.link}; common = meet's common link ${byKey[kC]?.link === common}`)
+  // 21 Dec 2026: no common link - the person without an email is not registered (and asked for an email)
+  const refusedC = reg3?.results?.find((x) => x.key === kC)
+  check(results, 'MT-03 invite 3 people', reg3?.ok && choices.length === 2 && !choices.some((c) => /Bulk meet/.test(c)) && inv.length === 2 && byKey[kA]?.type === 'personal' && byKey[kB]?.type === 'personal' && byKey[kA].link !== byKey[kB].link && !byKey[kC] && refusedC?.code === 'COMMON_NOT_ALLOWED' && !!common,
+    `choices: ${choices.map((c) => c.split('\n')[0]).join(' / ')}; ${inv.map((i) => `${i.key} ${i.type}`).join(', ')}; personal links differ ${byKey[kA]?.link !== byKey[kB]?.link}; no email: ${refusedC?.code} "${refusedC?.text}" (not registered)`)
   const eventId = byKey[kA]?.eventId
 
   // ---- MT-04 the same person again: "Already invited by …", cannot be ticked
@@ -326,8 +329,8 @@ if (PHASE >= 2) {
   check(results, 'MT-08 failed send', sentB.state === 'failed' && sentB.status === 'Not on WhatsApp' && failText === 'failed',
     `Link sent: ${sentB.state} (${sentB.status}); stored on the registration: ${failText}`)
 
-  // ---- MT-05 email added for the common-link person and approved: personal link, IS notified
-  const appr = await inPage(pIS, async (db, S, id, key) => {
+  // ---- MT-05 email added for the person without one and approved: now they can be registered with their own link
+  const appr = await inPage(pIS, async (db, S, id, key, mid) => {
     const c = db.clientById(id); const m = c.members.find((x) => x.key === key)
     m.emails.push({ id: 'e-qa-new', email: 'qa.sunita@examplemail.in', pendingAdd: true })
     const req = S('approvals').submitRequest({ clientId: id, categories: ['Email'], changes: [{ memberKey: key, memberName: m.first_name, section: 'email', rowId: 'e-qa-new', label: 'Email Address', old: '', new: 'qa.sunita@examplemail.in', kind: 'add' }] })
@@ -336,11 +339,13 @@ if (PHASE >= 2) {
     for (let i = 0; i < 6 && req.status === 'Pending'; i++) { const step = req.chain.find((s) => s.state === 'Pending'); if (!step) break; db.sessionUserId = step.userId; S('approvals').approve(req) }
     db.sessionUserId = me
     await new Promise((r) => setTimeout(r, 2500))
-    const inv = db.meetInvites.find((x) => x.clientId === id && x.memberKey === key && x.state !== 'cancelled')
-    return { status: req.status, waiting, type: inv?.linkType, relink: inv?.relinkNeeded, note: db.notifications.filter((n) => n.code === 'MEET-PERSONAL' && n.to === 'u_is1').map((n) => n.text) }
+    const before = db.meetInvites.filter((x) => x.clientId === id && x.memberKey === key && x.meetId === mid && x.state === 'active').length
+    const r = await S('meetings').registerPeople(c, mid, [{ key, mode: 'record' }])
+    const inv = db.meetInvites.find((x) => x.clientId === id && x.memberKey === key && x.meetId === mid && x.state === 'active')
+    return { status: req.status, waiting, before, ok: r.ok, type: inv?.linkType, email: inv?.email }
   }, fam.id, kC, meet2.meetId)
-  check(results, 'MT-05 email approved → personal link', appr.status === 'Approved' && appr.type === 'personal' && appr.relink && appr.note.some((t) => /now has a personal link\. Send it again\./.test(t)),
-    `while waiting: "${appr.waiting}"; approved: ${appr.status}; link now ${appr.type}; notification: ${appr.note[0]}`)
+  check(results, 'MT-05 email approved → register with it', appr.status === 'Approved' && /^Waiting for email approval$/.test(appr.waiting || '') && appr.before === 0 && appr.ok && appr.type === 'personal' && appr.email === 'qa.sunita@examplemail.in',
+    `while waiting: "${appr.waiting}"; approved: ${appr.status}; registered before: ${appr.before}; then registered: ${appr.type} link with ${appr.email}`)
 
   // ---- MT-15 1-1 now: TL pre-selected; link with Join / Send / Copy; the TL is notified with Join
   await go(pIS, P, `/record/${fam.id}?tab=events`, 1200)
@@ -360,7 +365,7 @@ if (PHASE >= 2) {
   const sOne = simState.oneToOnes.find((o) => o.providerId === one.pid)
   const tlId = await pIS.evaluate(() => window.__qa.db.userById(window.__qa.db.me.reportsTo)?.id)
   const tlNote = await inPage(pIS, (db, S, tl) => db.notifications.filter((n) => n.code === 'MEET-NOW' && n.to === tl).map((n) => ({ t: n.text, a: n.action })), tlId)
-  check(results, 'MT-15 1-1 now', /David Miller/.test(chips) && /Meeting ready/.test(next) && /Join now/.test(next) && /Send link to \w+/.test(next) && /Copy/.test(next) && one.attendees?.includes(tlId) && sOne?.internalAttendeeEmails?.includes('david.miller@mhfs.example') && tlNote.some((n) => /started a meeting with .*Join now\./.test(n.t) && n.a?.url === one.link) && inviteTicked,
+  check(results, 'MT-15 1-1 now', /David Miller/.test(chips) && /Meeting ready/.test(next) && /Join now/.test(next) && /Send link to \w+/.test(next) && !/Copy message/.test(next) && one.attendees?.includes(tlId) && sOne?.internalAttendeeEmails?.includes('david.miller@mhfs.example') && tlNote.some((n) => /started a meeting with .*Join now\./.test(n.t) && n.a?.url === one.link) && inviteTicked,
     `pre-selected: ${chips.replace(/\s+/g, ' ').trim()}; Google invite ticked (client has email) ${inviteTicked}; ready sheet: ${next.slice(0, 160)}; TL notified with Join: ${tlNote.length}`)
 
   // ---- MT-24 (1-1) the meeting service is down: clear message, Try again, nothing saved
@@ -582,19 +587,19 @@ if (PHASE >= 4) {
   check(results, 'MT-11 attendance after the meet', personal.length === 2 && okAtt && summary.totalParticipants === attendedAll + 2 + 2 && summary.peakParticipants <= summary.totalParticipants,
     `${personal.map((x) => `${x.att?.minutes} min ${x.att?.level || 'no-show'}${x.att?.late ? ', late' : ''}${x.att?.leftEarly ? ', left early' : ''}`).join(' / ')}; matches the sessions: ${okAtt}; totals ${summary.totalParticipants} (= ${attendedAll} attended + 2 unregistered + 2 hosts), peak ${summary.peakParticipants}`)
 
-  // ---- MT-12 common link: confirm task, suggestion, counts kept apart
+  // ---- MT-12 (21 Dec 2026) no common link: the person without an email was not registered, nobody's attendance is left to
+  // confirm by hand, and the bulk meet dialog has no Mark / Accept suggestion / To confirm
   const confirmNote = await inPage(pIS, (db, S, mid) => db.notifications.filter((n) => n.code === 'MEET-CONFIRM' && n.to === 'u_is1' && (n.link?.path === `/bulk-meets/${mid}` || n.link?.query?.meet === mid)).map((n) => n.text), mtg.meetId)
-  const sug = pulled.find((x) => x.type === 'common')?.sug || []
   await go(pIS, P, `/record/${fam4.id}?tab=events&event=${fam4.eventId}`, 2000)
   await pIS.locator(`[data-testid=bulk-attended-${fam4.common.key}]`).waitFor({ timeout: 10000 }).catch(() => shot(pIS, 'mt12_debug'))
   const dlg = await pIS.locator(`[data-testid=bulk-attended-${fam4.common.key}]`).innerText().catch(() => '')
-  await shot(pIS, 'mt12_confirm')
-  await pIS.locator(`[data-testid=bulk-accept-${fam4.common.key}]`).click(); await sleep(600)
-  await pIS.evaluate(() => window.__qa.flush())
+  const marks12 = await pIS.locator('[data-testid^=bulk-mark-], [data-testid^=bulk-accept-], [data-testid^=bulk-suggest-]').count()
+  const text12 = await pIS.locator('[data-testid=bulk-event]').innerText().catch(() => '')
+  await shot(pIS, 'mt12_no_common')
   await pIS.keyboard.press('Escape'); await sleep(300)
-  const f12 = await inPage(pIS, (db, S, mid) => { const s = S('meetings').meetSummary(mid); return { tracked: s.funnel.attended.split.tracked.n, confirmed: s.funnel.attended.split.confirmed.n, toConfirm: s.quality.toConfirm.n } }, mtg.meetId)
-  check(results, 'MT-12 common-link attendance', confirmNote.length === 1 && /Confirm attendance for 1 client/.test(confirmNote[0]) && sug[0]?.displayName === typed && sug[0]?.minutes === 41 && new RegExp(`Possible match: "${typed}" – 41 min`).test(dlg) && f12.confirmed === 1 && f12.toConfirm === 0,
-    `task: "${confirmNote[0]}"; suggestion "${sug[0]?.displayName}" ${sug[0]?.minutes} min; after Accept: tracked ${f12.tracked}, confirmed by IS ${f12.confirmed}, left to confirm ${f12.toConfirm}`)
+  const f12 = await inPage(pIS, (db, S, mid, key) => { const s = S('meetings').meetSummary(mid); return { toConfirm: s.quality.toConfirm.n, common: db.meetInvites.filter((i) => i.meetId === mid && i.linkType === 'common').length, reg: db.meetInvites.filter((i) => i.meetId === mid && i.memberKey === key && i.state === 'active').length } }, mtg.meetId, fam4.common.key)
+  check(results, 'MT-12 no common link, nothing to confirm', confirmNote.length === 0 && pulled.length === 2 && pulled.every((x) => x.type === 'personal') && f12.common === 0 && f12.reg === 0 && f12.toConfirm === 0 && dlg.trim() === 'Not registered' && marks12 === 0 && !/To confirm|Common link|Mark/.test(text12),
+    `registered ${pulled.length} (${pulled.map((x) => x.type).join(', ')}); the person without email: "${dlg.trim()}"; confirm tasks ${confirmNote.length}; Mark / Accept on the dialog ${marks12}; left to confirm ${f12.toConfirm}`)
 
   // ---- MT-21 a bulk meet's recording: Admin only (product owner, 9 Dec 2026); the team plays it from the Document Repository
   const recId = await inPage(pIS, (db, S, mid) => db.meetingRecordings.find((r) => r.meetId === mid)?.id, mtg.meetId)
@@ -613,8 +618,8 @@ if (PHASE >= 4) {
   await inPage(pIS, async (db, S, eid) => S('meetings').pullOneToOne(db.events.find((x) => x.id === eid)), oneB.event.id)
   await go(pIS, P, `/record/${fam4.id}?tab=events&event=${oneB.event.id}`, 1800)
   const askName = (await pIS.locator('[data-testid=one-attendance]').innerText().catch(() => '')) + ' ' + (await pIS.locator('[data-testid=one-client-joined]').innerText().catch(() => ''))
-  const askOk = /Was this the client\?/.test(askName)
-  await pIS.locator('[data-testid=one-client-confirm]').getByRole('button', { name: 'Yes' }).click(); await sleep(500)
+  const askOk = /Client joined as guest \('.+'\) · \d+ min/.test(askName) // V4 §4.2
+  await pIS.locator('[data-testid=one-client-yes]').click(); await sleep(500)
   const joinedB = await pIS.locator('[data-testid=one-client-joined]').innerText()
   await shot(pIS, 'mt16_after_meeting')
   // after the meeting: the same form, no Outcome (as every other event); the time it happened is greyed out (10 Dec 2026)
@@ -625,8 +630,8 @@ if (PHASE >= 4) {
   const closedDlg = (await pIS.locator('[data-testid=meeting-over]').count()) === 0
   const after16 = await inPage(pIS, (db, S, eid) => { const e = db.events.find((x) => x.id === eid); return { d: e.description, status: S('meetings').meetingStatusOf(e) } }, oneB.event.id)
   check(results, 'MT-16 1-1 attendance, no outcome', att16.att?.client.joined === true && att16.att.client.match === 'email' && att16.att.client.minutes > 0 && att16.presence[0]?.present === false && att16.outcome === 'Held' && att16.recs === 1
-    && askOk && /^Client joined/.test(joinedB) && editorGone && noOutcome && closedDlg && after16.d === 'Explained the FD ladder.' && after16.status === 'Held',
-    `by email: joined ${att16.att?.client.joined}, ${att16.att?.client.minutes} min, TL present ${att16.presence[0]?.present}, recording ${att16.recs}; by name: "${askName.replace(/\s+/g, ' ').slice(0, 60)}" → Yes "${joinedB}"; the same form, its time greyed out ${editorGone}; no outcome ${noOutcome}; Update saved "${after16.d}" and closed ${closedDlg}; list status from attendance: ${after16.status}`)
+    && askOk && /^Client: Attended \d+ min/.test(joinedB) && editorGone && noOutcome && closedDlg && after16.d === 'Explained the FD ladder.' && after16.status === 'Held',
+    `by email: joined ${att16.att?.client.joined}, ${att16.att?.client.minutes} min, TL present ${att16.presence[0]?.present}, recording ${att16.recs}; by name: "${askName.replace(/\s+/g, ' ').slice(0, 60)}" → Confirm it was the client "${joinedB}"; the same form, its time greyed out ${editorGone}; no outcome ${noOutcome}; Update saved "${after16.d}" and closed ${closedDlg}; list status from attendance: ${after16.status}`)
 
   // ---- MT-17 Investor DMS: after a 1-1 the same form, no outcome; the description is saved; the status comes from Google Meet
   const inv17 = await inPage(iIS, async (db, S) => { const c = db.clients.find((x) => x.assignedTo === 'u_is1' && x.stage === 'Investor'); c.members[0].emails = [{ id: 'e17', email: 'qa17@examplemail.in' }]; return S('meetings').createOneToOneEvent({ clientId: c.id, kind: 'one_now', duration: 5, memberKey: c.members[0].key, attendees: [] }) })
@@ -846,23 +851,22 @@ if (PHASE >= 5) {
       `topic kept after Back: "${kept}"; after leaving the button says "${createLabel.trim()}"; reopened at Step 2 ${atStep2 === 1}; stored "${stored}"; Discard draft removed it ${gone}`)
   }
 
-  // ---- BM-03 Messages step: WhatsApp and email previews filled; personal / common toggle; email edits update the preview
+  // ---- BM-03 Messages step: WhatsApp and email previews filled; no common link; email edits update the preview
   {
     await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-type]').first().waitFor({ timeout: 8000 })
     await wizardTopic(pA, 'QA preview meet')
-    await pA.locator('[data-testid=bm-allow-common]').click(); await sleep(200) // the common link preview shows only when it is allowed
+    const commonOpt = await pA.locator('[data-testid=bm-allow-common]').count() // 21 Dec 2026: no common link to allow
     await pA.locator('[data-testid=wizard-next]').click(); await sleep(600)
     const wa = await pA.locator('[data-testid=pv-wa-text]').first().innerText()
-    await pA.locator('[data-testid=pv-common]').click(); await sleep(300)
-    const waCommon = await pA.locator('[data-testid=pv-wa-text]').first().innerText()
+    const commonPv = await pA.locator('[data-testid=pv-common]').count()
     await pA.locator('[data-testid=bm-email-subject] input, input[data-testid=bm-email-subject]').first().fill('QA subject {topic}'); await sleep(300)
     await pA.locator('[data-testid=pv-email]').click(); await sleep(300)
     const subj = await pA.locator('[data-testid=pv-subject]').first().innerText()
     await shot(pA, 'bm03_messages')
     await pA.locator('[data-testid=wizard-discard-yes]').click(); await sleep(600)
     check(results, 'BM-03 messages step', /^Dear Investor,/.test(wa) && /QA preview meet/.test(wa) && /This link is only for you/.test(wa) && /Money Honey/.test(wa) && !/ARN|disclaimer/i.test(wa)
-      && /Meeting ID: .+ · Passcode: /.test(waCommon) && !/only for you/.test(waCommon) && subj === 'QA subject QA preview meet',
-      `personal: "${wa.slice(0, 60).replace(/\n/g, ' ')}…"; common shows ID and passcode ${/Passcode/.test(waCommon)}; subject preview "${subj}"`)
+      && commonOpt === 0 && commonPv === 0 && subj === 'QA subject QA preview meet',
+      `personal: "${wa.slice(0, 60).replace(/\n/g, ' ')}…"; common link option ${commonOpt}, its preview ${commonPv}; subject preview "${subj}"`)
   }
 
   // ---- BM-04 confirm: links shown with Copy; only "Who can invite" (David Miller's team) is told; BM-07 the others see nothing
@@ -1029,23 +1033,23 @@ if (PHASE >= 5) {
     const added = await inPage(pIS, async (db, S, cid, mid) => S('meetings').addToBulkMeet({ clientId: cid, meetId: mid, note: 'QA interest event' }), f8.id, m8.meetId)
     const again = await inPage(pIS, async (db, S, cid, mid) => S('meetings').addToBulkMeet({ clientId: cid, meetId: mid }), f8.id, m8.meetId)
     const st = await inPage(pIS, (db, S, cid, mid) => { const e = S('meetings').bulkMeetEventOf(mid, cid); return { interested: !!S('meetings').interestOf(mid, cid), type: e?.type, title: e?.title, start: e?.start, meetStart: S('meetings').meetById(mid)?.start } }, f8.id, m8.meetId)
-    check(results, 'BM-08 interest = the Bulk Meet event', boxes === open.length && open.length >= 1 && added?.ok && again?.code === 'ALREADY_ADDED' && /^Already added by John Smith on /.test(again.message) && st.interested && st.type === 'Bulk Meet' && st.title === 'QA interest meet' && st.start === st.meetStart,
+    check(results, 'BM-08 interest = the Bulk Meet event', boxes === 0 && open.length >= 1 && added?.ok && again?.code === 'ALREADY_ADDED' && /^Already added by John Smith on /.test(again.message) && st.interested && st.type === 'Bulk Meet' && st.title === 'QA interest meet' && st.start === st.meetStart,
       `no checkbox on Call Follow-up (${boxes}); Bulk Meet event "${st.title}" at the meet time ${st.start === st.meetStart}; a second one → ${again?.code} "${again?.message}"`)
   }
 
-  // ---- BM-10 register 3 people: record email / typed email "this meet only" / no email → 2 personal (different), 1 common ----
+  // ---- BM-10 register 3 people: record email / typed email "this meet only" / no email → 2 personal (different), the third refused ----
   let regs10
   {
     const [k0, k1, k2] = f8.keys
-    const r = await inPage(pIS, async (db, S, cid, mid, k0, k1, k2) => S('meetings').registerPeople(db.clientById(cid), mid, [{ key: k0, mode: 'record' }, { key: k1, mode: 'typed', email: 'qa.typed.only@examplemail.in', save: false }, { key: k2, mode: 'common' }]), f8.id, m8.meetId, k0, k1, k2)
+    const r = await inPage(pIS, async (db, S, cid, mid, k0, k1, k2) => { const c = db.clientById(cid); const m2 = c.members.find((m) => m.key === k2); m2.emails = [...(m2.emails || []).filter((e) => e.email !== 'qa.typed.only@examplemail.in'), { id: 'qa-bm10', type: 'Personal', email: 'qa.typed.only@examplemail.in' }] /* V4 §1.2: an email of the group, picked for another person for this meet only */; return S('meetings').registerPeople(c, mid, [{ key: k0, mode: 'record' }, { key: k1, mode: 'typed', email: 'qa.typed.only@examplemail.in', save: false }, { key: k2, mode: 'common' }]) }, f8.id, m8.meetId, k0, k1, k2)
     regs10 = await inPage(pIS, (db, S, cid, mid) => db.meetInvites.filter((i) => i.clientId === cid && i.meetId === mid && i.state === 'active').map((i) => ({ key: i.memberKey, type: i.linkType, link: i.joinLink, use: i.emailUse, typed: i.typedEmail })), f8.id, m8.meetId)
     const notSaved = await inPage(pIS, (db, S, cid, k1) => !(db.clientById(cid).members.find((m) => m.key === k1).emails || []).length, f8.id, k1)
     const by = Object.fromEntries(regs10.map((x) => [x.key, x]))
-    check(results, 'BM-10 register 3 people', r?.ok && by[k0]?.type === 'personal' && by[k1]?.type === 'personal' && by[k1]?.use === 'thisMeet' && by[k0].link !== by[k1].link && by[k2]?.type === 'common' && /\/j\/\d+$/.test(by[k2].link) && notSaved,
+    check(results, 'BM-10 register 3 people', r?.ok && by[k0]?.type === 'personal' && by[k1]?.type === 'personal' && by[k1]?.use === 'thisMeet' && by[k0].link !== by[k1].link && !by[k2] && r.results.find((x) => x.key === k2)?.code === 'COMMON_NOT_ALLOWED' && notSaved,
       `${regs10.map((x) => `${x.key}: ${x.type}${x.use === 'thisMeet' ? ' (email for this meet only)' : ''}`).join(' · ')}; typed email not saved to the record ${notSaved}`)
   }
 
-  // ---- BM-11 two family members share one email: the second is refused with the message; the common link is offered ----
+  // ---- BM-11 two family members share one email: the second is refused with the message; no common link instead ----
   {
     const f11 = await famOf([f8.id], 2)
     const [a, b2] = f11.keys
@@ -1053,8 +1057,8 @@ if (PHASE >= 5) {
     const r = await inPage(pIS, async (db, S, cid, mid, a, b2) => S('meetings').registerPeople(db.clientById(cid), mid, [{ key: a, mode: 'record' }, { key: b2, mode: 'record' }]), f11.id, m8.meetId, a, b2)
     const second = r?.results?.find((x) => x.key === b2)
     const common = await inPage(pIS, async (db, S, cid, mid, b2) => { const inv = db.meetInvites.find((i) => i.clientId === cid && i.meetId === mid && i.memberKey === b2); const x = await S('meetings').giveCommonLink(inv); return { ok: x.ok, type: inv.linkType, state: inv.state } }, f11.id, m8.meetId, b2)
-    check(results, 'BM-11 shared email', second?.code === 'EMAIL_ALREADY_REGISTERED' && /already registered for this meet/.test(second.text) && !/Asha|prospect|investor/i.test(second.text) && common.ok && common.type === 'common' && common.state === 'active',
-      `second person: "${second?.text}"; then the common link: ${common.type}`)
+    check(results, 'BM-11 shared email', second?.code === 'EMAIL_ALREADY_REGISTERED' && /already registered for this meet/.test(second.text) && !/Asha|prospect|investor/i.test(second.text) && !common.ok && common.state === 'failed',
+      `second person: "${second?.text}"; the common link instead: refused, still ${common.state}`)
   }
 
   // ---- BM-12 the template picker for a person not registered: Register opens inline, then the Send dialog with their link ----
@@ -1070,7 +1074,7 @@ if (PHASE >= 5) {
     const regOpen = await pIS.locator('[data-testid=bulk-event]').isVisible().catch(() => false) // V3 §5.3: registration is in the Bulk Meet event
     const k12 = f12.keys[0]
     await pIS.locator(`[data-testid=bulk-register-${k12}]`).click().catch(() => {}); await sleep(300)
-    await pIS.locator(`[data-testid=bulk-form-save-${k12}]`).click().catch(() => {}); await sleep(2200)
+    await pIS.locator(`[data-testid=register-save]`).click().catch(() => {}); await sleep(2200)
     await pIS.locator(`[data-testid=bulk-send-${k12}]`).click().catch(() => {}); await sleep(900)
     const sendOpen = await pIS.locator('[data-testid=composer]').isVisible().catch(() => false)
     const wa = sendOpen ? await pIS.locator('[data-testid=composer-wa-text]').first().innerText().catch(() => '') : ''
@@ -1130,7 +1134,7 @@ if (PHASE >= 5) {
     const f27 = await famOf([f8.id])
     const st = Date.now() + 2 * H
     const m27 = await simMeet('QA schedule run', st, [{ id: 'ty27', kind: 'thankYou', on: true, mode: 'after', lateMark: true, lateMarkDays: 2, channels: ['wa'] }])
-    // register the family: two personal links (emails), one common link
+    // register the family: two personal links (emails); the third person has no email and is not registered (no common link)
     await inPage(pIS, (db, S, cid) => { const ms = db.clientById(cid).members; ms[1].emails = [{ id: 'qa-27b', type: 'Personal', email: `qa.p2.b.${cid.slice(-5)}@examplemail.in` }] }, f27.id)
     await inPage(pIS, async (db, S, cid, mid, keys) => S('meetings').createMonthlyEvent({ clientId: cid, meetId: mid, memberKeys: keys }), f27.id, m27.meetId, f27.keys)
     const before15 = await inPage(pIS, (db, S, cid, k, mid) => S('meetings').bulkTemplatesFor(db.clientById(cid), k).filter((x) => x.meet.meetId === mid).map((x) => x.name), f27.id, f27.keys[0], m27.meetId)
@@ -1139,7 +1143,8 @@ if (PHASE >= 5) {
     await inPage(pIS, async (db, S) => S('meetings').refreshMeets())
     const run1 = await inPage(pIS, async (db, S, mid) => { S('meetings').runSchedule(); const r = (id) => db.meetJobsDone.find((x) => x.key === `sched:${mid}:${id}`)?.result; return { cr: r('cr27'), late: r('late27'), auto: db.wa.filter((m) => m.auto && m.meetId === mid && m.template === 'bulk_meet_today').length } }, m27.meetId)
     const status = await inPage(pA, async (db, S, mid) => { await S('meetings').refreshMeets(); const m = S('meetings').meetById(mid); return m.schedule.map((i) => `${i.id}: ${S('meetings').scheduleStatus(m, i).text}`) }, m27.meetId)
-    check(results, 'BM-27 schedule fires (client reminder) and MEET-14', run1.cr?.sent === f27.keys.length && run1.auto === f27.keys.length && run1.late?.late === true,
+    const regd27 = await inPage(pIS, (db, S, mid) => db.meetInvites.filter((i) => i.meetId === mid && i.state === 'active').length, m27.meetId)
+    check(results, 'BM-27 schedule fires (client reminder) and MEET-14', regd27 >= 2 && run1.cr?.sent === regd27 && run1.auto === regd27 && run1.late?.late === true,
       `client reminder sent to ${run1.cr?.sent} (${run1.auto} automatic WhatsApp logged); the item 45 min late: skipped too late; Messages tab: ${status.join(' · ')}`)
     // the meet ends: attendance, thank-you right after (Zoom-tracked only), invitations hidden, missed-you only to absent
     await sim(`/console/meets/${m27.meetId}/end`, { unmatched: [], recording: false })
@@ -1156,11 +1161,9 @@ if (PHASE >= 5) {
     const noInvite = Object.values(after.tpl).every((l) => !l.some((n) => n.startsWith('bulk_meet_invite')))
     const right = after.invs.every((i) => i.att === true ? after.tpl[i.key].includes('bulk_meet_thank_you') : i.att === false ? after.tpl[i.key].includes('bulk_meet_missed_you') : !after.tpl[i.key].length)
     check(results, 'BM-15 after the meet', before15.some((n) => n.startsWith('bulk_meet_invite')) && noInvite && right, `before: ${before15.join(', ')}; after: ${Object.entries(after.tpl).map(([k, l]) => `${k} ${l.join('/') || 'none'}`).join(' · ')}`)
-    // BM-29: the thank-you right after goes to Zoom-tracked people only; a common-link person marked present later gets none
-    // (product owner, 9 Dec 2026: it would arrive too late)
-    const common = after.invs.find((i) => i.type === 'common')
-    const late = common ? await inPage(pIS, (db, S, id) => { S('meetings').confirmAttendance(id, 'yes'); return db.wa.filter((m) => m.auto && m.meetInviteId === id && m.template === 'bulk_meet_thank_you').length }, common.id) : -1
-    check(results, 'BM-29 thank-you right after', okThanks && late === 0, `thanked automatically: ${after.thanked.length} = Zoom-tracked present ${tracked.length}; common-link person marked present later → thank-you ${late} (none, as it would be late)`)
+    // BM-29: the thank-you right after goes to the Zoom-tracked people who attended; everyone is on their own link (21 Dec 2026)
+    const commons = after.invs.filter((i) => i.type !== 'personal').length
+    check(results, 'BM-29 thank-you right after', okThanks && tracked.length >= 1 && commons === 0, `thanked automatically: ${after.thanked.length} = Zoom-tracked present ${tracked.length}; not on their own link: ${commons}`)
     // BM-30: missed-you goes to the absent, never to people still "To mark"
     const held = (await meetP('GET', '/meet/bulk', null, 'Admin')).data.meets.find((x) => x.meetId === m27.meetId).schedule
     await meetP('PATCH', `/meet/bulk/${m27.meetId}`, { schedule: [...held, { id: 'my27', kind: 'missedYou', on: true, at: Date.now() - 60000, channels: ['wa'] }] }, 'Admin')
@@ -1301,17 +1304,21 @@ if (PHASE >= 2) {
   const m6 = await mk('QA V3 open meet', Date.now() + 2 * 86400000 + 2 * H)
   await openSchedule(pIS, g6.id)
   const types6 = await typeOptions(pIS)
-  const box6 = pIS.locator(`[data-testid=interest-${m6.meetId}]`)
+  // 21 Dec 2026: no tick on other events; the family joins through an event of type Bulk Meet (only which meet is asked)
+  const tick6 = await pIS.locator('[data-testid=bulk-interest], [data-testid^=interest-]').count()
+  await pIS.locator('[data-testid=event-type]').click(); await sleep(300); await pIS.getByRole('option', { name: 'Bulk Meet', exact: true }).click().catch(() => {}); await sleep(400)
+  const box6 = pIS.locator(`[data-testid=new-bulk-${m6.meetId}]`)
   const boxText = await box6.innerText().catch(() => '')
-  const otherBoxes = await pIS.locator(`[data-testid=interest-${notWho?.meetId}], [data-testid=interest-${invOnly?.meetId}]`).count()
-  await box6.locator('input').check()
-  await pIS.getByRole('dialog').getByPlaceholder('e.g. Portfolio review call').fill('QA call about the meet')
-  await shot(pIS, 'v3_06_interest_tick')
+  const otherBoxes = await pIS.locator(`[data-testid=new-bulk-${notWho?.meetId}], [data-testid=new-bulk-${invOnly?.meetId}]`).count()
+  await box6.click().catch(() => {})
+  await shot(pIS, 'v3_06_bulk_type')
   await pIS.locator('[data-testid=event-submit]').click(); await sleep(2200); await pIS.evaluate(() => window.__qa.flush())
+  await pIS.keyboard.press('Escape'); await sleep(300)
   const made6 = await inPage(pIS, (db, S, cid, mid) => ({ bulk: db.events.filter((e) => e.type === 'Bulk Meet' && e.clientId === cid && e.bulkMeetId === mid && !e.cancelled).length, call: db.events.filter((e) => e.type === 'Call Follow-up' && e.clientId === cid && e.title === 'QA call about the meet').length }), g6.id, m6.meetId)
   // again: the tick shows it is already added (by whom, when) and cannot be ticked twice
   await openSchedule(pIS, g6.id)
-  const again6 = { shown: await pIS.locator(`[data-testid=interest-${m6.meetId}]`).count() } // 14 Dec 2026: once the family is in the meet the tick is not offered again
+  await pIS.locator('[data-testid=event-type]').click(); await sleep(300); await pIS.getByRole('option', { name: 'Bulk Meet', exact: true }).click().catch(() => {}); await sleep(300)
+  const again6 = { shown: await pIS.locator(`[data-testid=new-bulk-${m6.meetId}]`).count() } // once the family is in the meet it is not offered again
   await pIS.keyboard.press('Escape'); await sleep(300)
   // an Internal Meeting has no client: no tick
   await go(pIS, P, '/events', 1500); await pIS.getByRole('button', { name: 'Create' }).first().click(); await sleep(700)
@@ -1336,21 +1343,23 @@ if (PHASE >= 2) {
   await go(pIS, P, `/record/${g6.id}?tab=activity`, 1500)
   const act6 = await pIS.getByText('marked the client interested in the bulk meet "QA V3 open meet"').count()
   await shot(pIS, 'v3_06_record_activity')
-  check(results, 'V3-06b bulk meet interest: a card in the record timeline, not an event', listBulk === 0 && /^Bulk Meet/.test(strip6.trim()) && /QA V3 open meet/.test(strip6) && !/Interested|registered/.test(strip6) && asEvent6 === 0 && oldBlock6 === 0 && stripOpens && /Bulk meet/.test(stripTitle) && act6 >= 1,
+  check(results, 'V3-06b bulk meet interest: a card in the record timeline, not an event', listBulk === 0 && /^Bulk Meet/.test(strip6.trim()) && /QA V3 open meet/.test(strip6) && /Nobody registered yet/.test(strip6) && asEvent6 === 0 && oldBlock6 === 0 && stripOpens && /Bulk meet/.test(stripTitle) && act6 >= 1,
     `Events list rows typed Bulk Meet ${listBulk}; record card "${strip6.replace(/\s+/g, ' ').trim()}"; as an event card ${asEvent6}; separate Bulk meets block ${oldBlock6}; opens the group's bulk meet ${stripOpens} ("${stripTitle}"); activity line ${act6}`)
-  check(results, 'V3-06 bulk meet interest tick', noMeet === 0 && !!notWho?.meetId && !offeredNotWho && !!invOnly?.meetId && !offeredInv && !types6.includes('Bulk Meet') && /Interested in QA V3 open meet/.test(boxText) && otherBoxes === 0
-    && n6 === 1 && made6.call === 1 && again6.shown === 0 && internal6 === 0,
+  check(results, 'V3-06 a family joins a bulk meet through a Bulk Meet event', noMeet === 0 && !!notWho?.meetId && !offeredNotWho && !!invOnly?.meetId && !offeredInv && types6.includes('Bulk Meet') && tick6 === 0 && /QA V3 open meet/.test(boxText) && otherBoxes === 0
+    && n6 === 1 && made6.call === 0 && again6.shown === 0 && internal6 === 0,
     `no open meet → tick ${noMeet}; not in Who can invite → ${offeredNotWho}; investors-only meet for a prospect → ${offeredInv}; "Bulk Meet" type offered ${types6.includes('Bulk Meet')}; open meet: "${boxText.replace(/\s+/g, ' ').trim()}"; ticked on a Call Follow-up → follow-up ${made6.call}, interest ${n6}; next event: tick offered ${again6.shown}; Internal Meeting tick ${internal6}; Events → Bulk Meet rows ${view6}`)
 
-  // ---- V3-07 no link before registration; the common link only when Admin allowed it
+  // ---- V3-07 no link before registration; never a common link (21 Dec 2026), even on a meet that allows one
   const ev6 = await inPage(pIS, (db, S, cid, mid) => S('meetings').bulkMeetEventOf(mid, cid)?.id, g6.id, m6.meetId)
   const openEvent = async (cid, eid) => { await go(pIS, P, `/record/${cid}?tab=events&event=${eid}`, 2000); await pIS.locator('[data-testid=bulk-event]').waitFor({ timeout: 8000 }).catch(() => {}) }
   await openEvent(g6.id, ev6)
   const k1 = g6.keys[1]
-  const sendOff = await pIS.locator(`[data-testid=bulk-send-off-${k1}]`).isDisabled().catch(() => false)
-  await pIS.locator(`[data-testid=bulk-send-off-${k1}]`).locator("xpath=..").hover().catch(() => {}); await sleep(900) // the tooltip sits on the wrapper: a disabled button gets no pointer events
+  const rowMenu = async (k) => { const m = pIS.locator(`[data-testid=bulk-rowmore-${k}]`); if (!(await m.count())) return []; await m.click(); await sleep(300); const t = await pIS.getByRole('menuitem').allInnerTexts(); await pIS.keyboard.press('Escape'); await sleep(200); return t }
+  const sendBefore = (await pIS.locator(`[data-testid=bulk-send-${k1}]`).count()) + (await pIS.locator('[data-testid^=bulk-send-off-]').count()) // V4 §1.3: no Send link, not even a disabled one
+  await pIS.locator(`[data-testid=bulk-register-${k1}]`).hover().catch(() => {}); await sleep(900)
   const tip = await pIS.getByText('Register first to create the personal link').count()
-  const commonOff = await pIS.locator(`[data-testid=bulk-common-${k1}]`).count()
+  const commonOff = (await rowMenu(k1)).filter((t) => /Send common link/.test(t)).length
+  const sendOff = sendBefore === 0
   await shot(pIS, 'v3_07_send_disabled')
   const svc7 = await inPage(pIS, async (db, S, cid, mid, k1, k2) => {
     const r = await S('meetings').registerPeople(db.clientById(cid), mid, [{ key: k1, mode: 'common' }, { key: k2, mode: 'record' }])
@@ -1360,14 +1369,13 @@ if (PHASE >= 2) {
   await pIS.keyboard.press('Escape'); await sleep(300)
   await meetP('PATCH', `/meet/bulk/${m6.meetId}`, { allowCommonLink: true }, 'Admin'); await refreshAll()
   await openEvent(g6.id, ev6)
-  const commonOn = await pIS.locator(`[data-testid=bulk-common-${k1}]`).count()
-  if (commonOn) { await pIS.locator(`[data-testid=bulk-common-${k1}]`).click(); await sleep(1800) }
-  const sendDlg = await pIS.locator('[data-testid=composer]').isVisible().catch(() => false)
+  const commonOn = (await rowMenu(k1)).filter((t) => /Send common link/.test(t)).length
+  const svcOn = await inPage(pIS, async (db, S, cid, mid, k1) => (await S('meetings').registerPeople(db.clientById(cid), mid, [{ key: k1, mode: 'common' }])).results?.[0]?.code, g6.id, m6.meetId, k1)
   const commonInv = await inPage(pIS, (db, S, cid, mid, k) => db.meetInvites.find((i) => i.clientId === cid && i.meetId === mid && i.memberKey === k && i.state === 'active')?.linkType, g6.id, m6.meetId, k1)
   await shot(pIS, 'v3_07_common_allowed')
   await pIS.keyboard.press('Escape'); await sleep(300); await pIS.keyboard.press('Escape'); await sleep(300)
-  check(results, 'V3-07 no link before registration', sendOff && tip >= 1 && commonOff === 0 && svc7.codes.join(',') === 'COMMON_NOT_ALLOWED,NO_EMAIL' && svc7.block === 'Register first to create the personal link.' && svc7.regs === 0 && commonOn === 1 && sendDlg && commonInv === 'common',
-    `Send link disabled ${sendOff} with the tooltip ${tip >= 1}; common link not offered while off (${commonOff}); service: ${svc7.codes.join(', ')}, template "${svc7.block}"; after Admin allows it: Send common link ${commonOn} → ${commonInv} link, composer ${sendDlg}`)
+  check(results, 'V3-07 no link before registration', sendOff && tip >= 1 && commonOff === 0 && svc7.codes.join(',') === 'COMMON_NOT_ALLOWED,NO_EMAIL' && svc7.block === 'Register first to create the personal link.' && svc7.regs === 0 && commonOn === 0 && svcOn === 'COMMON_NOT_ALLOWED' && !commonInv,
+    `no Send link before registering ${sendOff}; Register's tooltip ${tip >= 1}; common link offered ${commonOff}; service: ${svc7.codes.join(', ')}, template "${svc7.block}"; on a meet allowing it: offered ${commonOn}, service ${svcOn}, registered ${commonInv || 'no'}`)
 
   // ---- V3-08 (14 Dec 2026) register inline: labelled fields; the names from the record, read-only (one name -> last name =
   // first name); the email picked from the family's saved emails, an email already used for this meet not pickable; the
@@ -1377,38 +1385,38 @@ if (PHASE >= 2) {
   const ev8 = await inPage(pIS, (db, S, cid, mid) => S('meetings').bulkMeetEventOf(mid, cid)?.id, g8.id, m6.meetId)
   await openEvent(g8.id, ev8)
   const [a8, b8] = g8.keys
-  await pIS.locator(`[data-testid=bulk-register-${a8}]`).click(); await sleep(300)
-  const inp = (id) => pIS.locator(`[data-testid=${id}] input, input[data-testid=${id}]`).first()
-  const sel = (id) => pIS.locator(`[data-testid=${id}][role=combobox], [data-testid=${id}] [role=combobox], button[data-testid=${id}], [data-testid=${id}] button`).first()
-  const listOf = async (id) => { await sel(id).click(); await sleep(300); const o = await pIS.getByRole('option').evaluateAll((els) => els.map((e) => ({ t: e.textContent.trim(), off: e.getAttribute('aria-disabled') === 'true' || e.hasAttribute('data-disabled') }))); await pIS.keyboard.press('Escape'); await sleep(200); return o }
-  const form8 = await pIS.locator(`[data-testid=bulk-form-${a8}]`).innerText().catch(() => '')
-  const pre = { first: await inp(`bulk-first-${a8}`).inputValue(), last: await inp(`bulk-last-${a8}`).inputValue(), firstOff: await inp(`bulk-first-${a8}`).isDisabled(), lastOff: await inp(`bulk-last-${a8}`).isDisabled(),
-    email: (await sel(`bulk-email-${a8}`).innerText().catch(() => '')).trim(), typing: await inp(`bulk-email-${a8}`).count() }
+  await pIS.locator(`[data-testid=bulk-register-${a8}]`).click(); await sleep(500)
+  const dlg8 = pIS.locator('[data-testid=register-dialog]')
+  const form8 = await pIS.getByRole('dialog').filter({ has: dlg8 }).innerText().catch(() => '')
+  const optsOf = () => pIS.locator('[data-testid=register-email] option').evaluateAll((els) => els.filter((e) => e.value).map((e) => ({ v: e.value, t: e.textContent.trim(), off: e.disabled, group: e.parentElement?.label || '' })))
+  const pre = { first: await pIS.locator('[data-testid=register-first] input, input[data-testid=register-first]').first().inputValue(), last: await pIS.locator('[data-testid=register-last] input, input[data-testid=register-last]').first().inputValue(),
+    firstOff: await pIS.locator('[data-testid=register-first] input, input[data-testid=register-first]').first().isDisabled(), email: await pIS.locator('[data-testid=register-email]').inputValue(),
+    typing: await dlg8.locator('input[type=email], [data-testid=register-email] input').count(), mobile: /mobile|phone/i.test(form8) + (await dlg8.locator('input[type=tel]').count()) }
   await shot(pIS, 'v3_08_prefilled')
-  await pIS.locator(`[data-testid=bulk-form-save-${a8}]`).click(); await sleep(2200)
+  await pIS.locator('[data-testid=register-save]').click(); await sleep(2200)
   const st8 = await pIS.locator(`[data-testid=bulk-status-${a8}]`).innerText()
-  // the second person: the family's only email is now used, so it can't be picked
-  await pIS.locator(`[data-testid=bulk-register-${b8}]`).click(); await sleep(300)
-  const opts8 = (await listOf(`bulk-email-${b8}`).catch(() => [])).map((o) => ({ ...o, v: o.t.split(' ')[0] }))
+  // the second person: the family's only email is now used for the first, so it is shown but can't be picked
+  await pIS.locator(`[data-testid=bulk-register-${b8}]`).click(); await sleep(500)
+  const opts8 = await optsOf().catch(() => [])
   const svc8 = await inPage(pIS, async (db, S, cid, mid, k, mail) => { const r = await S('meetings').registerPeople(db.clientById(cid), mid, [{ key: k, mode: 'typed', email: mail, save: false }]); return r.results?.[0]?.text || r.message }, g8.id, m6.meetId, b8, g8.email0)
-  await pIS.locator(`[data-testid=bulk-form-save-${b8}]`).click().catch(() => {}); await sleep(600)
-  const err8 = await pIS.locator(`[data-testid=bulk-form-error-${b8}]`).innerText().catch(() => '')
+  await pIS.locator('[data-testid=register-save]').click().catch(() => {}); await sleep(600)
+  const err8 = await pIS.locator('[data-testid=register-email-error]').innerText().catch(() => '')
   await shot(pIS, 'v3_08_shared_email')
-  // a second email saved on the family: picked from the list, it works
+  // a second email saved on the family: picked from the list (own first), it works
   const own8 = `v3.own.${Date.now()}@examplemail.in`
   await inPage(pIS, (db, S, cid, k, mail) => { const m = db.clientById(cid).members.find((x) => x.key === k); m.emails = [{ id: 'v3-own', type: 'Personal', email: mail }] }, g8.id, b8, own8)
-  await pIS.locator(`[data-testid=bulk-form-${b8}]`).getByRole('button', { name: 'Cancel' }).click().catch(() => {}); await sleep(200)
-  await pIS.locator(`[data-testid=bulk-register-${b8}]`).click(); await sleep(300)
-  const pickB = (await sel(`bulk-email-${b8}`).innerText().catch(() => '')).trim()
-  await pIS.locator(`[data-testid=bulk-form-save-${b8}]`).click(); await sleep(2200)
+  await pIS.getByRole('dialog').filter({ has: dlg8 }).getByRole('button', { name: 'Cancel' }).click().catch(() => {}); await sleep(400)
+  await pIS.locator(`[data-testid=bulk-register-${b8}]`).click(); await sleep(500)
+  const pickB = await pIS.locator('[data-testid=register-email]').inputValue().catch(() => '')
+  await pIS.locator('[data-testid=register-save]').click(); await sleep(2200)
   const st8b = await pIS.locator(`[data-testid=bulk-status-${b8}]`).innerText()
   await pIS.evaluate(() => window.__qa.flush())
   await pIS.keyboard.press('Escape'); await sleep(300)
   const firstName = g8.first
-  check(results, 'V3-08 register inline', pre.first === firstName && pre.last && pre.firstOff && pre.lastOff && pre.email.includes(g8.email0) && pre.typing === 0 && /First name/.test(form8) && /Last name/.test(form8) && /Email for the Zoom link/.test(form8)
-      && /^Registered/.test(st8) && opts8.some((o) => o.v === g8.email0 && o.off && /used for/.test(o.t)) && /Pick the email/.test(err8)
-      && svc8 === 'This email is already registered for this meet. Use a different email.' && pickB.includes(own8) && /^Registered/.test(st8b),
-    `names "${pre.first} ${pre.last}" read-only ${pre.firstOff && pre.lastOff}; email picked ${pre.email} (typing box ${pre.typing}); → "${st8.replace(/\s+/g, ' ')}"; second person's list: ${opts8.map((o) => o.t + (o.off ? ' [off]' : '')).join(' | ')}; save → "${err8}"; service: "${svc8}"; with a second family email (${pickB}) → "${st8b.replace(/\s+/g, ' ')}"`)
+  check(results, 'V3-08 register for Zoom (V4 dialog)', pre.first === firstName && pre.last && !pre.firstOff && pre.email === g8.email0 && pre.typing === 0 && !pre.mobile && /First name/.test(form8) && /Last name/.test(form8) && /Email/.test(form8) && /Register for Zoom/.test(form8)
+      && /Link not sent/.test(st8) && opts8.some((o) => o.v === g8.email0 && o.off && /Used for /.test(o.t)) && err8 === 'Pick an email.'
+      && svc8 === 'This email is already registered for this meet. Use a different email.' && pickB === own8 && /Link not sent/.test(st8b),
+    `names "${pre.first} ${pre.last}" editable ${!pre.firstOff}; email picked ${pre.email} (typing box ${pre.typing}, mobile field ${pre.mobile}); → "${st8.replace(/\s+/g, ' ')}"; second person's list: ${opts8.map((o) => o.t + (o.off ? ' [off]' : '')).join(' | ')}; Register → "${err8}"; service: "${svc8}"; with their own email (${pickB}) → "${st8b.replace(/\s+/g, ' ')}"`)
 
   // ---- V3-09 the Bulk Meet view: every quick filter's count is the number of rows it shows; the reminder opens "Not registered"
   const g9 = await group([g6.id, g8.id])
@@ -1555,48 +1563,46 @@ if (PHASE >= 2) {
     `now: ${svc12.now.join('; ')}; next free ${svc12.next ? new Date(svc12.next).toLocaleString('en-IN') : 'none'}; company calendar tomorrow: ${svc12.cal.join(', ')}; form note "${busyNote.replace(/\n/g, ' | ').slice(0, 120)}" · free times ${day12.slots}, day view rows ${day12.rows}, David busy blocks ${day12.blocks} → first free time → everyone free ${freeAfter}; on Save: "${confirm.split('\n')[0]}" → ready "${ready12.trim()}"${dlg12 ? ` (dialog: ${dlg12})` : ''}; TL told about the clash ${told12}`)
   await sim('/console/free-busy', { clear: true })
 
-  // ---- V3-13 the composer, 1-1: editable text, locked link, channel ticks change the button, status updates live
+  // ---- V3-13 Send link on a 1-1 (product owner, 21 Dec 2026): WhatsApp, email or both; the number and email are picked
+  // from the person's own (a second number and a second email are added here), nothing typed; the approved message goes
+  const c3b = await inPage(pIS, (db, S, cid, key) => { const m = db.clientById(cid).members.find((x) => x.key === key); const first = (m.contacts || []).find((x) => x.is_whatsapp && !x.pendingAdd)?.mobile; m.contacts = [...(m.contacts || []), { id: 'qa-wa-2', mobile: '9000011122', is_whatsapp: true, pendingAdd: false }]; m.emails = [...(m.emails || []), { email: 'qa.second.mail@examplemail.in' }]; return { first, email: S('meetings').emailsOf(m)[0] } }, c3.id, c3.key)
   const one13 = await inPage(pIS, async (db, S, cid, key) => (await S('meetings').createOneToOneEvent({ clientId: cid, kind: 'one_later', start: Date.now() + 5 * 86400000, duration: 30, memberKey: key, attendees: [] })).event?.id, c3.id, c3.key)
   await go(pIS, P, `/record/${c3.id}?tab=events&event=${one13}`, 2000); await closePanel3(pIS)
-  await pIS.locator('[data-testid=meet-send-email]').click(); await sleep(900)
-  const lbl = async () => (await pIS.locator('[data-testid=composer-send]').innerText()).trim()
+  await pIS.locator('[data-testid=meet-send-client]').click(); await sleep(800)
+  const lbl = async () => (await pIS.locator('[data-testid=send-link-send]').innerText()).trim()
+  const opts13 = await pIS.evaluate(() => ({ wa: [...document.querySelectorAll('[data-testid=send-link-to-wa] option')].map((o) => o.value), email: [...document.querySelectorAll('[data-testid=send-link-to-email] option')].map((o) => o.value) }))
+  const typed13 = await pIS.locator('[data-testid=send-link-form] textarea, [data-testid=send-link-form] input[type=text], [data-testid=send-link-form] input:not([type])').count()
   const labels = [await lbl()]
-  await composerOnly(pIS, ['wa']); labels.push(await lbl())
-  await composerOnly(pIS, ['email']); labels.push(await lbl())
-  await composerOnly(pIS, ['wa', 'email'])
-  const linkChip = await pIS.locator('[data-testid=composer-link]').innerText()
-  const beforeTA = pIS.locator('[data-testid=composer-before]')
-  const linkInText = (await beforeTA.inputValue()).includes('meet.example') || (await pIS.locator('[data-testid=composer-after]').inputValue()).includes('meet.example')
-  await beforeTA.fill(`Dear ${c3.first},\n\nQA edited text: see you on the call.`)
-  await shot(pIS, 'v3_13_composer')
-  await pIS.locator('[data-testid=composer-send]').click(); await sleep(1200)
-  const closed = !(await pIS.locator('[data-testid=composer]').isVisible().catch(() => false))
-  const st0 = await pIS.locator('[data-testid=link-status]').innerText().catch(() => '')
+  await pIS.locator('[data-testid=send-link-ch-email]').click(); await sleep(200); labels.push(await lbl())
+  await pIS.locator('[data-testid=send-link-to-wa]').selectOption('9000011122')
+  await pIS.locator('[data-testid=send-link-to-email]').selectOption('qa.second.mail@examplemail.in')
+  await shot(pIS, 'v3_13_send_link')
+  await pIS.locator('[data-testid=send-link-send]').click(); await sleep(1200)
+  const closed = !(await pIS.locator('[data-testid=send-link-form]').isVisible().catch(() => false))
   await sleep(7000)
   const st1 = await pIS.locator('[data-testid=link-status]').innerText().catch(() => '')
   await pIS.evaluate(() => window.__qa.flush())
-  const sent13 = await inPage(pIS, (db, S, eid) => ({ wa: db.wa.filter((m) => m.meetEventId === eid).map((m) => ({ type: m.type, body: m.body })), em: db.emails.filter((m) => m.meetEventId === eid).map((m) => ({ type: m.type, body: m.body, subject: m.subject })) }), one13)
-  await pIS.keyboard.press('Escape'); await sleep(300)
-  check(results, 'V3-13 composer, 1-1', labels.join(' | ') === 'Send on WhatsApp & Email | Send on WhatsApp | Send email' && /meet\.example\//.test(linkChip) && !linkInText && closed && /WhatsApp/.test(st0) && /WhatsApp read/.test(st1)
-    && sent13.wa.length === 1 && sent13.wa[0].type === 'Free Text' && /QA edited text/.test(sent13.wa[0].body) && /Join: https:\/\/meet\.example\//.test(sent13.wa[0].body) && sent13.em.length === 1 && /QA edited text/.test(sent13.em[0].body),
-    `buttons: ${labels.join(' / ')}; locked link ${linkChip.trim()} (not editable text ${!linkInText}); sent and closed ${closed}; status "${st0.trim()}" → "${st1.trim()}"; WhatsApp ${sent13.wa[0]?.type} with the edited text and the link; email ${sent13.em.length} "${sent13.em[0]?.subject}"`)
+  const sent13 = await inPage(pIS, (db, S, eid) => ({ wa: db.wa.filter((m) => m.meetEventId === eid).map((m) => ({ to: m.mobile, template: m.template })), em: db.emails.filter((m) => m.meetEventId === eid).map((m) => ({ to: m.email, template: m.template })) }), one13)
+  check(results, 'V3-13 Send link: WhatsApp, email or both, from the person\'s own', labels.join(' | ') === 'Send on WhatsApp | Send on WhatsApp & Email' && opts13.wa.length === 2 && opts13.email.length >= 2 && typed13 === 0 && closed && /WhatsApp read/.test(st1)
+    && sent13.wa.length === 1 && sent13.wa[0].to === '9000011122' && sent13.wa[0].template === 'instant_meeting' && sent13.em.length === 1 && sent13.em[0].to === 'qa.second.mail@examplemail.in' && sent13.em[0].template === 'instant_meeting',
+    `buttons: ${labels.join(' / ')}; numbers to pick ${opts13.wa.length}, emails ${opts13.email.length}; boxes to type in ${typed13}; sent and closed ${closed}; status "${st1.trim()}"; sent ${JSON.stringify(sent13)}`)
 
-  // ---- V3-14 outside the 24-hour WhatsApp window: WhatsApp uses the approved message; email keeps the edits
-  await inPage(pIS, (db, S, cid) => { const c = db.clientById(cid); c.replyWindowUntil = 0; c.msgWindowUntil = 0 }, c3.id)
+  // ---- V3-14 Send again: starts from the number and email used last time ("Last sent to …"), changed only from the lists
   await go(pIS, P, `/record/${c3.id}?tab=events&event=${one13}`, 2000); await closePanel3(pIS)
-  await pIS.locator('[data-testid=meet-send-email]').click(); await sleep(900)
-  const note14 = await pIS.locator('[data-testid=composer-wa-note]').innerText().catch(() => '')
-  await pIS.locator('[data-testid=composer-see]').click().catch(() => {}); await sleep(300)
-  const approved = await pIS.locator('[data-testid=composer-approved]').innerText().catch(() => '')
-  await composerOnly(pIS, ['wa', 'email'])
-  await pIS.locator('[data-testid=composer-before]').fill(`Dear ${c3.first},\n\nQA second edit.`)
-  await shot(pIS, 'v3_14_outside_window')
-  await pIS.locator('[data-testid=composer-send]').click(); await sleep(1500)
+  const again14 = await pIS.locator('[data-testid=meet-send-client]').innerText().catch(() => '')
+  await pIS.locator('[data-testid=meet-send-client]').click(); await sleep(800)
+  const pre14 = { wa: await pIS.locator('[data-testid=send-link-to-wa]').inputValue(), email: await pIS.locator('[data-testid=send-link-to-email]').inputValue(), lastWa: await pIS.locator('[data-testid=send-link-last-wa]').innerText().catch(() => ''), lastEm: await pIS.locator('[data-testid=send-link-last-email]').innerText().catch(() => ''), label: await lbl() }
+  await pIS.locator('[data-testid=send-link-to-wa]').selectOption(c3b.first)
+  await pIS.locator('[data-testid=send-link-ch-email]').click(); await sleep(200)
+  await shot(pIS, 'v3_14_send_again')
+  await pIS.locator('[data-testid=send-link-send]').click(); await sleep(1500)
   await pIS.evaluate(() => window.__qa.flush())
-  const sent14 = await inPage(pIS, (db, S, eid) => ({ wa: db.wa.filter((m) => m.meetEventId === eid).sort((a, b) => b.at - a.at)[0], em: db.emails.filter((m) => m.meetEventId === eid).sort((a, b) => b.at - a.at)[0] }), one13)
+  const sent14 = await inPage(pIS, (db, S, eid) => ({ wa: db.wa.filter((m) => m.meetEventId === eid).sort((a, b) => b.at - a.at).map((m) => m.mobile), em: db.emails.filter((m) => m.meetEventId === eid).length }), one13)
+  const foreign = await inPage(pIS, (db, S, cid, key, eid) => S('meetings').sendOneToOneLink({ client: db.clientById(cid), memberKey: key, eventId: eid, wa: '9999999999' }), c3.id, c3.key, one13)
   await pIS.keyboard.press('Escape'); await sleep(300)
-  check(results, 'V3-14 composer outside the 24-hour window', /WhatsApp will use the approved meeting message/.test(note14) && approved.length > 20 && sent14.wa?.template === 'instant_meeting' && !/QA second edit/.test(sent14.wa?.body || '') && /meet\.example/.test(sent14.wa?.body || '') && /QA second edit/.test(sent14.em?.body || ''),
-    `note "${note14.split('.')[0]}"; WhatsApp sent the approved message (${sent14.wa?.template}); email kept the edit ${/QA second edit/.test(sent14.em?.body || '')}; the 12-hour window was closed and the link still went (DECISION-MEET-21)`)
+  check(results, 'V3-14 Send again: from last time, changed only from the lists', /Send again/.test(again14) && pre14.wa === '9000011122' && pre14.email === 'qa.second.mail@examplemail.in' && /^Last sent to \+91 9000011122/.test(pre14.lastWa) && /^Last sent to qa\.second\.mail@examplemail\.in/.test(pre14.lastEm) && pre14.label === 'Send again on WhatsApp & Email'
+    && sent14.wa[0] === c3b.first && sent14.wa.length === 2 && sent14.em === 1 && !foreign.ok && /own number/.test(foreign.message),
+    `button "${again14.trim()}"; starts at ${pre14.wa} / ${pre14.email} ("${pre14.lastWa}" · "${pre14.lastEm}"), "${pre14.label}"; changed to the first number, email unticked → WhatsApp to ${sent14.wa[0]}, emails still ${sent14.em}; another number refused: "${foreign.message}"`)
   await pTL.context().close()
 }
 
@@ -1624,9 +1630,10 @@ if (PHASE >= 2) {
   await pA.locator('[data-testid=pv-test]').click({ timeout: 10000 }).catch(() => {}); await sleep(1200) // a failure is reported by V3-15, not a stopped run
   const inbox = (await api(SIM, 'GET', '/console/state')).data.testInbox || []
   await pA.locator('[data-testid=wizard-next]').click(); await sleep(600)
-  const tl = (await pA.locator('[data-testid=bm-timeline]').innerText()).split('\n').filter(Boolean)
-  const checklist = await pA.locator('[data-testid=review-checklist]').innerText()
-  const confirmLabel = await pA.locator('[data-testid=wizard-confirm]').innerText()
+  await pA.locator('[data-testid=bm-timeline]').waitFor({ timeout: 8000 }).catch(() => shot(pA, 'v3_15_debug'))
+  const tl = (await pA.locator('[data-testid=bm-timeline]').innerText({ timeout: 3000 }).catch(() => '')).split('\n').filter(Boolean)
+  const checklist = await pA.locator('[data-testid=review-checklist]').innerText({ timeout: 3000 }).catch(() => '')
+  const confirmLabel = await pA.locator('[data-testid=wizard-confirm]').innerText({ timeout: 3000 }).catch(() => '')
   await shot(pA, 'v3_15_review')
   await pA.locator('[data-testid=wizard-discard-yes]').click(); await sleep(600)
   // an edit with changes asks before leaving
@@ -1738,7 +1745,7 @@ if (PHASE >= 2) {
   const src = ['apps/prospect-dms/src', 'apps/investor-dms/src', 'packages/core-ui/src'].map((d) => srcOf(path.join(QA_DIR, '..', d))).join('\n')
   const KEY18 = ['This email is already registered for this meet. Use a different email.', 'Add an email to register this person.', 'The common link is not allowed for this meet. Register this person with an email.',
     'Call them, register and send the link.', 'Registered – link not sent', 'Everyone is free', 'Need Admin in this meeting? Ask your Team Leader.', 'you do not have access',
-    'Recording uploaded', 'Automatic reminder to registered clients', 'If off, a person must be registered with their email before the IS can send any link.', 'Jump to reminder day', 'End meet and fetch attendance']
+    'Recording uploaded', 'Automatic reminder to registered clients', 'Jump to reminder day', 'End meet and fetch attendance']
   const missDoc = KEY18.filter((k) => !copyDoc.includes(k)); const missSrc = KEY18.filter((k) => !src.includes(k))
   const tbdSrc = (src.match(/\[wording TBD\]/g) || []).length
   check(results, 'V3-18 wording', !bad18.length && copyDoc.length > 0 && !missDoc.length && !missSrc.length,
@@ -1906,7 +1913,8 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
   await go(pA, P, '/events?view=bulk&meet=' + lm.meetId, 1500)
   await pA.locator('[data-testid=live-board]').waitFor({ timeout: 15000 }).catch(() => {}); await pA.locator('[data-testid^=live-row-]').first().waitFor({ timeout: 15000 }).catch(() => {})
   const ids8 = await inPage(pA, (db) => Object.fromEntries(db.users.map((u) => [u.id, u.mhf_id])))
-  const chips8 = await pA.$$eval('button[data-testid^=live-owner-]', (els) => els.map((e) => ({ owner: e.dataset.testid.replace('live-owner-', ''), id: e.querySelector('[data-testid=live-owner-id]')?.textContent.trim() || '' })))
+  await pA.locator('[data-testid=live-panel-people]').click().catch(() => {}); await sleep(300) // 21 Dec 2026: the side panel's "By person" tab
+  const chips8 = await pA.$eval('button[data-testid^=live-owner-]', (els) => els.map((e) => ({ owner: e.dataset.testid.replace('live-owner-', ''), id: e.querySelector('[data-testid=live-owner-id]')?.textContent.trim() || '' })))
   const rows8 = await pA.$$eval('[data-testid^=live-row-]', (els) => els.map((e) => e.innerText))
   const rowIds8 = rows8.filter((t) => Object.values(ids8).some((id) => id && t.includes('(' + id + ')'))).length
   check(results, 'LV-08 live board owners with employee ID', rows8.length > 0 && rowIds8 === rows8.length && chips8.every((c) => c.id && c.id === ids8[c.owner]),
@@ -1945,11 +1953,14 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
   const comment = (t) => inPage(pIS, (db, S, id, text) => { S('meetings').setLiveNote(id, text); return db.calls.filter((x) => x.liveMeet?.inviteId === id).sort((a, b) => b.at - a.at)[0]?.comment }, target.id, t)
   const c1 = await comment('Not well'); const c2 = await comment('Travelling'); await sleep(600)
   const rowText = await pIS.locator('[data-testid=live-row-' + target.id + ']').innerText()
+  const reasonLabel = (await pIS.locator('[data-testid=live-note-' + target.id + ']').getAttribute('aria-label').catch(() => '')) || (await pIS.locator('[data-testid=live-note-' + target.id + ']').innerText().catch(() => ''))
+  // V4 §2.1: the last action in one line, the most recent first: a call (with who and the reason), or the link sent
+  const called = await inPage(pIS, (db, S, mid, id) => { const r = S('meetings').liveRows(mid).find((x) => x.inviteId === id); return S('meetings').lastActionOf({ lastCall: r.lastCall, note: r.note }) }, lm.meetId, target.id)
   check(results, 'LV-03 call, call log, resend after a connected call, reason',
     calling && choices3.length === nums3.length && nums3.length >= 1 && off0 && !!refused0.error && !nc.popup && nc.live && nc.status === 'Not Connected' && nc.outcome === 'Busy' && off1 && !!refused1.error
       && !ok3.popup && ok3.status === 'Connected' && ok3.outcome === 'Live meet' && on2 && resent.n >= 1 && resent.to === resent.expected && c1 === 'Not well' && c2 === 'Travelling'
-      && /Reason: Travelling/.test(rowText) && /Called (just now|\d+ min ago) by John Smith/.test(rowText) && /Link sent on WhatsApp/.test(rowText),
-    `numbers ${nums3.length} → list "${choices3.join(' | ')}"; Resend before a connected call: disabled ${off0}, "${refused0.error}"; not connected → ${nc.status} (${nc.outcome}), pop-up ${nc.popup}, Resend still off ${off1}; connected → ${ok3.status} "${ok3.outcome}", pop-up ${ok3.popup}, Resend on ${on2}, live reminder sent to ${resent.to || resent.error} (last messaged ${resent.expected}); reason → log comment "${c1}" then "${c2}"; row "${rowText.replace(/\s+/g, ' ').slice(0, 160)}"`)
+      && /Travelling/.test(reasonLabel) && /^Called (just now|\d+ min ago) · John Smith · Travelling$/.test(called) && /Link sent on WhatsApp (just now|\d+ min ago)/.test(rowText),
+    `numbers ${nums3.length} → list "${choices3.join(' | ')}"; Resend before a connected call: disabled ${off0}, "${refused0.error}"; not connected → ${nc.status} (${nc.outcome}), pop-up ${nc.popup}, Resend still off ${off1}; connected → ${ok3.status} "${ok3.outcome}", pop-up ${ok3.popup}, Resend on ${on2}, live reminder sent to ${resent.to || resent.error} (last messaged ${resent.expected}); reason → log comment "${c1}" then "${c2}"; row "${rowText.replace(/\s+/g, ' ').slice(0, 160)}"; reason "${reasonLabel}"; last call "${called}"`)
 
   // ---- LV-04 ten minutes in: one notification per IS with the people who have not joined, once
   const nudge = async () => inPage(pIS, async (db, S, mid) => { await S('meetings').refreshMeets(); await S('meetings').runLiveNudges(); return db.notifications.filter((n) => n.code === 'MEET-LIVE' && n.to === 'u_is1' && n.link?.query?.meet === mid).map((n) => n.text) }, lm.meetId)
@@ -1967,25 +1978,20 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
   check(results, 'LV-05 attendance matches the live view', agree && boardAfter === 0 && callBtns === 0,
     'not joined = absent, everyone else present: ' + agree + '; live board after the end ' + boardAfter + '; phone icons on the list before the meet ' + callBtns + ' (calls: click-to-call from the record or the live board)')
 
-  // ---- ZC-01 (14 Dec 2026) Zoom's participant phone / email goes straight onto the person's record, no approval, when no other
-  // record has it; a value another record holds is left out (and said on the record)
-  const tenD = (x) => String(x || '').replace(/\D/g, '').slice(-10)
-  const withPhone = (raw.registrants || []).filter((x) => x.phone && mine.some((i) => i.reg === x.registrationId))
-  const zc = await inPage(pIS, (db, S, mid, regs) => regs.map((x) => { const inv = db.meetInvites.find((i) => i.meetId === mid && i.registrationId === x.registrationId); const c = db.clientById(inv.clientId); const m = c.members.find((y) => y.key === inv.memberKey); const ph = String(x.phone).replace(/\D/g, '').slice(-10); const t = (y) => String(y.mobile).replace(/\D/g, '').slice(-10) === ph
-    return { on: (m.contacts || []).some(t), pending: (m.contacts || []).some((y) => t(y) && y.pendingAdd), req: db.approvals.some((a) => a.clientId === c.id && a.status === 'Pending' && a.changes.some((ch) => ch.new === ph)), other: db.clients.some((o) => o.members.some((mm) => mm !== m && (mm.contacts || []).some(t))) } }), lm.meetId, withPhone)
-  // a value nobody has is added at once; a number another record holds is not
+  // ---- ZC-01 (14 Dec 2026; V4 §1.4) Zoom's participant email goes straight onto the person's record, no approval, when no other
+  // record has it. A phone number is never taken: the service sends none, and one that still arrives is ignored.
+  const phonesFromService = (raw.registrants || []).filter((x) => 'phone' in x).length
   const zc2 = await inPage(pIS, async (db, S, mid) => {
     const inv = db.meetInvites.find((i) => i.meetId === mid && i.state === 'active'); const c = db.clientById(inv.clientId); const m = c.members.find((y) => y.key === inv.memberKey)
     const fresh = '9' + String(Date.now()).slice(-9); const mail = 'qa.zoom.' + Date.now() + '@examplemail.in'
-    const other = db.clients.find((o) => o.id !== c.id && o.members.some((mm) => (mm.contacts || []).some((y) => y.mobile))); const taken = String(other.members.find((mm) => (mm.contacts || []).some((y) => y.mobile)).contacts.find((y) => y.mobile).mobile).replace(/\D/g, '').slice(-10)
     const ap0 = db.approvals.length
     const r1 = await S('meetings').saveZoomContacts([{ inv, zc: { phone: '+91' + fresh, email: mail } }])
-    const r2 = await S('meetings').saveZoomContacts([{ inv, zc: { phone: '+91' + taken } }])
-    const has = (v) => (m.contacts || []).some((y) => String(y.mobile).replace(/\D/g, '').slice(-10) === v && !y.pendingAdd)
-    return { r1, r2, fresh: has(fresh), mail: (m.emails || []).some((y) => y.email === mail && !y.pendingAdd), taken: has(taken), approvals: db.approvals.length - ap0, act: db.activities.filter((x) => x.clientId === c.id && /^Zoom gave/.test(x.text)).slice(-2).map((x) => x.text) }
+    const r2 = await S('meetings').saveZoomContacts([{ inv, zc: { phone: '+91' + fresh } }])
+    const hasPhone = (m.contacts || []).some((y) => String(y.mobile).replace(/\D/g, '').slice(-10) === fresh)
+    return { r1, r2, phone: hasPhone, mail: (m.emails || []).some((y) => y.email === mail && !y.pendingAdd), approvals: db.approvals.length - ap0, act: db.activities.filter((x) => x.clientId === c.id && /^Zoom gave/.test(x.text)).slice(-2).map((x) => x.text) }
   }, lm.meetId)
-  check(results, 'ZC-01 Zoom contact details to the record', zc.every((x) => (x.on && !x.pending && !x.req) || (x.other && !x.req)) && zc2.fresh && zc2.mail && !zc2.taken && zc2.approvals === 0 && zc2.r1?.added === 2 && zc2.r2?.skipped === 1,
-    (withPhone.length ? withPhone.length + ' joined with a phone number Zoom reported: on the record ' + zc.filter((x) => x.on && !x.pending).length + ', held by another record ' + zc.filter((x) => x.other).length + ', approval requests ' + zc.filter((x) => x.req).length : 'Zoom gave no phone number this time') + `; a new number and email: added ${zc2.fresh && zc2.mail} (no approval: ${zc2.approvals === 0}); another record's number: added ${zc2.taken}; "${zc2.act.join('" / "')}"`)
+  check(results, 'ZC-01 Zoom email to the record, never a phone', phonesFromService === 0 && zc2.mail && !zc2.phone && zc2.approvals === 0 && zc2.r1?.added === 1 && zc2.r2 === null,
+    `phone fields from the service ${phonesFromService}; a new email: added ${zc2.mail} (no approval: ${zc2.approvals === 0}); a phone number with it: added ${zc2.phone}; a phone alone: ${JSON.stringify(zc2.r2)}; "${zc2.act.join('" / "')}"`)
 
   // ---- BE-01 the Bulk Meet event after the meet: no Call, no recording, no Followed up, no Open client record, no Note
   const ev1 = await inPage(pIS, (db, S, mid, cid) => db.events.find((e) => e.type === 'Bulk Meet' && e.bulkMeetId === mid && e.clientId === cid && !e.cancelled)?.id, lm.meetId, fams[0].id)
@@ -2144,17 +2150,18 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
   await pIS.locator('[data-testid=meeting-link-row]').waitFor({ timeout: 10000 })
   const peopleLine = await pIS.locator('[data-testid=meeting-people]').innerText().catch(() => '')
   const copyBtn = await pIS.locator('[data-testid=meet-copy-message]').count()
-  await pIS.locator('[data-testid=meet-send-client]').click(); await sleep(1500)
-  const onWa = /tab=whatsapp/.test(pIS.url())
-  await pIS.locator('[data-testid=wa-draft]').waitFor({ timeout: 8000 }).catch(() => {})
-  const draftShown = await pIS.locator('[data-testid=wa-draft]').count()
-  const boxText = await pIS.locator('[data-testid=wa-box]').inputValue().catch(() => '')
-  const others = await pIS.locator('[data-testid^=wa-draft-to-]').count()
-  await shot(pIS, 'wa_draft')
-  await pIS.locator('[data-testid=wa-send]').click(); await sleep(800)
-  const sent1 = await inPage(pIS, (db, S, eid) => db.wa.filter((m) => m.meetEventId === eid).map((m) => m.mobile), e1.id)
-  check(results, 'OO-01 1-1 with several people, sent from the WhatsApp box', made1.ok && e1.meeting.memberKeys.length === 2 && peopleLine.includes('·') && copyBtn === 1 && onWa && draftShown === 1 && boxText.includes(e1.meeting.meetLink) && sent1.includes(oo.mobiles[0]) && others >= 1,
-    'meeting with ' + (e1.meeting.memberKeys || []).length + ' people ("' + peopleLine + '"); Copy message ' + copyBtn + '; Send link opened the WhatsApp tab ' + onWa + ' with the message and link in the box ' + boxText.includes(e1.meeting.meetLink) + '; sent to the first person\'s first number ' + sent1.includes(oo.mobiles[0]) + '; "Also send to" ' + others + ' other number(s)')
+  const rawLink = await pIS.locator('[data-testid=meet-link]').count()
+  const join1 = await pIS.locator('[data-testid=meet-join]').innerText().catch(() => '')
+  await pIS.locator('[data-testid=meet-send-client]').click(); await sleep(700)
+  await pIS.locator('[data-testid=send-link-send]').click(); await sleep(1200)
+  const stayed1 = !/tab=whatsapp/.test(pIS.url()) && await pIS.locator('[data-testid=meeting-link-row]').count() === 1
+  const toast1 = await pIS.getByText(/^Link sent to \w+ on WhatsApp$/).count()
+  const status1 = await pIS.locator('[data-testid=link-status]').innerText().catch(() => '')
+  await shot(pIS, 'oo_01_send_link_template')
+  const sent1 = await inPage(pIS, (db, S, eid) => db.wa.filter((m) => m.meetEventId === eid).map((m) => ({ to: m.mobile, template: m.template, link: /meet\.example/.test(m.body || '') })), e1.id)
+  // 21 Dec 2026: one click sends the approved meeting template on WhatsApp (even inside the 24-hour window); no raw link in the pop-up
+  check(results, 'OO-01 1-1 Send link: the WhatsApp template, at once', made1.ok && e1.meeting.memberKeys.length === 2 && peopleLine.includes('·') && copyBtn === 1 && rawLink === 0 && /^Join as host/.test(join1.trim()) && stayed1 && toast1 >= 1 && sent1.length === 1 && sent1[0].to === oo.mobiles[0] && sent1[0].template === 'instant_meeting' && sent1[0].link && /Link sent/.test(status1) && /WhatsApp/.test(status1),
+    'meeting with ' + (e1.meeting.memberKeys || []).length + ' people ("' + peopleLine + '"); raw link shown ' + rawLink + '; "' + join1.trim() + '"; stayed1 in the pop-up ' + stayed1 + '; toast ' + toast1 + '; sent ' + JSON.stringify(sent1) + '; status "' + status1.trim() + '"')
 
   // ---- OO-02 an older Video Conference without a link: Create meeting link, then the link row (Join, Copy message, Send)
   const legacy = await inPage(pIS, (db, S, cid) => S('work').createEvent({ type: 'Video Conference', title: 'QA old video call', allDay: false, start: Date.now() + 30 * 3600000, end: Date.now() + 31 * 3600000, clientId: cid, clientNames: [], attendees: [db.sessionUserId], description: '', notifications: [], reminders: [] }).id, oo.id)
@@ -2210,8 +2217,8 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
   await sim('/console/one-to-ones/' + o3.event.meeting.providerId + '/end', { withClient: true, recording: false })
   await inPage(pIS, async (db, S, id) => S('meetings').pullOneToOne(db.events.find((x) => x.id === id)), o3.event.id)
   await go(pIS, P, '/record/' + oo.id + '?tab=events&event=' + o3.event.id, 2500)
-  const w3 = { same: await pIS.locator('[data-testid=meeting-over]').count(), inert: (await pIS.locator('[data-testid=event-when]').getAttribute('inert')) !== null, notify: await pIS.getByRole('dialog').getByText('Notifications').count(), upload: await pIS.locator('[data-testid=upload-open]').count(), auto: await pIS.locator('[data-testid=recording-auto]').innerText().catch(() => '') }
-  await pIS.locator('[data-testid=recording-open]').click(); await sleep(700) // "Details": who joined, in the Recording pop-up
+  const w3 = { same: await pIS.locator('[data-testid=meeting-over]').count(), inert: (await pIS.locator('[data-testid=event-when]').getAttribute('inert')) !== null, notify: await pIS.getByRole('dialog').getByText('Notifications').count(), upload: await pIS.locator('[data-testid=upload-open]').count(), none: await pIS.locator('[data-testid=recording-none]').count(), uploadBtn: (await pIS.locator('[data-testid=recording-open]').innerText().catch(() => '')).trim() }
+  await pIS.locator('[data-testid=recording-details]').click(); await sleep(700) // "Details": who joined, in the Recording pop-up
   w3.when = await pIS.locator('[data-testid=recording-dialog]').innerText().catch(() => '')
   await pIS.locator('[data-testid=recording-close]').click(); await sleep(400)
   await pIS.locator('[data-testid=event-description] textarea, textarea[data-testid=event-description]').first().fill('Client asked for the FD ladder.')
@@ -2220,8 +2227,349 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
   const saved3 = await inPage(pIS, (db, S, id) => { const e = db.events.find((x) => x.id === id); return { out: e.meeting.outcome?.value, desc: e.description } }, o3.event.id)
   await shot(pIS, 'r2_03_one_wrapup')
   await pIS.keyboard.press('Escape'); await sleep(300)
-  check(results, 'R2-03 after a 1-1 meeting', w3.same === 1 && w3.inert && w3.notify === 0 && w3.upload === 0 && /Google Meet records this meeting/.test(w3.auto) && /IST/.test(w3.when) && /Client: joined/.test(w3.when) && pre3 && saved3.desc === 'Client asked for the FD ladder.',
-    `same form ${w3.same}, time greyed out ${w3.inert}, no notifications ${w3.notify === 0}, upload ${w3.upload}; recording: "${w3.auto}"; pop-up "${w3.when.replace(/\s+/g, ' ').slice(0, 90)}"; no outcome ${pre3}; saved "${saved3.desc}"`)
+  check(results, 'R2-03 after a 1-1 meeting', w3.same === 1 && w3.inert && w3.notify === 0 && w3.upload === 0 && w3.none === 1 && w3.uploadBtn === 'Upload recording' && /IST/.test(w3.when) && /Client: Attended \d+ min/.test(w3.when) && pre3 && saved3.desc === 'Client asked for the FD ladder.',
+    `same form ${w3.same}, time greyed out ${w3.inert}, no notifications ${w3.notify === 0}, upload ${w3.upload}; recording: Not available ${w3.none === 1}, then "${w3.uploadBtn}" (V4 §4.3); pop-up "${w3.when.replace(/\s+/g, ' ').slice(0, 90)}"; no outcome ${pre3}; saved "${saved3.desc}"`)
+}
+
+// ================================================================ Meetings V4 (registration, live board, API alignment): V4-01 … V4-12
+if (PHASE >= 2) {
+  // the demo-clock test closed the shared tabs: fresh ones
+  const pA = await openAs(browser, P, 'MHF500001', problems, 'P-Admin-v4'); const pIS = await openAs(browser, P, 'MHF500007', problems, 'P-IS-v4')
+  const H = 3600000
+  const T = await import('../packages/core-ui/src/meet/time.js')
+  const refresh = async () => { for (const pg of [pA, pIS]) await inPage(pg, async (db, S) => S('meetings').refreshMeets()) }
+  const inpOf = (id) => pIS.locator(`[data-testid=${id}] input, input[data-testid=${id}]`).first()
+  const dlgOf = () => pIS.getByRole('dialog').filter({ has: pIS.locator('[data-testid=register-dialog]') })
+  const optsOf = (id) => pIS.locator(`[data-testid=${id}] option`).evaluateAll((els) => els.filter((e) => e.value).map((e) => ({ v: e.value, t: e.textContent.trim(), off: e.disabled, g: e.parentElement?.label || '' })))
+  const v4m = (await meetP('POST', '/meet/bulk', { ...simBody(bm('QA V4 meet', Date.now() + 3 * DAY + 2 * H)), schedule: [] }, 'Admin')).data
+  await refresh()
+  // a group of John's: three people, two approved emails each (V4 §8: 6 emails in the list)
+  const g = await inPage(pIS, (db) => {
+    const ok = (x) => x.assignedTo === 'u_is1' && ['Prospect', 'Lead'].includes(x.stage) && x.members.filter((m) => !m.investor).length >= 3 && !x.callBlocked && !x.ownershipPending && !db.events.some((e) => e.type === 'Bulk Meet' && e.clientId === x.id && !e.cancelled)
+    // earlier tests used the free groups: any group of John's with 3 people will do (a Bulk Meet event is per meet)
+    const ok2 = (x) => x.assignedTo === 'u_is1' && ['Prospect', 'Lead'].includes(x.stage) && x.members.filter((m) => !m.investor).length >= 3 && !x.callBlocked && !x.ownershipPending
+    const ok3 = (x) => x.assignedTo === 'u_is1' && ['Prospect', 'Lead'].includes(x.stage) && x.members.filter((m) => !m.investor).length >= 1 && !x.callBlocked && !x.ownershipPending
+    const c = db.clients.find(ok) || db.clients.find(ok2) || db.clients.find(ok3)
+    for (let n = c.members.filter((m) => !m.investor).length; n < 3; n++) c.members.push({ key: 'v4m' + n, first_name: ['Neha', 'Dhruv', 'Asha'][n], last_name: 'Qa', relationship: 'Child', emails: [], contacts: [] })
+    const all = c.members.filter((m) => !m.investor); const ms = all.slice(0, 3)
+    all.forEach((m, i) => { m.noMeetInvites = false; if (i >= 3) m.emails = [] })
+    ms.forEach((m, i) => { if (!m.last_name) m.last_name = 'Qa'; m.emails = [0, 1].map((j) => ({ id: `v4-${i}-${j}`, type: 'Personal', email: `v4.${c.id.slice(-5).toLowerCase()}.${i}.${j}@examplemail.in` })) })
+    return { id: c.id, keys: ms.map((m) => m.key), full: ms.map((m) => [m.first_name, m.middle_name, m.last_name].filter(Boolean).join(' ')), names: ms.map((m) => [m.first_name, [m.middle_name, m.last_name].filter(Boolean).join(' ')]), emails: ms.map((m) => m.emails.map((e) => e.email)) }
+  })
+  await inPage(pIS, async (db, S, cid, mid) => S('meetings').addToBulkMeet({ clientId: cid, meetId: mid }), g.id, v4m.meetId)
+  const ev = await inPage(pIS, (db, S, cid, mid) => S('meetings').bulkMeetEventOf(mid, cid)?.id, g.id, v4m.meetId)
+  const openEv = async (page = pIS) => { await go(page, P, `/record/${g.id}?tab=events&event=${ev}`, 2000); await page.locator('[data-testid=bulk-event]').waitFor({ timeout: 8000 }).catch(() => {}) }
+  const bodies = [] // every registration the website sends to the meeting service (V4 §8 test 4)
+  pIS.on('request', (r) => { if (r.method() === 'POST' && /\/meet\/bulk\/[^/]+\/registrants$/.test(r.url())) bodies.push(r.postData() || '') })
+  const [k0, k1, k2] = g.keys
+
+  // ---- V4-01 register one: names prefilled and editable, every email of the group in the list, no email box, no mobile field
+  await openEv()
+  await pIS.locator(`[data-testid=bulk-register-${k0}]`).click(); await sleep(600)
+  const text1 = await dlgOf().innerText().catch(() => '')
+  const opts1 = await optsOf('register-email').catch(() => [])
+  const pre1 = { first: await inpOf('register-first').inputValue().catch(() => ''), last: await inpOf('register-last').inputValue().catch(() => ''), email: await pIS.locator('[data-testid=register-email]').inputValue().catch(() => '') }
+  const typing1 = await dlgOf().locator('input[type=email]').count(); const mobile1 = /mobile|phone/i.test(text1) || (await dlgOf().locator('input[type=tel]').count()) > 0
+  await inpOf('register-first').fill('')
+  await pIS.locator('[data-testid=register-save]').click(); await sleep(300)
+  const needFirst = await dlgOf().getByText('Enter a first name.').count()
+  await inpOf('register-first').fill('Rahul-QA')
+  await shot(pIS, 'v4_01_register_one')
+  await pIS.locator('[data-testid=register-save]').click(); await sleep(2200)
+  const gone1 = (await pIS.locator('[data-testid=register-dialog]').count()) === 0
+  const st1 = await pIS.locator(`[data-testid=bulk-status-${k0}]`).innerText().catch(() => '')
+  const saved1 = await inPage(pIS, (db, S, cid, mid, k) => { const i = db.meetInvites.find((x) => x.clientId === cid && x.meetId === mid && x.memberKey === k && x.state === 'active'); const m = db.clientById(cid).members.find((x) => x.key === k); return { first: i?.firstName, last: i?.lastName, email: i?.email, recordFirst: m.first_name } }, g.id, v4m.meetId, k0)
+  const simReg1 = (await api(SIM, 'GET', '/console/state')).data.registrations.find((r) => r.email === saved1.email)
+  check(results, 'V4-01 register one person', pre1.first === g.names[0][0] && pre1.last === g.names[0][1] && opts1.length === 6 && g.emails[0].includes(opts1[0]?.v) && g.emails[0].includes(opts1[1]?.v) && /Primary/.test(opts1[0]?.g || '') && pre1.email === g.emails[0][0]
+      && typing1 === 0 && !mobile1 && /Register for Zoom/.test(text1) && /Registration closes/.test(text1) && needFirst === 1 && gone1 && /Link not sent/.test(st1)
+      && saved1.first === 'Rahul-QA' && saved1.recordFirst === g.names[0][0] && simReg1?.firstName === 'Rahul-QA' && simReg1?.lastName === g.names[0][1],
+    `prefilled "${pre1.first}" "${pre1.last}", email ${pre1.email}; list ${opts1.length} emails (${opts1.map((o) => o.v.split('@')[0] + ' [' + o.g + ']').join(', ')}); email box ${typing1}, mobile field ${mobile1}; empty first name → "Enter a first name." ${needFirst}; registered as "${saved1.first} ${saved1.last}" (record keeps "${saved1.recordFirst}"; Zoom got "${simReg1?.firstName} ${simReg1?.lastName}"); row "${st1}"`)
+
+  // ---- V4-02 an email used for another person of the group is shown but can't be picked: "Used for …"
+  await pIS.locator(`[data-testid=bulk-register-${k1}]`).click(); await sleep(600)
+  const opts2 = await optsOf('register-email').catch(() => [])
+  const used2 = opts2.find((o) => o.v === saved1.email)
+  const pre2 = await pIS.locator('[data-testid=register-email]').inputValue().catch(() => '')
+  await shot(pIS, 'v4_02_used_for')
+  await dlgOf().getByRole('button', { name: 'Cancel' }).click().catch(() => {}); await sleep(400)
+  check(results, 'V4-02 email used for another person', !!used2 && used2.off && used2.t === `${saved1.email} – Used for ${g.full[0]}` && pre2 === g.emails[1][0] && opts2.filter((o) => !o.off).length === 5,
+    `"${used2?.t}" disabled ${used2?.off}; preselected their own ${pre2}; pickable ${opts2.filter((o) => !o.off).length} of ${opts2.length}`)
+
+  // ---- V4-03 Register selected: the same email twice is blocked ("Used twice"); a partial failure keeps only the failed row
+  await meetP('POST', `/meet/bulk/${v4m.meetId}/registrants`, { firstName: 'Someone', lastName: 'Else', email: g.emails[2][1], externalRef: 'prospect:QA-OTHER:x' }) // that email is taken at Zoom
+  await pIS.locator(`[data-testid=bulk-pick-${k1}]`).click(); await pIS.locator(`[data-testid=bulk-pick-${k2}]`).click(); await sleep(200)
+  const selLabel = await pIS.locator('[data-testid=bulk-register-selected]').innerText().catch(() => '')
+  await pIS.locator('[data-testid=bulk-register-selected]').click(); await sleep(600)
+  await pIS.locator(`[data-testid=register-email-${k2}]`).selectOption(g.emails[1][0]); await sleep(200)
+  const twice = [await pIS.locator(`[data-testid=register-row-error-${k1}]`).innerText().catch(() => ''), await pIS.locator(`[data-testid=register-row-error-${k2}]`).innerText().catch(() => '')]
+  const sent0 = bodies.length
+  await pIS.locator('[data-testid=register-save]').click(); await sleep(700)
+  const blocked = bodies.length === sent0
+  await pIS.locator(`[data-testid=register-email-${k2}]`).selectOption(g.emails[2][1]); await sleep(200)
+  const saveLabel = await pIS.locator('[data-testid=register-save]').innerText().catch(() => '')
+  await pIS.locator('[data-testid=register-save]').click(); await sleep(2800)
+  const left3 = { k1: await pIS.locator(`[data-testid=register-row-${k1}]`).count(), k2: await pIS.locator(`[data-testid=register-row-${k2}]`).count(), err: await pIS.locator(`[data-testid=register-row-error-${k2}]`).innerText().catch(() => ''), done: await pIS.locator('[data-testid=register-done]').innerText().catch(() => '') }
+  await shot(pIS, 'v4_03_partial')
+  await dlgOf().getByRole('button', { name: 'Cancel' }).click().catch(() => {}); await sleep(400)
+  check(results, 'V4-03 register selected: duplicate blocked, failed row kept', /Register selected \(2\)/.test(selLabel) && twice.every((t) => t === 'Used twice') && blocked && saveLabel.trim() === 'Register 2'
+      && left3.k1 === 0 && left3.k2 === 1 && /already registered for this meet/.test(left3.err) && left3.done.includes(g.full[1]),
+    `"${selLabel.trim()}"; same email twice: "${twice.join('" / "')}", nothing sent ${blocked}; "${saveLabel.trim()}" → registered row gone ${left3.k1 === 0}, failed row kept ${left3.k2 === 1} ("${left3.err}"); "${left3.done}"`)
+
+  // ---- V4-04 no registration request carries a phone or mobile number: only first name, last name, email, externalRef
+  const keys4 = bodies.map((b) => { try { return Object.keys(JSON.parse(b)).sort().join(',') } catch { return '?' } })
+  check(results, 'V4-04 no phone sent to the meeting service', bodies.length >= 2 && bodies.every((b) => !/phone|mobile/i.test(b)) && keys4.every((k) => k === 'email,externalRef,firstName,lastName'),
+    `${bodies.length} registration requests; fields ${[...new Set(keys4)].join(' | ')}`)
+
+  // ---- V4-11 a phone (390 px): the group's bulk meet and the Register dialog fit without sideways scrolling; the dialog fills the screen
+  {
+    const ph = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage()
+    await (await import('./lib.mjs')).login(ph, P, 'MHF500007')
+    await openEv(ph)
+    const over = async () => ph.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    const o1 = await over()
+    const btn = ph.locator(`[data-testid=bulk-register-${k2}]`)
+    let o2 = 0; let full = false
+    if (await btn.count()) { await btn.click(); await sleep(600); o2 = await over(); full = await ph.locator('.dialog-content:has([data-meet-dialog])').evaluate((e) => Math.round(e.getBoundingClientRect().width) >= window.innerWidth - 1).catch(() => false) }
+    await go(ph, P, `/events?view=bulk&meet=${v4m.meetId}`, 2000)
+    const o3 = await over()
+    await ph.screenshot({ path: `${SHOTS}/meet_v4_11_phone.png` })
+    await ph.context().close()
+    check(results, 'V4-11 no sideways scrolling at 390 px', o1 <= 1 && o2 <= 1 && o3 <= 1 && full, `overflow: group's bulk meet ${o1} px, Register dialog ${o2} px (full screen ${full}), Events → Bulk Meet ${o3} px`)
+  }
+
+  // ---- V4-06 one way to say "how long ago": 2 days, never thousands of minutes
+  const now6 = Date.now()
+  const rt = { a: T.relativeTime(now6 - 20 * 1000, now6), b: T.relativeTime(now6 - 5 * 60000, now6), c: T.relativeTime(now6 - 3 * H, now6), d: T.relativeTime(now6 - 2 * DAY - H, now6), e: T.relativeTime(now6 - 9907 * 60000, now6), f: T.relativeTime(now6 - 20 * DAY, now6) }
+  const live6 = await inPage(pIS, (db, S, n) => { const L = S('meetings'); return L.lastActionOf({ lastCall: { at: n - 2 * 86400000 - 60000, by: 'James Wilson', connected: false }, note: { text: 'Not answering' } }, n) }, now6)
+  const src6 = ['prospect-dms', 'investor-dms'].flatMap((a) => fs.readdirSync(path.join(QA_DIR, '..', 'apps', a, 'src', 'components', 'meetings')).map((f) => fs.readFileSync(path.join(QA_DIR, '..', 'apps', a, 'src', 'components', 'meetings', f), 'utf8'))).filter((t) => /min ago/.test(t)).length
+  check(results, 'V4-06 relative times', rt.a === 'just now' && rt.b === '5 min ago' && rt.c === '3 h ago' && rt.d === '2 days ago' && rt.e === '6 days ago' && /^\d{1,2} [A-Z][a-z]{2}/.test(rt.f) && live6 === 'Called 2 days ago · James Wilson · Not answering' && src6 === 0,
+    `${Object.values(rt).join(' · ')}; live board "${live6}"; meeting screens with their own "min ago" ${src6}`)
+
+  // ---- V4-10 1-1: Join as host before; after, a guest Google Meet couldn't tie to the client: Confirm it was the client / Not the client
+  const one = await inPage(pIS, async (db, S, cid) => S('meetings').createOneToOneEvent({ clientId: cid, kind: 'one_now', duration: 30, memberKey: db.clientById(cid).members[0].key, attendees: [], sendClientInvite: false }), g.id)
+  await go(pIS, P, `/record/${g.id}?tab=events&event=${one.event.id}`, 1800)
+  const join10 = await pIS.locator('[data-testid=meet-join]').innerText().catch(() => '')
+  const pid10 = await pIS.evaluate((id) => window.__qa.db.events.find((x) => x.id === id).meeting.providerId, one.event.id)
+  await sim(`/console/one-to-ones/${pid10}/end`, { withClient: true, clientSignedIn: false, recording: true })
+  await inPage(pIS, async (db, S, eid) => S('meetings').pullOneToOne(db.events.find((x) => x.id === eid)), one.event.id)
+  await go(pIS, P, `/record/${g.id}?tab=events&event=${one.event.id}`, 1800)
+  const ask10 = await pIS.locator('[data-testid=one-client-joined]').innerText().catch(() => '')
+  const btns10 = [await pIS.locator('[data-testid=one-client-yes]').innerText().catch(() => ''), await pIS.locator('[data-testid=one-client-no]').innerText().catch(() => '')]
+  await shot(pIS, 'v4_10_guest')
+  await pIS.locator('[data-testid=one-client-no]').click().catch(() => {}); await sleep(500)
+  const no10 = await pIS.locator('[data-testid=one-client-joined]').innerText().catch(() => '')
+  const st10 = await inPage(pIS, (db, S, eid) => db.events.find((x) => x.id === eid).meeting.attendance.client.joined, one.event.id)
+  await pIS.keyboard.press('Escape'); await sleep(300)
+  check(results, 'V4-10 1-1 guest: confirm or not the client', join10.trim() === 'Join as host' && /^Client joined as guest \('.+'\) · \d+ min$/.test(ask10.trim()) && btns10[0] === 'Confirm it was the client' && btns10[1] === 'Not the client' && /^Client didn't join · '.+' was not the client$/.test(no10.trim()) && st10 === false,
+    `before: "${join10.trim()}"; after: "${ask10.trim()}" [${btns10.join(' | ')}] → Not the client: "${no10.trim()}" (joined ${st10})`)
+
+  // ---- V4-05 / V4-07 the live board at 1440 px: one line per person (< 60 px), the actions start at the same x; a timeline only while live
+  await sim(`/console/meets/${v4m.meetId}/start`, { minutesAgo: 12 }); await refresh()
+  await go(pIS, P, `/events?view=bulk&meet=${v4m.meetId}`, 1500)
+  await pIS.locator('[data-testid^=live-row-]').first().waitFor({ timeout: 15000 }).catch(() => {})
+  await sleep(800)
+  const rows5 = await pIS.locator('[data-testid^=live-row-]').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); const act = e.lastElementChild.getBoundingClientRect(); const call = e.querySelector('[data-testid^=live-call-]')?.getBoundingClientRect(); return { h: Math.round(r.height), ax: Math.round(act.left), cx: call ? Math.round(call.left) : null } }))
+  const top5 = await pIS.locator('[data-testid=live-topbar]').evaluate((e) => ({ h: Math.round(e.getBoundingClientRect().height), t: e.innerText })).catch(() => ({ h: 0, t: '' }))
+  const tl7a = await pIS.locator('[data-testid=live-timeline]').count()
+  // one scrollbar: the page itself never scrolls, only the list; the column titles are not see-through
+  const scroll5 = await pIS.evaluate(() => { const d = document.scrollingElement; const h = document.querySelector('[data-testid=live-list] [aria-hidden=true].sticky'); return { page: d.scrollHeight - d.clientHeight, bg: h ? getComputedStyle(h).backgroundColor : '' } })
+  await shot(pIS, 'v4_05_live_board')
+  const cx = rows5.map((r) => r.cx).filter((x) => x != null)
+  check(results, 'V4-05 live board: one line per person, actions aligned', rows5.length >= 2 && rows5.every((r) => r.h < 60) && new Set(rows5.map((r) => r.ax)).size === 1 && (cx.length ? new Set(cx).size === 1 : true) && top5.h <= 40 && /Started .* · \d+ min in .*Updated/.test(top5.t.replace(/\s+/g, ' ')) && scroll5.page <= 0 && !/rgba\(0, 0, 0, 0\)|transparent/.test(scroll5.bg || 'transparent'),
+    `${rows5.length} rows, heights ${[...new Set(rows5.map((r) => r.h))].join('/')} px; actions at x ${[...new Set(rows5.map((r) => r.ax))].join('/')}; Call at x ${[...new Set(cx)].join('/') || '–'}; page scroll ${scroll5.page} px; titles ${scroll5.bg}; top bar ${top5.h} px "${top5.t.replace(/\s+/g, ' ').slice(0, 120)}"`)
+
+  // ---- V4-08 / V4-09 after the end: "Preparing attendance…" until Zoom's list is in; the recording Processing → Ready, with a transcript
+  await sim('/console/timing', { attendanceDelaySec: 15, recordingDelaySec: 30 })
+  await sim(`/console/meets/${v4m.meetId}/end`, { unmatched: [], recording: true })
+  await refresh()
+  await openEv()
+  const prep8 = await pIS.locator('[data-testid=bulk-preparing]').innerText().catch(() => '')
+  const tl7b = await pIS.locator('[data-testid=live-timeline]').count()
+  await pIS.locator('[data-testid=bulk-preparing]').waitFor({ state: 'detached', timeout: 45000 }).catch(() => {})
+  await sleep(800)
+  const att8 = await pIS.locator(`[data-testid=bulk-attended-${k0}]`).innerText().catch(() => '')
+  const prepGone = (await pIS.locator('[data-testid=bulk-preparing]').count()) === 0
+  await shot(pIS, 'v4_08_attendance')
+  await go(pIS, P, `/events?view=bulk&meet=${v4m.meetId}`, 1500)
+  const tl7c = await pIS.locator('[data-testid=live-timeline]').count()
+  check(results, 'V4-08 preparing attendance, then the results', /Preparing attendance… \(usually 2 minutes\)/.test(prep8) && prepGone && /^(Attended \d+ min|Absent|Not known yet)/.test(att8.trim()),
+    `right after the end: "${prep8.trim()}"; then "${att8.trim()}"`)
+  check(results, 'V4-07 timeline only while live', tl7a >= 2 && tl7b === 0 && tl7c === 0, `live board ${tl7a} timelines; after the end: group ${tl7b}, Events → Bulk Meet ${tl7c}`)
+  await go(pA, P, `/bulk-meets/${v4m.meetId}?tab=recording`, 1500)
+  const proc9 = await pA.locator('[data-testid=recording-processing]').innerText().catch(() => '')
+  await pA.locator('[data-testid=transcript-open]').first().waitFor({ timeout: 60000 }).catch(() => {})
+  const players9 = await pA.locator('[data-testid=media-player]').count()
+  await pA.locator('[data-testid=transcript-open]').first().click().catch(() => {}); await sleep(1200)
+  const lines9 = await pA.locator('[data-testid=transcript-lines] li').count()
+  await pA.locator('[data-testid=transcript-search] input, input[data-testid=transcript-search]').first().fill('zzzz-nothing').catch(() => {}); await sleep(300)
+  const none9 = await pA.locator('[data-testid=transcript-lines]').innerText().catch(() => '')
+  await pA.locator('[data-testid=transcript-search] input, input[data-testid=transcript-search]').first().fill('').catch(() => {})
+  await shot(pA, 'v4_09_transcript')
+  const [dl] = await Promise.all([pA.waitForEvent('download', { timeout: 8000 }).catch(() => null), pA.locator('[data-testid=transcript-download]').click().catch(() => {})])
+  const dlName = dl ? dl.suggestedFilename() : ''
+  const dlText = dl ? fs.readFileSync(await dl.path(), 'utf8') : ''
+  await pA.keyboard.press('Escape'); await sleep(300)
+  check(results, 'V4-09 recording Processing → Ready, transcript', /The recording is being processed\. It usually takes up to an hour\./.test(proc9) && players9 >= 1 && lines9 >= 3 && /No line matches your search/.test(none9) && /\.vtt$/.test(dlName) && /^WEBVTT/.test(dlText),
+    `first "${proc9.trim()}"; then ${players9} player(s); transcript ${lines9} lines, search "zzzz" → "${none9.trim()}"; Download ${dlName} (${dlText.length} bytes)`)
+  await sim('/console/timing', { attendanceDelaySec: 0, recordingDelaySec: 0 })
+
+  // ---- V4-12 Zoom's limit: Admin is warned from 4,800 registrations; at 4,999 registering answers "full"
+  const lim = (await meetP('POST', '/meet/bulk', { ...simBody(bm('QA V4 full meet', Date.now() + 4 * DAY)), schedule: [] }, 'Admin')).data
+  await sim(`/console/meets/${lim.meetId}/fill`, { to: 4990 }); await refresh()
+  await go(pA, P, `/bulk-meets/${lim.meetId}`, 1500)
+  const warn12 = await pA.locator('[data-testid=meet-near-limit]').innerText().catch(() => '')
+  await sim(`/console/meets/${lim.meetId}/fill`, { to: 4999 })
+  const full12 = await meetP('POST', `/meet/bulk/${lim.meetId}/registrants`, { firstName: 'Late', lastName: 'Comer', email: `late.${Date.now()}@examplemail.in`, externalRef: 'prospect:QA-LATE:x' })
+  check(results, 'V4-12 close to Zoom\'s limit of 4,999', /Close to Zoom's limit of 4,999 registrations\./.test(warn12) && full12.status === 409 && full12.data?.code === 'REGISTRATION_CLOSED',
+    `meet page: "${warn12.trim()}"; the 5,000th registration: ${full12.status} ${full12.data?.code} "${full12.data?.message}"`)
+  await sim(`/console/meets/${lim.meetId}/cancel`, { reason: 'QA tidy-up', notice: { send: false } })
+
+  // ================================================================ product owner's review, 21 Dec 2026: R21-01 … R21-04
+  {
+    const rm = (await meetP('POST', '/meet/bulk', { ...simBody(bm('QA R21 meet', Date.now() + 5 * DAY)), schedule: [] }, 'Admin')).data
+    await refresh()
+    await inPage(pIS, async (db, S, cid, mid, keys) => S('meetings').createMonthlyEvent({ clientId: cid, meetId: mid, memberKeys: keys }), g.id, rm.meetId, [k0, k1, k2])
+    const evR = await inPage(pIS, (db, S, cid, mid) => S('meetings').bulkMeetEventOf(mid, cid)?.id, g.id, rm.meetId)
+    const openR = async () => { await go(pIS, P, `/record/${g.id}?tab=events&event=${evR}`, 2000); await pIS.locator('[data-testid=bulk-event]').waitFor({ timeout: 8000 }).catch(() => {}) }
+    const activeOf = (k) => inPage(pIS, (db, S, cid, mid, key) => db.meetInvites.filter((i) => i.clientId === cid && i.meetId === mid && i.memberKey === key && i.state === 'active').length, g.id, rm.meetId, k)
+
+    // ---- R21-01 before the meet: remove one person (⋯ on their row) and the others stay; the family as a whole from ⋯ at the top
+    await openR()
+    await pIS.locator(`[data-testid=bulk-rowmore-${k0}]`).click(); await sleep(300)
+    const items1 = await pIS.getByRole('menuitem').allInnerTexts()
+    await pIS.getByRole('menuitem', { name: 'Remove from this meet' }).click().catch(() => {}); await sleep(300)
+    const ask1 = await pIS.locator('[data-testid=bulk-remove-confirm]').innerText().catch(() => '')
+    await pIS.locator('[data-testid=bulk-remove-yes]').click().catch(() => {}); await sleep(1500)
+    const st1 = { a: await activeOf(k0), b: await activeOf(k1), c: await activeOf(k2), cancelled: await inPage(pIS, (db, S, eid) => !!db.events.find((e) => e.id === eid)?.cancelled, evR) }
+    await pIS.locator('[data-testid=bulk-more]').click().catch(() => {}); await sleep(300)
+    const fam1 = await pIS.getByRole('menuitem').allInnerTexts().catch(() => [])
+    await pIS.keyboard.press('Escape'); await sleep(200)
+    await shot(pIS, 'r21_01_remove_one')
+    await pIS.keyboard.press('Escape'); await sleep(300)
+    check(results, 'R21-01 remove one person, the others stay', items1.some((t) => /Remove from this meet/.test(t)) && /Remove .+ from this meet\? Their link stops working\. The others stay registered\./.test(ask1) && st1.a === 0 && st1.b === 1 && st1.c === 1 && !st1.cancelled && fam1.some((t) => /Remove family from bulk meet/.test(t)),
+      `row menu: ${items1.join(' | ')}; asked "${ask1.trim()}"; after: removed person ${st1.a}, the others ${st1.b} and ${st1.c}, family still in the meet ${!st1.cancelled}; top menu: ${fam1.join(' | ')}`)
+
+    // ---- R21-02 once the meet is live nobody can be removed (no ⋯ at the top, none on the rows)
+    await sim(`/console/meets/${rm.meetId}/start`, { minutesAgo: 6 }); await refresh()
+    await openR()
+    const more2 = await pIS.locator('[data-testid=bulk-more]').count(); const rowMore2 = await pIS.locator('[data-testid^=bulk-rowmore-]').count()
+    const svc2 = await inPage(pIS, async (db, S, eid) => { const e = db.events.find((x) => x.id === eid); return S('meetings').bulkMeetPill(S('meetings').meetById(e.bulkMeetId)).text }, evR)
+    await shot(pIS, 'r21_02_live_no_remove')
+    await pIS.keyboard.press('Escape'); await sleep(300)
+    check(results, 'R21-02 live: no removing', svc2 === 'Live' && more2 === 0 && rowMore2 === 0, `meet ${svc2}; ⋯ at the top ${more2}, on the rows ${rowMore2}`)
+
+    // ---- R21-03 the live board leaves the room to the people: the meet picker on the Events tab row, status and groups on one
+    // line, no "Not trackable" group, only the list scrolls
+    await go(pIS, P, `/events?view=bulk&meet=${rm.meetId}`, 1500)
+    await pIS.locator('[data-testid^=live-row-]').first().waitFor({ timeout: 15000 }).catch(() => {}); await sleep(600)
+    const lay3 = await pIS.evaluate(() => {
+      const q = (x) => document.querySelector(x); const top = (x) => Math.round(q(x)?.getBoundingClientRect().top ?? -1); const d = document.scrollingElement
+      return { pickerOnTabs: !!q('#events-view-tools [data-testid=bulk-view-meet]'), tabsTop: top('[data-testid=events-view-bulk]'), pickerTop: top('[data-testid=bulk-view-meet]'), listTop: top('[data-testid=live-list]'), barH: Math.round(q('[data-testid=live-topbar]')?.getBoundingClientRect().height ?? 0), untracked: document.querySelectorAll('[data-testid=live-filter-untracked]').length, page: d.scrollHeight - d.clientHeight, vh: innerHeight }
+    })
+    await shot(pIS, 'r21_03_live_board')
+    check(results, 'R21-03 live board: room for the people', lay3.pickerOnTabs && Math.abs(lay3.pickerTop - lay3.tabsTop) <= 8 && lay3.listTop > 0 && lay3.listTop <= 200 && lay3.barH <= 40 && lay3.untracked === 0 && lay3.page <= 0,
+      `picker on the tab row ${lay3.pickerOnTabs} (tabs y ${lay3.tabsTop}, picker y ${lay3.pickerTop}); the list starts at y ${lay3.listTop} of ${lay3.vh}; top bar ${lay3.barH} px; "Not trackable" ${lay3.untracked}; page scroll ${lay3.page} px`)
+
+    // ---- R21-04 after the meet: a reason typed for someone absent is saved with Save in the footer, where Close was
+    await sim(`/console/meets/${rm.meetId}/end`, { unmatched: [], recording: false }); await refresh()
+    await inPage(pIS, async (db, S, mid, key) => { await S('meetings').pullMeet(mid); const i = db.meetInvites.find((x) => x.meetId === mid && x.memberKey === key && x.state === 'active'); if (i) i.attendance = { ...(i.attendance || {}), attended: false, minutes: 0, sessions: [] } }, rm.meetId, k1)
+    await openR()
+    await pIS.locator(`[data-testid=bulk-reason-pick-${k1}]`).click().catch(() => {}); await sleep(300)
+    await pIS.getByRole('menuitem', { name: 'Other…' }).click().catch(() => {}); await sleep(300)
+    await pIS.locator(`[data-testid=bulk-reason-other-${k1}] input`).fill('Had a family function').catch(() => {}); await sleep(300)
+    const dlg4 = pIS.getByRole('dialog').filter({ has: pIS.locator('[data-testid=bulk-event]') })
+    const save4 = await dlg4.locator('[data-testid=bulk-reasons-save]').isVisible().catch(() => false)
+    const close4 = await dlg4.getByRole('button', { name: 'Close', exact: true }).count()
+    const otherW = await pIS.locator(`[data-testid=bulk-reason-other-${k1}]`).evaluate((e) => { const d = e.closest('[role=dialog]') || document.body; return { w: Math.round(e.getBoundingClientRect().right), dw: Math.round(d.getBoundingClientRect().right) } }).catch(() => ({ w: 0, dw: 0 }))
+    await shot(pIS, 'r21_04_reason_save')
+    await dlg4.locator('[data-testid=bulk-reasons-save]').click().catch(() => {}); await sleep(600)
+    const saved4 = await inPage(pIS, (db, S, mid, key) => db.meetInvites.find((x) => x.meetId === mid && x.memberKey === key && x.state === 'active')?.liveNote?.text || '', rm.meetId, k1)
+    const closeBack = await dlg4.getByRole('button', { name: 'Close', exact: true }).count()
+    await pIS.keyboard.press('Escape'); await sleep(300)
+    check(results, 'R21-04 reason saved from the footer', save4 && close4 === 0 && otherW.w > 0 && otherW.w <= otherW.dw && saved4 === 'Had a family function' && closeBack === 1,
+      `while typing: Save in the footer ${save4}, Close ${close4}; the reason box ends at x ${otherW.w} inside the dialog (${otherW.dw}); saved "${saved4}"; then Close is back ${closeBack === 1}`)
+
+    // ---- R21-05 "Bulk Meet" as an event type: pick the meet, Add to bulk meet → the family's Bulk Meet event opens to register
+    const nm = (await meetP('POST', '/meet/bulk', { ...simBody(bm('QA R21 type meet', Date.now() + 6 * DAY)), schedule: [] }, 'Admin')).data
+    await refresh()
+    await go(pIS, P, `/record/${g.id}?tab=events`, 1500)
+    await pIS.getByRole('button', { name: 'Schedule an Event' }).click(); await sleep(700)
+    await pIS.locator('[data-testid=event-type]').click(); await sleep(300)
+    const types5 = (await pIS.getByRole('option').allInnerTexts()).map((x) => x.trim())
+    await pIS.getByRole('option', { name: 'Bulk Meet', exact: true }).click().catch(() => {}); await sleep(400)
+    const form5 = await pIS.locator('[data-testid=new-bulk]').isVisible().catch(() => false)
+    const title5 = await pIS.getByRole('dialog').getByPlaceholder('e.g. Portfolio review call').count()
+    await pIS.locator(`[data-testid=new-bulk-${nm.meetId}]`).click().catch(() => {})
+    const btn5 = await pIS.locator('[data-testid=event-submit]').innerText().catch(() => '')
+    await shot(pIS, 'r21_05_bulk_type')
+    await pIS.locator('[data-testid=event-submit]').click().catch(() => {}); await sleep(2500)
+    const made5 = await inPage(pIS, (db, S, cid, mid) => S('meetings').bulkMeetEventOf(mid, cid)?.id || null, g.id, nm.meetId)
+    const opened5 = await pIS.locator('[data-testid=bulk-event]').isVisible().catch(() => false)
+    const reg5 = await pIS.locator('[data-testid^=bulk-register-]').count()
+    await pIS.keyboard.press('Escape'); await sleep(400)
+    check(results, 'R21-05 Bulk Meet as an event type', types5.includes('Bulk Meet') && form5 && title5 === 0 && btn5.trim() === 'Add to bulk meet' && !!made5 && opened5 && reg5 >= 1,
+      `types: ${types5.join(', ')}; the form asks only which meet ${form5 && title5 === 0}; button "${btn5.trim()}"; added ${!!made5}; then the family's bulk meet opened ${opened5} with ${reg5} Register button(s)`)
+
+    // ---- R21-06 the card says the next step: "Nobody registered yet · Register"
+    await go(pIS, P, `/record/${g.id}?tab=events`, 1500)
+    const next6 = await pIS.locator(`[data-testid=record-bulk-${made5}] [data-testid=record-bulk-next]`).innerText().catch(() => '')
+    await shot(pIS, 'r21_06_card_register')
+    check(results, 'R21-06 bulk meet card: register is the next step', /Nobody registered yet/.test(next6) && /Register/.test(next6), `card: "${next6.replace(/\s+/g, ' ').trim()}"`)
+
+    // ---- R21-07 an event someone else created opens read-only (it used to do nothing on a click)
+    const other7 = await inPage(pA, (db, S, cid) => { const now = Date.now(); return window.__qa.s['./services/work.js'].createEvent({ type: 'Call Follow-up', title: 'QA Admin follow-up', allDay: false, start: now + 2 * 3600000, end: now + 2 * 3600000 + 120000, clientId: cid, clientNames: [], attendees: ['u_admin'], description: '' })?.id }, g.id)
+    await pA.evaluate(() => window.__qa.flush())
+    await go(pIS, P, `/record/${g.id}?tab=events`, 1500)
+    await pIS.locator(`[data-testid=event-card-${other7}]`).click().catch(() => {}); await sleep(700)
+    const view7 = await pIS.locator('[data-testid=event-view-only]').count()
+    const inert7 = await pIS.getByRole('dialog').locator('[inert]').count()
+    const save7 = await pIS.locator('[data-testid=event-submit]').count()
+    await shot(pIS, 'r21_07_view_only')
+    await pIS.keyboard.press('Escape'); await sleep(300)
+    check(results, 'R21-07 others\' events open read-only', !!other7 && view7 === 0 && inert7 >= 1 && save7 === 0, `opened read-only ${inert7 >= 1} with no note (${view7}); Update button ${save7}`)
+
+    // ---- R21-09 every bulk meet is its own card on the record (no tick on other events); from Events → Bulk Meet a person's row
+    // opens the record scrolled to that card, highlighted; the latest added event at the top
+    await go(pIS, P, `/record/${g.id}?tab=events`, 1500)
+    await pIS.getByRole('button', { name: 'Schedule an Event' }).click(); await sleep(700)
+    const tick9 = await pIS.locator('[data-testid=bulk-interest], [data-testid^=interest-]').count()
+    await pIS.keyboard.press('Escape'); await sleep(300)
+    await go(pIS, P, `/events?view=bulk&meet=${nm.meetId}`, 1500)
+    await pIS.locator(`tr[data-client="${g.id}"] td`).first().click().catch(() => {}); await sleep(1500)
+    const at9 = await pIS.evaluate((id) => { const li = document.querySelector(`[data-event-id="${id}"]`); if (!li) return null; const r = li.getBoundingClientRect(); return { url: location.pathname + location.search, inView: r.top >= 0 && r.bottom <= innerHeight, lit: /ring-2/.test(li.className), own: !!li.querySelector(`[data-testid=record-bulk-${id}]`) } }, made5)
+    await shot(pIS, 'r21_09_scrolled_to_card')
+    const order9 = await pIS.evaluate(() => [...document.querySelectorAll('[data-event-id]')].map((li) => li.dataset.eventId))
+    const facts9 = await inPage(pIS, (db, S, cid) => db.events.filter((e) => e.clientId === cid).map((e) => ({ id: e.id, at: e.createdAt || 0 })), g.id)
+    const at9s = order9.map((id) => facts9.find((x) => x.id === id)?.at ?? 0); const newestFirst = at9s.every((t, i) => i === 0 || t <= at9s[i - 1])
+    const endedAbove = false
+    check(results, 'R21-09 bulk meet card: its own item, scrolled to', tick9 === 0 && !!at9 && at9.own && at9.inView && at9.lit && newestFirst,
+      `tick on other events ${tick9}; opened ${at9?.url}: the card in view ${at9?.inView}, highlighted ${at9?.lit}, its own item ${at9?.own}; the latest added at the top ${newestFirst}`)
+
+    // ---- R21-10 everyone from the company on a 1-1 joins as a host: the colleague's notification and event say "Join as host",
+    // the meeting service lists them as co-hosts; a senior who only opens it sees "Join"
+    {
+      const one10 = await inPage(pIS, async (db, S, cid) => S('meetings').createOneToOneEvent({ clientId: cid, kind: 'one_later', start: Date.now() + 28 * 3600000, duration: 30, memberKey: db.clientById(cid).members[0].key, attendees: ['u_is2'], title: 'QA co-host' }), g.id)
+      const note10 = await inPage(pIS, (db, S, eid) => db.notifications.filter((n) => n.code === 'MEET-ADDED' && n.to === 'u_is2' && n.link?.query?.event === eid).map((n) => ({ text: n.text, label: n.action?.label })), one10.event?.id)
+      const sim10 = (await api(SIM, 'GET', '/console/state')).data.oneToOnes.find((o) => o.providerId === one10.event?.meeting?.providerId)
+      const is2mail = await inPage(pIS, (db) => db.userById('u_is2')?.email)
+      check(results, 'R21-10 colleagues on a 1-1 join as hosts', one10.ok && note10.length === 1 && note10[0].label === 'Join as host' && /You join as a host\./.test(note10[0].text) && (sim10?.coHosts || []).includes(is2mail) && (sim10?.coHosts || [])[0] === sim10?.organiser,
+        `notification "${note10[0]?.text}" with "${note10[0]?.label}"; co-hosts at the service ${(sim10?.coHosts || []).join(', ')}`)
+    }
+
+    // ---- R21-08 the meet editor: no Expected audience, no "Preview as"; Review = the meet at a glance + what is ready
+    await go(pA, P, '/bulk-meets', 1200)
+    await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-type]').first().waitFor({ timeout: 8000 })
+    const expected8 = await pA.locator('#bm-expected').count() + await pA.getByText('Expected audience').count()
+    await wizardTopic(pA, 'QA R21 editor')
+    await pA.locator('[data-testid=wizard-next]').click(); await sleep(700)
+    const previewAs8 = await pA.getByText('Preview as').count() + await pA.getByText(/^To Priya/).count()
+    await pA.locator('[data-testid=wizard-next]').click(); await sleep(800)
+    const rev8 = await pA.evaluate(() => { const q = (x) => document.querySelector(x); const c = q('[data-testid=review-checklist]'); const g = q('[data-testid=review-glance]'); return { days: document.querySelectorAll('[data-testid=bm-timeline] > li').length, side: !!(c && g && c.getBoundingClientRect().left > g.getBoundingClientRect().right - 2), ready: c?.innerText.split('\n')[0] || '' } })
+    await shot(pA, 'r21_08_review')
+    await pA.locator('[data-testid=wizard-discard-yes]').click().catch(() => {}); await sleep(600)
+    check(results, 'R21-08 meet editor: fewer fields, clearer review', expected8 === 0 && previewAs8 === 0 && rev8.days >= 2 && rev8.side && /^Ready to create/.test(rev8.ready),
+      `Expected audience ${expected8}; "Preview as" ${previewAs8}; review: timeline in ${rev8.days} day groups, the checklist beside the meet ${rev8.side}, "${rev8.ready}"`)
+  }
 }
 
 await browser.close()

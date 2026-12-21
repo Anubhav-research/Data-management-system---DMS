@@ -2,7 +2,8 @@
 // Right panel, "Broadcast lists" (PROMPT_BROADCAST.md §4.3; V2): the lists this family is in, and which of its people
 // (a person can be in several lists); people still waiting for approval show as "waiting". The list name opens the list;
 // Remove (on hover, always shown on touch screens) takes this family's people out of that list after a confirm: Admin,
-// or whoever works with this client. "+ Add" opens the same dialog as the header "⋯" (primary pre-ticked).
+// or whoever works with this client. "+ Add" is the one place to add this family on a computer (the header "⋯" offers it only on phones, which have no
+// right panel); primary pre-ticked.
 import { ref, computed } from 'vue'
 import { dialog, toast } from 'frappe-ui'
 import { familyLists, removeFamily, canAddFromRecord, canCreateList } from '@/services/broadcasts'

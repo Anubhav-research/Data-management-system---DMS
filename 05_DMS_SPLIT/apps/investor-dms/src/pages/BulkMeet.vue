@@ -5,7 +5,7 @@
 //   Tabs: Overview · Messages · Recording. Per-client details live in Events → Bulk Meet: every number opens it, filtered.
 // Prospect DMS Admin manages the meet; Investor DMS Admin sees it read-only. Nobody else opens this page (9 Dec 2026): the
 // team works in Events → Bulk Meet and plays the recording from the Document Repository, where Admin files it.
-import { computed, ref, watch, onMounted } from 'vue'
+import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Button, Dropdown, FormControl, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
@@ -14,7 +14,9 @@ import CancelMeetDialog from '@/components/meetings/CancelMeetDialog.vue'
 import ScheduleEditor from '@/components/meetings/ScheduleEditor.vue'
 import RecordingList from '@/components/meetings/RecordingList.vue'
 import PersonSelect from '@mh/core-ui/components/PersonSelect.vue'
-import { meetById, refreshMeets, meetFacts, teamRows, ownerRows, meetPickerPeople, canManageBulkMeets, meetLinks, meetStatusOf, pullMeet, recordingsOf, fileMeetRecording, recordingDocName, REC_FOLDER, scheduleStatus, updateMeetSchedule, inviteChoices, loadDirectory, bulkPeopleLink, bulkViewLink, bulkMeetEventsOf, bulkMeetPill, inviterNames } from '@/services/meetings'
+import { meetById, refreshMeets, meetFacts, teamRows, ownerRows, meetPickerPeople, canManageBulkMeets, meetLinks, meetStatusOf, pullMeet, recordingsOf, fileMeetRecording, recordingDocName, REC_FOLDER, scheduleStatus, updateMeetSchedule, inviteChoices, loadDirectory, bulkPeopleLink, bulkViewLink, bulkMeetEventsOf, bulkMeetPill, inviterNames, recordingState, nearRegistrationLimit, attendanceState } from '@/services/meetings'
+import MeetStatusPill from '@mh/core-ui/meet/MeetStatusPill.vue'
+import { meetRange } from '@mh/core-ui/meet/time.js'
 import { isAdmin } from '@/services/access'
 import { audienceLabel, fullDate, clock12, formatMeetingId, WHO_MODES, ITEM_KINDS, dayMonth } from '@mh/core-ui/meet/bulk.js'
 import { funnelOf, qualityOf } from '@mh/core-ui/meet/funnel.js'
@@ -36,18 +38,21 @@ const manage = computed(() => canManageBulkMeets()) // edit / duplicate / cancel
 const status = computed(() => (meet.value ? meetStatusOf(meet.value) : ''))
 const pill = computed(() => bulkMeetPill(meet.value))
 const ended = computed(() => meet.value?.status === 'ended')
-const PILL_TONE = { blue: 'bg-surface-blue-1 text-ink-blue-7', amber: 'bg-surface-amber-1 text-ink-amber-8', green: 'bg-surface-green-1 text-ink-green-7', red: 'bg-surface-red-1 text-ink-red-7', gray: 'bg-surface-gray-2 text-ink-gray-7' }
+// V4 §3.2: the recording's state (Processing → Ready → Not available); V4 §3.5: Admin is told when Zoom's limit is near
+const recState = computed(() => (meet.value && ended.value ? recordingState({ meet: meet.value }) : null))
+const nearLimit = computed(() => admin.value && nearRegistrationLimit(meet.value) && meet.value?.status === 'scheduled')
+const attState = computed(() => (meet.value ? attendanceState(meet.value.meetId) : 'none'))
+// read again while the attendance or the recording is on its way
+let poll = null
+watch(() => ended.value && (attState.value === 'preparing' || recState.value === 'processing'), (on) => { clearInterval(poll); poll = on ? setInterval(() => pullMeet(props.meetId), 15000) : null }, { immediate: true })
+onBeforeUnmount(() => clearInterval(poll))
 
 // ---------------------------------------------------------------- tabs: Overview · Messages · Recording (V3 §9.2)
 const TABS = computed(() => [{ value: 'overview', label: 'Overview' }, ...(admin.value ? [{ value: 'messages', label: 'Messages' }] : []), { value: 'recording', label: 'Recording' }])
 const tab = computed({ get: () => (TABS.value.some((t) => t.value === route.query.tab) ? route.query.tab : 'overview'), set: (v) => router.replace({ query: { tab: v } }) })
 
 // ---------------------------------------------------------------- header facts and joining details
-const when = computed(() => {
-  const m = meet.value; if (!m) return ''
-  const d = new Date(m.start).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
-  return `${d}, ${clock12(m.start).replace(/ (am|pm)$/, (x) => (clock12(m.start + m.duration * 60000).endsWith(x.trim()) ? '' : x))}–${clock12(m.start + m.duration * 60000)} IST`
-})
+const when = computed(() => (meet.value ? meetRange(meet.value.start, meet.value.duration) : ''))
 const whoText = computed(() => {
   const w = meet.value?.whoCanInvite; if (!w) return ''
   if (w.mode === 'all') return 'All employees'
@@ -123,7 +128,7 @@ const time = computed(() => {
   const att = facts.value.filter((f) => f.attended === true)
   const seg = [['Full', (f) => f.level === 'Full', 'bg-surface-green-7'], ['Partial', (f) => f.level === 'Partial', 'bg-surface-green-4'], ['Brief', (f) => f.level === 'Brief', 'bg-surface-amber-4'], ['Not known', (f) => !f.level, 'bg-surface-gray-4']]
     .map(([label, test, cls]) => { const l = att.filter(test); return { label, cls, n: l.length, ids: l.map((x) => x.id), pct: att.length ? (l.length / att.length) * 100 : 0 } })
-  const src = [['Zoom', (f) => f.attended === true && f.attSource === 'tracked'], ['Matched', (f) => f.attended === true && f.attSource === 'confirmed' && !!f.invite.attendance?.matchedName], ['Marked by IS', (f) => f.attended === true && f.attSource === 'confirmed' && !f.invite.attendance?.matchedName], ['To mark', (f) => f.toConfirm]]
+  const src = [['Zoom', (f) => f.attended === true && f.attSource === 'tracked'], ['Matched', (f) => f.attended === true && f.attSource === 'confirmed' && !!f.invite.attendance?.matchedName], ['Marked by IS', (f) => f.attended === true && f.attSource === 'confirmed' && !f.invite.attendance?.matchedName], ['To confirm', (f) => f.toConfirm]]
     .map(([label, test]) => { const l = facts.value.filter(test); return { label, n: l.length, ids: l.map((x) => x.id) } })
   return { total: att.length, seg, src, avg: quality.value.avgMinutes }
 })
@@ -208,10 +213,17 @@ void inviteChoices; void bulkViewLink
         <div>
           <div class="flex flex-wrap items-center gap-2">
             <h1 class="text-xl font-semibold text-ink-gray-9">{{ meet.topic }}</h1>
-            <span class="rounded-full px-2 py-0.5 text-xs" :class="PILL_TONE[pill.tone]" data-testid="meet-status" :title="status">{{ status === 'Cancelled' ? 'Cancelled' : pill.text }}</span>
+            <MeetStatusPill :text="status === 'Cancelled' ? 'Cancelled' : pill.text" :tone="status === 'Cancelled' ? 'cancelled' : pill.tone" :title="status" data-testid="meet-status" />
           </div>
           <p class="mt-0.5 text-base text-ink-gray-7" data-testid="meet-audience">{{ meet.type }} · {{ when }} · {{ audienceLabel(meet.audience) }} · {{ whoText }}</p>
           <p v-if="meet.status === 'cancelled'" class="mt-1 text-sm text-ink-red-7">Cancelled<span v-if="meet.cancelReason">: {{ meet.cancelReason }}</span></p>
+          <!-- V4 §3.5: Zoom allows 4,999 registrations for one meet (all websites together) -->
+          <p v-if="nearLimit" class="mt-1.5 flex items-center gap-2 rounded-6 bg-surface-amber-1 px-3 py-1.5 text-sm text-ink-amber-8" role="status" data-testid="meet-near-limit">
+            <span class="lucide-triangle-alert size-4 shrink-0" aria-hidden="true" />Close to Zoom's limit of 4,999 registrations. {{ Number(meet.registrationCount).toLocaleString('en-IN') }} registered so far.
+          </p>
+          <p v-if="attState === 'preparing'" class="mt-1.5 flex items-center gap-2 text-sm text-ink-gray-7" role="status" data-testid="meet-preparing">
+            <span class="lucide-loader-circle size-4 animate-spin text-ink-gray-5" aria-hidden="true" />Preparing attendance… (usually 2 minutes)
+          </p>
         </div>
         <div class="max-w-2xl rounded-8 border border-outline-gray-2 px-3 py-2.5 text-sm" data-testid="meet-joining">
           <div class="mb-1.5 flex items-center justify-between gap-2"><span class="font-medium text-ink-gray-8">Joining details</span><Button size="sm" label="Copy joining details" icon-left="lucide-copy" data-testid="meet-copy-joining" @click="copy(joiningText, 'Joining details copied')" /></div>
@@ -346,7 +358,7 @@ void inviteChoices; void bulkViewLink
       <section v-else class="space-y-3 px-5 py-4" data-testid="meet-recording">
         <p v-if="!ended" class="text-base text-ink-gray-6">The recording appears here after the meet. Then add it to the Document Repository so the team can play it.</p>
         <template v-else>
-          <RecordingList :meet-id="meet.meetId" empty="No recording has arrived for this meet yet." />
+          <RecordingList :meet-id="meet.meetId" :state="recState" :title="meet.topic" />
           <div v-if="repoDoc" class="flex flex-wrap items-center gap-2 rounded-6 bg-surface-green-1 px-3 py-2 text-sm text-ink-gray-8" data-testid="meet-repo-done">
             <span class="lucide-circle-check size-4 text-ink-green-7" aria-hidden="true" />
             <span class="min-w-0">In the Document Repository as <b class="font-medium">{{ repoDoc.name }}</b> ({{ REC_FOLDER }}). Every employee can play it there.<template v-if="manage"> To rename it, upload an edited version or delete it, use ⋯ on the file there.</template></span>

@@ -243,9 +243,6 @@ const ADMIN = 'u_admin', PRES = 'u_pres', VP = 'u_vp', DAVID = 'u_tl1', JOHN = '
   ncdPeople.push(...take(withWa.filter((p) => !ncdPeople.some((q) => q.clientId === p.clientId)), 18 - ncdPeople.length))
   rememberAll(ncdPeople)
   setClock(istAt(-12, 10, 20)); as(JOHN, () => bc.addPeople(ncd.id, pick(ncdPeople)))
-  // one of them asked on a call not to get broadcasts
-  const optP = ncdPeople.find((p) => p.clientId !== shareC?.id && p.clientId !== asNone?.id && waOf(x.clients.get(p.clientId).members.find((m) => m.key === p.memberKey)))
-  if (optP) { setClock(istAt(-5, 16, 40)); as(JOHN, () => bc.optOut(optP.clientId, optP.memberKey, { source: 'IS', reason: 'Asked on a call not to get offers on WhatsApp or email.' })) }
 
   // ---- RBI Bond – Jan (Directly): 9 people, the family's third person first, two email-only people
   const inNcd = new Set(ncdPeople.map((p) => `${p.clientId}:${p.memberKey}`))

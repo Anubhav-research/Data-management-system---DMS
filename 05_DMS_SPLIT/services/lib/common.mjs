@@ -84,7 +84,9 @@ export function serveFile(req, res, file, mime, extra = {}) {
 /** Tiny router: routes = [[method, /regex/, handler(req,res,match,url)]] */
 export function serve({ name, port, host, routes, onRequest }) {
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url, 'http://x')
+    // A malformed address (LAN scanners send things like /////..%2f..%2fwindows/win.ini) is refused, never a crash.
+    let url
+    try { url = new URL(req.url, 'http://x') } catch { return send(res, 400, { error: 'bad address' }) }
     try {
       if (onRequest && (await onRequest(req, res, url)) === false) return
       for (const [method, re, fn] of routes) {

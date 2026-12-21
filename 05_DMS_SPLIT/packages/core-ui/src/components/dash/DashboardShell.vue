@@ -225,9 +225,9 @@ function scopeTo(uid) { set({ scope: `user:${uid}` }); document.querySelector('[
               <div v-else class="p-1" data-testid="dash-custom">
                 <p class="mb-2 text-sm font-semibold text-ink-gray-9">Custom range</p>
                 <label class="mb-1 block text-xs text-ink-gray-5">From</label>
-                <input v-model="draft.from" type="date" :max="draft.to || today" class="h-8 w-full rounded border-0 bg-surface-gray-2 px-2 text-base text-ink-gray-8 focus:bg-surface-white focus:ring-2 focus:ring-outline-gray-3" data-testid="dash-from" />
+                <input v-model="draft.from" type="date" :max="draft.to || today" class="h-8 w-full rounded border-0 bg-surface-gray-2 px-2 text-base text-ink-gray-8 focus:bg-surface-base focus:ring-2 focus:ring-outline-gray-3" data-testid="dash-from" />
                 <label class="mb-1 mt-2 block text-xs text-ink-gray-5">To</label>
-                <input v-model="draft.to" type="date" :min="draft.from" :max="today" class="h-8 w-full rounded border-0 bg-surface-gray-2 px-2 text-base text-ink-gray-8 focus:bg-surface-white focus:ring-2 focus:ring-outline-gray-3" data-testid="dash-to" />
+                <input v-model="draft.to" type="date" :min="draft.from" :max="today" class="h-8 w-full rounded border-0 bg-surface-gray-2 px-2 text-base text-ink-gray-8 focus:bg-surface-base focus:ring-2 focus:ring-outline-gray-3" data-testid="dash-to" />
                 <p v-if="draftError" class="mt-2 text-xs text-ink-red-6">{{ draftError }}</p>
                 <div class="mt-3 flex justify-end gap-2">
                   <Button label="Back" @click="customOpen = false" />

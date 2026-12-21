@@ -49,7 +49,7 @@ onBeforeUnmount(() => el.value?.pause())
     <audio v-else ref="el" :src="src || undefined" preload="metadata" class="hidden"
       @play="playing = true" @pause="playing = false" @ended="playing = false" @timeupdate="cur = el.currentTime" @loadedmetadata="len = Number.isFinite(el.duration) ? el.duration : len" />
     <div class="flex items-center gap-2 px-2.5 py-2">
-      <button type="button" class="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-gray-7 text-ink-white hover:bg-surface-gray-8 disabled:opacity-60" :aria-label="playing ? 'Pause' : 'Play'" :disabled="busy" data-testid="media-play" @click="toggle">
+      <button type="button" class="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-gray-7 text-white hover:bg-surface-gray-8 disabled:opacity-60" :aria-label="playing ? 'Pause' : 'Play'" :disabled="busy" data-testid="media-play" @click="toggle">
         <span :class="busy ? 'lucide-loader-circle animate-spin' : playing ? 'lucide-pause' : 'lucide-play'" class="size-4" />
       </button>
       <input type="range" min="0" :max="len || 0" step="0.1" :value="cur" class="h-1 min-w-0 flex-1 accent-current" :style="{ '--p': `${pct}%` }" aria-label="Seek" :disabled="!src" @input="seek" />

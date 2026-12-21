@@ -8,9 +8,9 @@ import { Dialog, Button, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import RecordingList from '@/components/meetings/RecordingList.vue'
 import UploadRecording from '@/components/meetings/UploadRecording.vue'
-import { canUploadRecording, canManageEvent, internalPresence, markNoRecording, recordingsOf, recordingNote, eventTypeLabel } from '@/services/meetings'
+import { canUploadRecording, canManageEvent, internalPresence, markNoRecording, recordingsOf, recordingNote, eventTypeLabel, recordingState, isVideoMeeting } from '@/services/meetings'
 import { meetingKind } from '@mh/core-ui/meet/rules.js'
-import { clock12 } from '@mh/core-ui/meet/bulk.js'
+import { meetRange, meetDay, attendedText } from '@mh/core-ui/meet/time.js'
 
 const props = defineProps({ event: { type: Object, required: true }, autoUpload: Boolean })
 const open = defineModel('open', { default: false })
@@ -22,24 +22,21 @@ const everyone = computed(() => (att.value && kind.value === 'internal' ? props.
 const canWork = computed(() => canManageEvent(props.event) && !props.event.cancelled)
 const upload = computed(() => canUploadRecording(props.event))
 const hasRecs = computed(() => recordingsOf({ eventId: props.event.id }).length > 0)
-const when = computed(() => {
-  const e = props.event
-  const d = new Date(e.start).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
-  return e.allDay ? d : `${d}, ${clock12(e.start).replace(/ (am|pm)$/, (x) => (clock12(e.end).endsWith(x.trim()) ? '' : x))}–${clock12(e.end)} IST`
-})
+const when = computed(() => (props.event.allDay ? meetDay(props.event.start) : meetRange(props.event.start, Math.round((props.event.end - props.event.start) / 60000))))
+const recState = computed(() => (isVideoMeeting(props.event) ? recordingState({ event: props.event }) : hasRecs.value ? 'ready' : null))
 const clientJoined = computed(() => {
   const c = att.value?.client; if (!c || kind.value === 'internal') return ''
-  if (c.joined === true) return `joined, ${c.minutes} min of ${att.value.length}`
-  if (c.joined === false) return "didn't join"
-  return `"${c.displayName}" joined for ${c.minutes} min (not confirmed)`
+  if (c.joined === true) return attendedText({ minutes: c.minutes, rejoins: c.rejoins })
+  if (c.joined === false) return c.match === 'name' ? `didn't join ('${c.displayName}' was not the client)` : "didn't join"
+  return `joined as guest ('${c.displayName}') · ${c.minutes} min, not confirmed yet`
 })
 function noRecording() { const r = markNoRecording(props.event.id); if (!r.ok) toast.error(r.message) }
 </script>
 <template>
   <Dialog v-model:open="open" title="Recording" size="xl">
-      <div class="space-y-4 text-base" data-testid="recording-dialog">
+      <div class="space-y-4 text-base" data-meet-dialog data-testid="recording-dialog">
         <div>
-          <div class="text-ink-gray-9">{{ event.title }} <span class="text-sm text-ink-gray-5">· {{ eventTypeLabel(event) }}</span></div>
+          <div class="truncate text-ink-gray-9" :title="event.title">{{ event.title }} <span class="text-sm text-ink-gray-5">· {{ eventTypeLabel(event) }}</span></div>
           <div class="text-sm text-ink-gray-6">{{ when }}</div>
         </div>
         <div v-if="att" class="space-y-0.5 text-sm text-ink-gray-7" data-testid="recording-who">
@@ -47,7 +44,7 @@ function noRecording() { const r = markNoRecording(props.event.id); if (!r.ok) t
           <p v-for="p in presence" :key="p.id">{{ p.name }} ({{ p.role }}): {{ p.present ? `present, ${p.minutes} min` : 'not present' }}</p>
           <p v-if="everyone.length" data-testid="internal-attendance"><template v-for="(p, i) in everyone" :key="p.id">{{ i ? ' · ' : '' }}{{ p.name }}: {{ p.minutes ? `${p.minutes} min` : 'not present' }}</template></p>
         </div>
-        <RecordingList v-if="hasRecs" :event-id="event.id" />
+        <RecordingList v-if="hasRecs || recState === 'processing' || recState === 'none'" :event-id="event.id" :state="recState" :title="event.title" />
         <p v-else-if="!upload" class="text-sm text-ink-gray-6">{{ recordingNote(event) || (event.meeting?.noRecording ? 'No recording for this meeting.' : 'No recording.') }}</p>
         <div v-if="upload" class="space-y-2">
           <UploadRecording :event="event" :auto-open="autoUpload" compact />

@@ -2,6 +2,8 @@
 // joined, left early or keep dropping, so they can call and help. Pure rules, shared by both websites; the sessions come
 // from the meeting service (Zoom's participant joined / left events in production, the simulator in the demo).
 
+import { relativeTime } from './time.js'
+
 const MIN = 60000
 /** The limits agreed with the product owner (9 Dec 2026). */
 export const LIVE_RULES = Object.freeze({
@@ -43,7 +45,7 @@ export function liveStateOf(sessions, now = Date.now(), rules = LIVE_RULES) {
 
 /** What the row says about the person, in plain words. */
 export function liveLine(st, now = Date.now()) {
-  const ago = (t) => { const m = mins(now - t); return m < 1 ? 'just now' : `${m} min ago` }
+  const ago = (t) => relativeTime(t, now) // V4 §2.4: one wording everywhere
   const was = st.minutesIn ? `, was in for ${st.minutesIn} min` : ''
   switch (st.state) {
     case 'not_joined': return 'Not joined yet'

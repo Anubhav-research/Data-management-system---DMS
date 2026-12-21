@@ -25,6 +25,9 @@ const emit = defineEmits(['added'])
 const db = useDb(); const router = useRouter()
 const mode = computed(() => (props.clientIds.length ? 'records' : 'family'))
 const admin = computed(() => canCreateList())
+// an IS just adds; whether a list needs approval is for TL and above (product owner, 21 Dec 2026). The result still says
+// when it went for approval and to whom.
+const showMode = computed(() => db.me?.role !== 'IS')
 
 const listId = ref('')
 const creating = ref(false)
@@ -36,7 +39,7 @@ const tick = ref(0) // re-read the lists after one is created
 
 const lists = computed(() => {
   void tick.value
-  return visibleLists().filter((l) => canAddToList(l)).map((l) => ({ id: l.id, name: l.name, sub: `${listSummary(l).people} of your people · ${addModeOf(l) === 'approval' ? 'With approval' : 'Directly'}` }))
+  return visibleLists().filter((l) => canAddToList(l)).map((l) => ({ id: l.id, name: l.name, sub: `${listSummary(l).people} of your people${showMode.value ? ` · ${addModeOf(l) === 'approval' ? 'With approval' : 'Directly'}` : ''}` }))
 })
 watch(open, (o) => {
   if (!o) return
@@ -80,7 +83,7 @@ const STATE = {
   unreachable: { text: 'No WhatsApp or email', cls: 'bg-surface-amber-2 text-ink-amber-8' },
   in_list: { text: 'Already in list', cls: 'bg-surface-gray-2 text-ink-gray-6' },
   pending: { text: 'Waiting for approval', cls: 'bg-surface-gray-2 text-ink-gray-6' },
-  opted_out: { text: 'No broadcast messages', cls: 'bg-surface-gray-2 text-ink-gray-6' },
+  opted_out: { text: 'Opted out', cls: 'bg-surface-gray-2 text-ink-gray-6' },
 }
 const pickedOf = (state) => choices.value.filter((x) => picked.value.includes(x.memberKey) && x.state === state).length
 const contactText = (x) => [x.number ? maskPhoneX(x.number) : '', x.email ? maskEmail(x.email) : ''].filter(Boolean).join(' · ') || 'No WhatsApp or email'

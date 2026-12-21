@@ -25,6 +25,7 @@ const tab = computed({ get: () => (TABS.some((t) => t.key === route.query.tab) ?
 const waiting = computed(() => waitingForMe())
 const admin = computed(() => canCreateList())
 const sender = computed(() => canSend())
+const showMode = computed(() => db.me?.role !== 'IS') // an IS is not shown how people get in (21 Dec 2026)
 const scopeWord = computed(() => (db.me?.role === 'IS' ? 'your own clients' : "your team's clients"))
 
 // ---- Lists tab
@@ -38,7 +39,7 @@ const rows = computed(() => {
   return t ? all.value.filter((r) => `${r.name} ${r.description}`.toLowerCase().includes(t)) : all.value
 })
 const columns = computed(() => [
-  { key: 'name', label: 'List', width: '220px' }, { key: 'description', label: 'Description', width: '240px' }, { key: 'adding', label: 'Adding' },
+  { key: 'name', label: 'List', width: '220px' }, { key: 'description', label: 'Description', width: '240px' }, ...(showMode.value ? [{ key: 'adding', label: 'Adding' }] : []),
   { key: 'people', label: admin.value ? 'People' : 'Your people', align: 'right' }, { key: 'canReceive', label: 'Can receive' },
   { key: 'last', label: 'Last broadcast' }, ...(sender.value ? [{ key: 'action', label: '' }] : []),
 ])
@@ -67,7 +68,7 @@ function create() {
     </PageHeader>
     <div class="flex flex-wrap items-center gap-3 px-5 pt-3">
       <div class="flex rounded-6 bg-surface-gray-2 p-0.5 text-sm" role="tablist" aria-label="Broadcasts">
-        <button v-for="t in TABS" :key="t.key" type="button" role="tab" :aria-selected="tab === t.key" class="rounded-4 px-2.5 py-1" :class="tab === t.key ? 'bg-surface-base text-ink-gray-9 shadow-sm' : 'text-ink-gray-6 hover:text-ink-gray-8'" :data-testid="`bc-tab-${t.key}`" @click="tab = t.key">{{ t.label }}<span v-if="t.key === 'requests' && waiting" class="ml-1.5 rounded-full bg-surface-red-7 px-1.5 text-2xs font-semibold text-ink-white" data-testid="bc-tab-badge">{{ waiting }}</span></button>
+        <button v-for="t in TABS" :key="t.key" type="button" role="tab" :aria-selected="tab === t.key" class="rounded-4 px-2.5 py-1" :class="tab === t.key ? 'bg-surface-base text-ink-gray-9 shadow-sm' : 'text-ink-gray-6 hover:text-ink-gray-8'" :data-testid="`bc-tab-${t.key}`" @click="tab = t.key">{{ t.label }}<span v-if="t.key === 'requests' && waiting" class="ml-1.5 rounded-full bg-surface-red-7 px-1.5 text-2xs font-semibold text-white" data-testid="bc-tab-badge">{{ waiting }}</span></button>
       </div>
       <div v-if="tab === 'lists'" class="flex h-7 w-full max-w-xs items-center gap-1.5 rounded bg-surface-gray-2 px-2">
         <span class="lucide-search size-3.5 shrink-0 text-ink-gray-5" />
@@ -82,7 +83,7 @@ function create() {
     <!-- phone: cards -->
     <ul class="mt-3 divide-y divide-outline-gray-1 border-t sm:hidden" data-testid="bc-lists-cards">
       <li v-for="r in rows" :key="r.id" class="px-4 py-3" @click="open(r)">
-        <div class="flex items-center gap-1.5"><span class="truncate text-base font-medium text-ink-gray-9">{{ r.name }}</span><span v-if="r.approval" class="shrink-0 rounded-full bg-surface-violet-2 px-1.5 text-2xs text-ink-violet-7">With approval</span></div>
+        <div class="flex items-center gap-1.5"><span class="truncate text-base font-medium text-ink-gray-9">{{ r.name }}</span><span v-if="r.approval && showMode" class="shrink-0 rounded-full bg-surface-violet-2 px-1.5 text-2xs text-ink-violet-7">With approval</span></div>
         <div v-if="r.description" class="truncate text-sm text-ink-gray-6">{{ r.description }}</div>
         <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-gray-7">
           <span>{{ r.people }} people</span><span>WhatsApp {{ r.wa }} · email {{ r.email }}</span>

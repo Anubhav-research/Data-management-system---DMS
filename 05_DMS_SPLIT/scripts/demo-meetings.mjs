@@ -3,7 +3,7 @@
 //          with recording) · a cancelled meet
 //   Bulk Meet events for the upcoming meet (12 groups, 4 IS in 2 teams): not registered · partly registered · registered with
 //          the link not sent · link sent (sent / delivered / read) · link failed · shared-email conflict · no email (blocked)
-//   Bulk Meet events for the past meet: Zoom attended (Full, Partial, Brief, late, left early) · to mark with a suggestion ·
+//   Bulk Meet events for the past meet (everyone on their own email, no common link): Zoom attended (Full, Partial, Brief, late, left early) ·
 //          marked present by the IS · absent · followed up / not
 //   1-1 meetings: upcoming with a clash for the TL · held with a recording and client time · client didn't join · no recording
 //          (Upload shown) · Admin asked from the TL (pending)
@@ -77,8 +77,8 @@ await http(`${SIM}/console/free-busy`, { method: 'POST', body: { clear: true } }
 
 // ---------------------------------------------------------------- 1. the company's bulk meets (meet-sim)
 const MEETS = [
-  { key: 'past', topic: 'Tax Planning 2026', start: dated(11, 2, 17, at(now - 5 * DAY, 17), false), duration: 60, agenda: 'Tax-saving options before 31 March: 80C, NPS, ELSS and tax-free bonds.', allowCommonLink: true },
-  { key: 'next', topic: 'Year Ahead 2027: Where to Invest', start: dated(11, 17, 17, at(now + 10 * DAY, 17), true), duration: 60, agenda: 'Markets in 2027, where to invest, and the questions you send in.', allowCommonLink: false },
+  { key: 'past', topic: 'Tax Planning 2026', start: dated(11, 2, 17, at(now - 5 * DAY, 17), false), duration: 60, agenda: 'Tax-saving options before 31 March: 80C, NPS, ELSS and tax-free bonds.', allowCommonLink: false },
+  { key: 'next', topic: 'Year Ahead 2027: Where to Invest', start: at(now + 10 * DAY, 17), duration: 60, agenda: 'Markets in 2027, where to invest, and the questions you send in.', allowCommonLink: false },
   { key: 'gone', topic: 'Gold & Silver Outlook', start: at(now + 4 * DAY, 16), duration: 45, agenda: 'Precious metals in the year ahead.', allowCommonLink: false },
 ]
 for (const m of MEETS) {
@@ -169,13 +169,14 @@ for (const site of Object.keys(SITES)) {
     if (i1 && state !== 'failed') sendLink(next, u, c, p1, i1, status === 'Sent' ? 'Sent' : 'Delivered', state === 'sent' ? 10 * MIN : 20 * H)
   }
 
-  // ---- the past meet: 2 groups per IS (different families), 2–3 people each; one person per group on the common link
+  // ---- the past meet: 2 groups per IS (different families), 2–3 people each; everyone registered with their own email (no common link, 21 Dec 2026)
   const pastM = byKey.past; const pastRows = []
   for (const u of ISs) for (const c of groups[u.id].slice(3, 5)) {
     const e = bulkEvent(pastM, u, c)
     const ppl = workable(c).slice(0, 3)
     for (const [i, p] of ppl.entries()) {
-      const inv = await register(pastM, e, u, c, p, { common: i === 2 || !emailOf(p) })
+      if (!emailOf(p)) continue // no email: not registered
+      const inv = await register(pastM, e, u, c, p)
       sendLink(pastM, u, c, p, inv, i % 2 ? 'Delivered' : 'Read', (now - pastM.start) + 2 * DAY)
       pastRows.push({ u, c, p, inv, e })
     }
@@ -194,7 +195,7 @@ for (const site of Object.keys(SITES)) {
 // ---------------------------------------------------------------- 3. the past meet ends (Zoom): attendance, suggestions, recording
 const commonPeople = Object.values(st).flatMap((x) => x.pastRows).filter((x) => x.inv.linkType === 'common')
 const unmatched = commonPeople.slice(0, 4).map((x, i) => ({ displayName: `${x.p.first_name} ${String(x.p.last_name || 'X')[0]}`, minutes: [41, 27, 52, 9][i] }))
-await http(`${SIM}/console/meets/${byKey.past.meetId}/end`, { method: 'POST', body: { unmatched: [...unmatched, { displayName: 'Guest 4821', minutes: 12 }], recording: true } })
+await http(`${SIM}/console/meets/${byKey.past.meetId}/end`, { method: 'POST', body: { unmatched: [...unmatched, { displayName: 'Guest 4821', minutes: 12 }], recording: true, instant: true } }) // a meet from the past: its attendance and recording are ready (V4 timing)
 await meet('prospect', 'POST', `/meet/bulk/${byKey.gone.meetId}/cancel`, { reason: 'The speaker is unavailable; a new date follows.', notice: { send: false } })
 
 for (const site of Object.keys(SITES)) {
@@ -241,7 +242,7 @@ for (const site of Object.keys(SITES)) {
         description: '', notifications: [], reminders: kind === 'one_later' ? [15] : [], createdBy: u.id, createdAt: Math.min(start, now) - DAY,
         meeting: { kind, providerId: r.providerId, meetLink: r.meetLink, clientMemberKey: p.key, sendClientInvite: !!emailOf(p), duration, ...extra } }
       if (end) {
-        await http(`${SIM}/console/one-to-ones/${r.providerId}/end`, { method: 'POST', body: end })
+        await http(`${SIM}/console/one-to-ones/${r.providerId}/end`, { method: 'POST', body: { ...end, instant: true } })
         const a = await meet(site, 'GET', `/meet/one-to-one/${r.providerId}/attendance`, undefined, 'IS')
         e.meeting.attendance = oneToOneAttendance(a, { internalEmails: Object.fromEntries(e.attendees.map((id) => [id, s.users.find((x) => x.id === id)?.email]).filter((x) => x[1])), clientEmail: emailOf(p), s: set })
         const recs = await meet(site, 'GET', `/meet/one-to-one/${r.providerId}/recordings`, undefined, 'IS')
@@ -282,7 +283,7 @@ for (const site of Object.keys(SITES)) {
   for (const u of ISs) {
     note(s, u.id, 'MEET-REMIND', `3 clients are interested in '${next.topic}' on ${new Date(next.start).toDateString().slice(4, 10)}. Call them, register and send the link.`, view(next.meetId, 'not_registered'), {}, 2 * H)
     note(s, u.id, 'MEET-CALL-NOW', `Meet today at 5:00 pm IST. Call your registered clients before the start.`, view(pastM.meetId, 'not_sent'), {}, now - pastM.start + 7 * H)
-    note(s, u.id, 'MEET-ATTENDED', `Your clients attended ${pastM.topic}. Follow them up and mark the common-link people.`, view(pastM.meetId, 'to_mark'), {}, now - pastM.start - 3 * H)
+    note(s, u.id, 'MEET-ATTENDED', `Your clients attended ${pastM.topic}. Follow them up.`, view(pastM.meetId, 'present'), {}, now - pastM.start - 3 * H)
   }
   const recipients = new Set(ISs.flatMap((u) => [u.id, u.reportsTo]).filter(Boolean))
   if (admin) recipients.add(admin.id)

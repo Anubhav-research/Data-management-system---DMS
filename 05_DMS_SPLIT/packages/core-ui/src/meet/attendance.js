@@ -55,15 +55,16 @@ export function suggestionsFor(person, unregistered, actualStart, actualEnd, s) 
 export function oneToOneAttendance(res, { internalEmails, clientEmail, s }) {
   const start = res.actualStart; const end = res.actualEnd
   const minutesOf = (p) => attendanceFromSessions(p.sessions, start, end, s).minutes
+  const rejoinsOf = (p) => attendanceFromSessions(p.sessions, start, end, s).rejoins // "Attended 41 min · rejoined once" (V4 §4.4)
   const byEmail = new Map(res.participants.filter((p) => p.email).map((p) => [p.email.toLowerCase(), p]))
   const internal = Object.fromEntries(Object.entries(internalEmails).map(([uid, email]) => [uid, byEmail.has(String(email).toLowerCase()) ? minutesOf(byEmail.get(String(email).toLowerCase())) : 0]))
   let client = { joined: false, minutes: 0, match: null }
   const byClientEmail = clientEmail && byEmail.get(clientEmail.toLowerCase())
-  if (byClientEmail) client = { joined: true, minutes: minutesOf(byClientEmail), match: 'email' }
+  if (byClientEmail) client = { joined: true, minutes: minutesOf(byClientEmail), rejoins: rejoinsOf(byClientEmail), match: 'email' }
   else {
     const known = new Set(Object.values(internalEmails).map((e) => String(e).toLowerCase()))
     const guest = res.participants.find((p) => !p.email || !known.has(p.email.toLowerCase()))
-    if (guest) client = { joined: null, minutes: minutesOf(guest), match: 'name', displayName: guest.displayName || guest.email } // the IS confirms
+    if (guest) client = { joined: null, minutes: minutesOf(guest), rejoins: rejoinsOf(guest), match: 'name', displayName: guest.displayName || guest.email } // the IS confirms
   }
   return { actualStart: start, actualEnd: end, length: Math.round((end - start) / MIN), internal, client }
 }

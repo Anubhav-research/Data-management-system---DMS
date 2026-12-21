@@ -1,28 +1,29 @@
 <script setup>
-// The Bulk Meet event (PROMPT_MEETINGS_V3 §5.3): one client group and one bulk meet, everything in one place.
-//   Before the meet: each person of the group with their email and status. Register opens inline: first and last name from
-//   the client record (read-only; one name only -> the last name is the first name too) and the email picked from the
-//   family's saved emails (no typing: product owner, 14 Dec 2026); no link until the person is registered; the common link
-//   only when Admin allowed it.
-//   After the meet: Attended (rejoins, late, left early) · Time · Reason, with Mark / Accept suggestion. No Call here and no
-//   recording (product owner, 14 Dec 2026): calls are made with click-to-call from the record, or from the live board while
-//   the meet runs; the recording is in the Document Repository (folder "Bulk Meet Recordings").
+// The Bulk Meet event (PROMPT_MEETINGS_V3 §5.3, Meetings V4 §1.3, §3.1, §7): one client group and one bulk meet.
+//   Before the meet: one line per person: Member (name · relationship) | Email used | Status | one action. The single solid
+//   button follows the person's next step: Register → Send link → Send again; the rest is in ⋯ (Copy link, Remove from this
+//   meet). Register opens the Register for Zoom dialog (names editable, email picked from the group's emails). Everyone is
+//   registered with their own email: there is no common link (product owner, 21 Dec 2026).
+//   Removing: one person (⋯ on their row) or the whole family (⋯ at the top), and only before the meet starts.
+//   After the meet: Attended ("Attended 52 min · joined late · rejoined 2 times") · Reason. Reasons are drafts until Save in
+//   the dialog's footer (the parent calls saveDrafts / discardDrafts). While Zoom prepares the list it says so.
 // Rules: services/meetings.js. Sending uses the bulk meet Send dialog (approved message; the IS picks the channels).
-import { computed, reactive, ref } from 'vue'
-import { Button, Checkbox, Dropdown, FormControl, TextInput, Tooltip, toast } from 'frappe-ui'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { Button, Checkbox, Dropdown, TextInput, Tooltip, toast } from 'frappe-ui'
+import { LIVE_REASONS } from '@mh/core-ui/meet/live.js'
 import { useDb } from '@/stores/db'
 import SendLinkComposer from '@/components/meetings/SendLinkComposer.vue'
-import ReasonPicker from '@/components/meetings/ReasonPicker.vue'
-import { meetById, bulkEventPeople, bulkMeetPill, registrationOpen, registrationClosedText, registerPeople, retryInvite, removeFromBulkMeet, confirmAttendance,
-  attendedText, canInviteFor, inviteResult } from '@/services/meetings'
-import { clock12, dayMonth } from '@mh/core-ui/meet/bulk.js'
+import RegisterDialog from '@/components/meetings/RegisterDialog.vue'
+import MeetStatusPill from '@mh/core-ui/meet/MeetStatusPill.vue'
+import { meetRange, attendedText as attendedWords } from '@mh/core-ui/meet/time.js'
+import { meetById, bulkEventPeople, bulkMeetPill, registrationOpen, registrationClosedText, retryInvite, removeFromBulkMeet, setLiveNote,
+  canInviteFor, inviteResult, cancelInvite, attendanceState, pullMeet } from '@/services/meetings'
+import { dayMonth } from '@mh/core-ui/meet/bulk.js'
 
 const props = defineProps({ event: { type: Object, required: true } })
-const emit = defineEmits(['navigate', 'removed'])
+const emit = defineEmits(['navigate', 'removed', 'dirty'])
 const db = useDb()
 const meet = computed(() => meetById(props.event.bulkMeetId))
-// after the meet (10 Dec 2026): how often they rejoined, late / left early, and the reason they gave
-const extrasOf = (r) => { const a = r.invite?.attendance; if (!a || r.facts?.attended !== true) return ''; return [a.rejoins ? `rejoined ${a.rejoins} time${a.rejoins === 1 ? '' : 's'}` : '', r.facts.late ? 'joined late' : '', r.facts.leftEarly ? 'left early' : ''].filter(Boolean).join(' · ') }
 const reasonOf = (r) => r.invite?.liveNote?.text || r.invite?.attendance?.reason || ''
 const client = computed(() => db.clientById(props.event.clientId))
 const rows = computed(() => bulkEventPeople(props.event))
@@ -30,239 +31,226 @@ const pill = computed(() => bulkMeetPill(meet.value))
 const open = computed(() => registrationOpen(meet.value))
 const ended = computed(() => meet.value?.status === 'ended')
 const can = computed(() => !!client.value && canInviteFor(client.value) && !props.event.cancelled)
-const allowCommon = computed(() => !!meet.value?.allowCommonLink)
-const when = computed(() => {
-  const m = meet.value; if (!m) return ''
-  const d = new Date(m.start).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
-  return `${d}, ${clock12(m.start).replace(/ (am|pm)$/, '')}–${clock12(m.start + m.duration * 60000)} IST`
-})
-const PILL_TONE = { blue: 'bg-surface-blue-1 text-ink-blue-7', amber: 'bg-surface-amber-1 text-ink-amber-8', green: 'bg-surface-green-1 text-ink-green-7', red: 'bg-surface-red-1 text-ink-red-7', gray: 'bg-surface-gray-2 text-ink-gray-7' }
+const when = computed(() => (meet.value ? meetRange(meet.value.start, meet.value.duration) : ''))
+const who = (r) => `${r.name} · ${r.primary ? 'Primary' : r.relationship || 'Member'}`
 
-// ---- status of one person (before the meet)
+// ---- status of one person (before the meet), in one pill
 const registered = (r) => r.invite?.state === 'active'
 function statusOf(r) {
-  if (r.noInvites) return { text: "Doesn't want meet invitations", tone: 'text-ink-gray-5' }
-  if (r.invite?.state === 'failed') return { text: inviteResult(r.invite).text, tone: 'text-ink-red-7', strong: 'Not registered' }
-  if (r.invite?.state === 'registering') return { text: 'Registering…', tone: 'text-ink-gray-6' }
-  if (!registered(r)) return { text: '', strong: 'Not registered', tone: 'text-ink-gray-6' }
+  if (r.noInvites) return { text: "Doesn't want meet invitations", tone: 'muted' }
+  if (r.invite?.state === 'failed') return { text: 'Failed', tone: 'failed', title: inviteResult(r.invite).text }
+  if (r.invite?.state === 'registering') return { text: 'Registering…', tone: 'processing' }
+  if (!registered(r)) return { text: 'Not registered', tone: 'muted' }
+  if (r.invite.linkType === 'common' && (!r.sent || r.sent.state === 'none')) return { text: 'Common link · not sent', tone: 'warn' }
   const s = r.sent
-  const link = r.invite.linkType === 'common' ? 'Common link' : 'Registered'
-  if (!s || s.state === 'none') return { strong: link, text: 'Link not sent', tone: 'text-ink-gray-6' }
-  return { strong: link, text: `${s.channel} ${s.state === 'failed' ? 'failed' : (s.status || 'sent').toLowerCase()} ${dayMonth(s.at)}`, tone: s.state === 'failed' ? 'text-ink-red-7' : 'text-ink-gray-7' }
+  if (!s || s.state === 'none') return meet.value?.status === 'scheduled' ? { text: 'Link not sent', tone: 'warn' } : { text: 'Registered', tone: 'scheduled' }
+  if (s.state === 'failed') return { text: `Sending failed on ${s.channel}`, tone: 'failed' }
+  return { text: `Link sent on ${s.channel} ${dayMonth(s.at)}`, tone: 'ended' }
 }
+const emailUsed = (r) => r.invite?.state === 'active' ? r.invite.email || (r.invite.linkType === 'common' ? 'Common link' : '') : r.invite?.state === 'failed' ? r.invite.email || '' : ''
 
-// ---- inline registration (no new pop-up)
-const forms = reactive({}) // key -> { email, error }
+// ---- Register for Zoom (one person, or the ticked ones)
+const reg = ref({ open: false, keys: [] })
+const justDone = ref([]) // the next step (Send link) is highlighted after registering
+const openRegister = (keys) => { reg.value = { open: true, keys } }
+function onRegistered(keys) { justDone.value = keys; picked.value = picked.value.filter((k) => !keys.includes(k)) }
 const busy = ref('')
-// the names Zoom shows: as on the client record; a person with one name gets it as the last name too (Zoom needs both)
-const firstOf = (r) => String(r.firstName || '').trim() || String(r.name || '').trim()
-const lastOf = (r) => String(r.lastName || '').trim() || firstOf(r)
-// the family's saved emails (approved ones only): Zoom sends the personal link to the one picked; one email = one person per meet
-const familyEmails = computed(() => [...new Map(rows.value.filter((x) => x.email).map((x) => [x.email.toLowerCase(), x])).values()])
-const usedBy = (email, key) => rows.value.find((x) => x.key !== key && x.invite?.state === 'active' && x.invite.linkType === 'personal' && (x.invite.email || '').toLowerCase() === email.toLowerCase())
-const emailOptions = (r) => familyEmails.value.map((x) => {
-  const other = usedBy(x.email, r.key)
-  return { label: `${x.email}${x.key === r.key ? '' : ` (${x.name})`}${other ? ` – used for ${other.name}` : ''}`, value: x.email, disabled: !!other }
-})
-function openForm(r) {
-  const first = emailOptions(r).find((o) => !o.disabled && o.value === r.email) || emailOptions(r).find((o) => !o.disabled)
-  forms[r.key] = { email: first?.value || '', error: '' }
-}
-const closeForm = (r) => { delete forms[r.key] }
-function rowFor(r) {
-  const email = String(forms[r.key]?.email ?? r.email ?? '').trim().toLowerCase()
-  const own = !!r.email && email === r.email.toLowerCase()
-  // another family member's saved email is used for this meet only; nothing is written to the record
-  return { key: r.key, mode: own ? 'record' : 'typed', email, save: false, firstName: firstOf(r), lastName: lastOf(r) }
-}
-async function register(list) {
-  for (const r of list) {
-    const x = rowFor(r)
-    if (!x.email) { if (!forms[r.key]) openForm(r); forms[r.key].error = familyEmails.value.length ? 'Pick the email Zoom should send the link to.' : 'No email is saved for this family. Add one on the Data tab first.'; return }
-  }
-  busy.value = 'register'
-  const res = await registerPeople(client.value, props.event.bulkMeetId, list.map(rowFor))
+async function retry(r) { busy.value = r.key; const x = await retryInvite(r.invite); busy.value = ''; if (!x.ok) toast.error(x.message); else toast.success(`${r.name} registered`) }
+async function cancelReg(r) {
+  removing.value = null; busy.value = r.key
+  const x = await cancelInvite(r.invite)
   busy.value = ''
-  if (!res.ok) { toast.error(res.message); return }
-  let n = 0
-  for (const x of res.results) {
-    if (x.state === 'ok' || x.state === 'common') { n++; delete forms[x.key] } else if (forms[x.key]) forms[x.key].error = x.text
-    if (x.note) toast(x.note)
-  }
-  picked.value = picked.value.filter((k) => !res.results.some((x) => x.key === k && (x.state === 'ok' || x.state === 'common')))
-  if (n) toast.success(n === 1 ? 'Registered' : `${n} registered`)
-}
-async function retry(r) { busy.value = r.key; const x = await retryInvite(r.invite); busy.value = ''; if (!x.ok) toast.error(x.message) }
-async function sendCommon(r) {
-  busy.value = r.key
-  const res = await registerPeople(client.value, props.event.bulkMeetId, [{ key: r.key, mode: 'common' }])
-  busy.value = ''
-  const x = res.ok ? res.results[0] : null
-  if (!x || (x.state !== 'common' && x.state !== 'ok')) { toast.error(x?.text || res.message); return }
-  openSend([r.key])
+  if (!x.ok) { toast.error(x.message); return }
+  toast.success(`${r.name} removed from the meet. Their link no longer works.`)
 }
 
-// ---- several at once: "Register selected (2)"
+// ---- several at once: "Register selected (3)"
 const picked = ref([])
 const pickable = computed(() => rows.value.filter((r) => !r.noInvites && !registered(r) && r.invite?.state !== 'registering'))
 const togglePick = (key, on) => { picked.value = on ? [...new Set([...picked.value, key])] : picked.value.filter((k) => k !== key) }
-const registerSelected = () => register(rows.value.filter((r) => picked.value.includes(r.key)))
 
 // ---- sending: the approved invitation, only to the person's own number and email
 const send = ref({ open: false, key: '', template: '' })
-const openSend = (keys, template = '') => { send.value = { open: true, key: keys[0], template } } // V3 §7: the composer in bulk meet mode, one person
+const openSend = (keys, template = '') => { send.value = { open: true, key: keys[0], template }; justDone.value = [] }
 const sendInvite = computed(() => rows.value.find((r) => r.key === send.value.key)?.invite?.id || null)
 const tellTemplate = (r) => (r.invite?.tellStatus === 'newTime' ? 'bulk_meet_time_changed' : r.invite?.tellStatus === 'cancelled' ? 'bulk_meet_cancelled' : '')
 async function copy(text) { try { await navigator.clipboard.writeText(text) } catch { /* plain http on a LAN address */ } toast.success('Link copied') }
-const rowMenu = (r) => [{ label: 'Send again', icon: 'lucide-send', onClick: () => openSend([r.key]) }, { label: 'Copy link', icon: 'lucide-copy', onClick: () => copy(r.invite.joinLink) }]
 
-// ---- after the meet: mark attendance, accept a suggestion
-const marks = reactive({}) // key -> { answer, minutes, reason }
-const startMark = (r) => { marks[r.key] = { answer: 'yes', minutes: '', reason: '' } }
-function saveMark(r) {
-  const m = marks[r.key]
-  const x = confirmAttendance(r.invite.id, m.answer, null, { minutes: m.minutes, reason: m.reason })
-  if (!x.ok) { toast.error(x.message); return }
-  delete marks[r.key]; toast.success('Attendance saved')
+/** The one solid button of a row, by the person's next step: Register → Send link → Send again (V4 §1.3). */
+function mainAction(r) {
+  if (!can.value || r.noInvites) return null
+  if (registered(r)) {
+    if (tellTemplate(r)) return { label: r.invite.tellStatus === 'newTime' ? 'Tell new time' : 'Tell cancellation', icon: 'lucide-send', run: () => openSend([r.key], tellTemplate(r)) }
+    if (meet.value.status !== 'scheduled') return null
+    if (!r.sent || r.sent.state === 'none') return { label: 'Send link', icon: 'lucide-send', testid: `bulk-send-${r.key}`, run: () => openSend([r.key]) }
+    return { label: 'Send again', icon: 'lucide-send', testid: `bulk-send-${r.key}`, run: () => openSend([r.key]), subtle: r.sent.state !== 'failed' }
+  }
+  if (r.invite?.state === 'failed' && inviteResult(r.invite).retry && open.value) return { label: 'Retry', icon: 'lucide-rotate-cw', testid: `bulk-retry-${r.key}`, run: () => retry(r) }
+  if (r.invite?.state === 'registering') return null
+  return { label: 'Register', icon: 'lucide-user-check', testid: `bulk-register-${r.key}`, run: () => openRegister([r.key]), disabled: !open.value, tip: open.value ? 'Register first to create the personal link' : registrationClosedText(meet.value) }
 }
-function accept(r, sug) { const x = confirmAttendance(r.invite.id, 'yes', sug); if (!x.ok) toast.error(x.message); else toast.success('Matched') }
-const timeOf = (f) => (f?.minutes != null ? `${f.minutes} min` : '')
+function rowMenu(r) {
+  if (!can.value || r.noInvites || meet.value.status !== 'scheduled') return []
+  const out = []
+  if (registered(r) && r.invite.joinLink) out.push({ label: 'Copy link', icon: 'lucide-copy', onClick: () => copy(r.invite.joinLink) })
+  if (r.invite?.state === 'failed' && open.value) out.push({ label: 'Register with another email', icon: 'lucide-user-check', onClick: () => openRegister([r.key]) })
+  if (registered(r)) out.push({ label: 'Remove from this meet', icon: 'lucide-user-minus', theme: 'red', onClick: () => { removing.value = { key: r.key, text: `Remove ${r.name} from this meet? Their link stops working. The others stay registered.` } } })
+  return out
+}
 
-// ---- More: remove from the bulk meet (cancels registrations after confirming). No "Open client record", Call or
-// "Followed up" here (product owner, 9 Dec 2026)
-const removing = ref(null)
+// ---- after the meet: attendance in words; Zoom prepares the list about 2 minutes after the end (V4 §3.1)
+const attState = computed(() => (ended.value ? attendanceState(meet.value.meetId) : 'none'))
+let poll = null
+watch(attState, (s) => {
+  clearInterval(poll); poll = null
+  if (s === 'preparing') { pullMeet(meet.value.meetId); poll = setInterval(() => pullMeet(meet.value.meetId), 10000) }
+}, { immediate: true })
+onBeforeUnmount(() => clearInterval(poll))
+function attendedOf(r) {
+  const f = r.facts; if (!registered(r) || !f) return { text: 'Not registered', tone: 'muted' }
+  if (f.attended === true) return { text: attendedWords({ minutes: f.minutes, late: f.late, leftEarly: f.leftEarly, rejoins: r.invite?.attendance?.rejoins }), tone: 'attended', plain: true }
+  if (f.attended === false) return { text: 'Absent', tone: 'muted' }
+  return { text: 'Not known yet', tone: 'muted' }
+}
+
+// ---- after the meet: why they didn't attend. Picked or typed here, saved with Save in the dialog's footer (21 Dec 2026)
+const drafts = reactive({}) // key -> text ('' clears)
+const typing = reactive({}) // key -> true while "Other…" is open
+const shownReason = (r) => (r.key in drafts ? drafts[r.key] : reasonOf(r))
+const setDraft = (r, t) => { if (t === reasonOf(r)) delete drafts[r.key]; else drafts[r.key] = t }
+const reasonMenu = (r) => [...LIVE_REASONS.map((t) => ({ label: t, onClick: () => { delete typing[r.key]; setDraft(r, t) } })),
+  { label: 'Other…', icon: 'lucide-pencil', onClick: () => { typing[r.key] = true; drafts[r.key] = '' } },
+  ...(shownReason(r) ? [{ label: 'Clear reason', icon: 'lucide-x', onClick: () => { delete typing[r.key]; setDraft(r, '') } }] : [])]
+const dirty = computed(() => Object.keys(drafts).filter((k) => !(typing[k] && !String(drafts[k]).trim())).length)
+watch(dirty, (n) => emit('dirty', n), { immediate: true })
+function saveDrafts() {
+  for (const [key, text] of Object.entries(drafts)) {
+    if (typing[key] && !String(text).trim()) continue
+    const r = rows.value.find((x) => x.key === key); if (!r?.invite) continue
+    const x = setLiveNote(r.invite.id, String(text).trim()); if (!x.ok) { toast.error(x.message); return false }
+  }
+  for (const k of Object.keys(drafts)) delete drafts[k]
+  for (const k of Object.keys(typing)) delete typing[k]
+  toast.success('Reasons saved'); return true
+}
+function discardDrafts() { for (const k of Object.keys(drafts)) delete drafts[k]; for (const k of Object.keys(typing)) delete typing[k] }
+defineExpose({ saveDrafts, discardDrafts })
+
+// ---- More: remove the whole family from the bulk meet (cancels every registration after confirming), or one person (⋯ on
+// their row). Only before the meet starts: once it is live nobody can be removed (21 Dec 2026).
+const removing = ref(null) // { key: '' (everyone) | person key, text }
 async function remove(confirmed = false) {
   const r = await removeFromBulkMeet(props.event, { cancelRegistrations: confirmed })
-  if (r.code === 'HAS_REGISTRATIONS') { removing.value = r.message; return }
+  if (r.code === 'HAS_REGISTRATIONS') { removing.value = { key: '', text: r.count > 1 ? `Remove all ${r.count} people from this meet? Their links stop working. To remove only one person, use ⋯ on their row.` : r.message }; return }
   if (!r.ok) { toast.error(r.message); return }
   removing.value = null; toast.success('Removed from the bulk meet'); emit('removed')
 }
+const confirmRemove = () => { const k = removing.value?.key; if (k) { const r = rows.value.find((x) => x.key === k); if (r) cancelReg(r) } else remove(true) }
 const moreMenu = computed(() => [
-  ...(can.value && !ended.value ? [{ label: 'Remove from bulk meet', icon: 'lucide-user-minus', onClick: () => remove(false) }] : []),
+  ...(can.value && meet.value?.status === 'scheduled' ? [{ label: 'Remove family from bulk meet', icon: 'lucide-users', onClick: () => remove(false) }] : []),
 ])
+const GRID_BEFORE = 'md:grid md:grid-cols-[2rem_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_auto] md:items-center md:gap-3'
+const GRID_AFTER = 'md:grid md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.5fr)_minmax(9.5rem,1fr)] md:items-center md:gap-3'
 </script>
 <template>
   <section v-if="meet" class="space-y-3 text-base" data-testid="bulk-event">
     <!-- header line + status pill + More -->
-    <div class="flex flex-wrap items-start gap-x-3 gap-y-1.5">
+    <div class="flex items-start gap-3">
       <div class="min-w-0 flex-1">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="inline-flex items-center gap-1.5 text-sm text-ink-gray-6"><span class="size-2 rounded-full bg-surface-teal-7" />Bulk Meet</span>
-          <span class="rounded-full px-2 py-0.5 text-xs" :class="PILL_TONE[pill.tone]" data-testid="bulk-pill">{{ pill.text }}</span>
+        <div class="flex items-center gap-2">
+          <span class="inline-flex items-center gap-1.5 text-sm text-ink-gray-6"><span class="size-2 rounded-full bg-surface-teal-7" aria-hidden="true" />Bulk Meet</span>
+          <MeetStatusPill :text="pill.text" :tone="pill.tone" data-testid="bulk-pill" />
         </div>
-        <div class="mt-0.5 text-lg font-semibold text-ink-gray-9" data-testid="bulk-topic">{{ meet.topic }}</div>
+        <div class="mt-0.5 truncate text-lg font-semibold text-ink-gray-9" :title="meet.topic" data-testid="bulk-topic">{{ meet.topic }}</div>
         <div class="text-sm text-ink-gray-7">{{ when }}</div>
       </div>
-      <Dropdown v-if="moreMenu.length" :options="moreMenu" align="end"><Button variant="ghost" icon="lucide-ellipsis" aria-label="More" data-testid="bulk-more" /></Dropdown>
+      <Dropdown v-if="moreMenu.length" :options="moreMenu" align="end"><Button variant="ghost" icon="lucide-ellipsis" aria-label="More" title="More" data-testid="bulk-more" /></Dropdown>
     </div>
     <p v-if="removing" class="flex flex-wrap items-center gap-2 rounded-6 border border-outline-red-2 bg-surface-red-1 px-3 py-2 text-sm text-ink-red-7" role="alert" data-testid="bulk-remove-confirm">
-      {{ removing }}
-      <span class="ml-auto flex gap-2"><Button size="sm" label="Keep" @click="removing = null" /><Button size="sm" theme="red" variant="solid" label="Remove" data-testid="bulk-remove-yes" @click="remove(true)" /></span>
+      <span class="min-w-0 flex-1">{{ removing.text }}</span>
+      <span class="ml-auto flex gap-2"><Button size="sm" label="Keep" @click="removing = null" /><Button size="sm" theme="red" variant="solid" label="Remove" data-testid="bulk-remove-yes" @click="confirmRemove" /></span>
     </p>
     <p v-if="!open && !ended && meet.status === 'scheduled'" class="text-sm text-ink-gray-6" data-testid="bulk-closed">{{ registrationClosedText(meet) }}</p>
 
     <!-- several selected -->
     <div v-if="picked.length && open && can" class="flex items-center gap-2 rounded-6 bg-surface-gray-2 px-3 py-1.5 text-sm" data-testid="bulk-selbar">
       <span class="text-ink-gray-7">{{ picked.length }} selected</span>
-      <Button size="sm" variant="solid" :label="`Register selected (${picked.length})`" :loading="busy === 'register'" class="ml-auto" data-testid="bulk-register-selected" @click="registerSelected" />
+      <Button size="sm" variant="solid" icon-left="lucide-user-check" :label="`Register selected (${picked.length})`" class="ml-auto" data-testid="bulk-register-selected" @click="openRegister([...picked])" />
     </div>
 
-    <!-- people in this group -->
-    <div class="dms-scroll overflow-x-auto rounded-6 border border-outline-gray-2">
-      <table class="w-full min-w-[620px] text-sm" data-testid="bulk-people">
-        <thead class="text-left text-ink-gray-6">
-          <tr v-if="!ended" class="border-b border-outline-gray-1"><th class="w-8 px-3 py-2 font-normal" /><th class="px-3 py-2 font-normal">Member</th><th class="px-3 py-2 font-normal">Email</th><th class="px-3 py-2 font-normal">Status</th><th class="px-3 py-2 text-right font-normal">Action</th></tr>
-          <tr v-else class="border-b border-outline-gray-1"><th class="px-3 py-2 font-normal">Member</th><th class="px-3 py-2 font-normal">Attended</th><th class="px-3 py-2 font-normal">Time</th><th class="px-3 py-2 font-normal">Reason</th><th class="px-3 py-2 text-right font-normal"><span class="sr-only">Mark</span></th></tr>
-        </thead>
-        <tbody>
-          <template v-for="r in rows" :key="r.key">
-            <!-- before the meet -->
-            <tr v-if="!ended" class="border-b border-outline-gray-1 last:border-0 align-middle" :data-testid="`bulk-row-${r.key}`">
-              <td class="px-3 py-2"><Checkbox v-if="open && can && pickable.includes(r)" :model-value="picked.includes(r.key)" :aria-label="`Select ${r.name}`" :data-testid="`bulk-pick-${r.key}`" @update:model-value="(v) => togglePick(r.key, v)" /></td>
-              <td class="px-3 py-2"><span class="text-ink-gray-9">{{ r.name }}</span><span class="text-ink-gray-6"> · {{ r.primary ? 'Primary' : r.relationship || 'Member' }}</span></td>
-              <td class="max-w-[14rem] truncate px-3 py-2 text-ink-gray-7" :title="r.invite?.email || r.email">{{ r.invite?.email || r.email || '–' }}</td>
-              <td class="px-3 py-2" :data-testid="`bulk-status-${r.key}`"><b v-if="statusOf(r).strong" class="font-medium text-ink-gray-9">{{ statusOf(r).strong }}</b><span v-if="statusOf(r).strong && statusOf(r).text" class="text-ink-gray-5"> · </span><span :class="statusOf(r).tone">{{ statusOf(r).text }}</span>
-                <span v-if="r.invite?.tellStatus" class="block text-xs text-ink-amber-8">{{ r.invite.tellStatus === 'newTime' ? 'Tell about the new time' : 'Tell about the cancellation' }}</span></td>
-              <td class="whitespace-nowrap px-3 py-2 text-right">
-                <template v-if="can && !r.noInvites">
-                  <template v-if="registered(r)">
-                    <Button v-if="tellTemplate(r)" size="sm" variant="solid" :label="r.invite.tellStatus === 'newTime' ? 'Tell new time' : 'Tell cancellation'" @click="openSend([r.key], tellTemplate(r))" />
-                    <template v-else-if="meet.status === 'scheduled' && (!r.sent || r.sent.state === 'none')"><Button size="sm" variant="solid" label="Send link" :data-testid="`bulk-send-${r.key}`" @click="openSend([r.key])" /></template>
-                    <template v-else-if="r.sent?.state === 'failed'"><Button size="sm" variant="solid" theme="red" label="Send again" :data-testid="`bulk-send-${r.key}`" @click="openSend([r.key])" /></template>
-                    <Dropdown v-if="meet.status === 'scheduled'" :options="rowMenu(r)" align="end"><Button size="sm" variant="ghost" icon="lucide-ellipsis" :aria-label="`More for ${r.name}`" :data-testid="`bulk-rowmore-${r.key}`" /></Dropdown>
-                  </template>
-                  <template v-else-if="r.invite?.state === 'failed' && inviteResult(r.invite).retry">
-                    <Button size="sm" label="Retry" :loading="busy === r.key" :data-testid="`bulk-retry-${r.key}`" @click="retry(r)" />
-                  </template>
-                  <template v-else-if="!forms[r.key]">
-                    <Tooltip :text="open ? 'Register first to create the personal link' : registrationClosedText(meet)"><span><Button size="sm" label="Send link" disabled :data-testid="`bulk-send-off-${r.key}`" /></span></Tooltip>
-                    <Button v-if="open && allowCommon" size="sm" variant="ghost" label="Send common link" class="ml-1" :loading="busy === r.key" :data-testid="`bulk-common-${r.key}`" @click="sendCommon(r)" />
-                    <Button size="sm" variant="solid" label="Register" class="ml-1" :disabled="!open" :data-testid="`bulk-register-${r.key}`" @click="openForm(r)" />
-                  </template>
-                </template>
-              </td>
-            </tr>
-            <!-- inline registration -->
-            <tr v-if="!ended && forms[r.key]" class="border-b border-outline-gray-1 bg-surface-gray-1" :data-testid="`bulk-form-${r.key}`">
-              <td />
-              <td colspan="4" class="px-3 py-2.5">
-                <div class="grid gap-2 sm:grid-cols-[1fr_1fr_1.4fr]">
-                  <div><div class="mb-1 text-xs text-ink-gray-5">First name</div><TextInput :model-value="firstOf(r)" disabled aria-label="First name" :data-testid="`bulk-first-${r.key}`" /></div>
-                  <div><div class="mb-1 text-xs text-ink-gray-5">Last name</div><TextInput :model-value="lastOf(r)" disabled aria-label="Last name" :data-testid="`bulk-last-${r.key}`" /></div>
-                  <div>
-                    <div class="mb-1 text-xs text-ink-gray-5">Email for the Zoom link</div>
-                    <FormControl v-if="familyEmails.length" v-model="forms[r.key].email" type="select" :options="[{ label: 'Pick an email', value: '', disabled: true }, ...emailOptions(r)]" aria-label="Email for the Zoom link" :data-testid="`bulk-email-${r.key}`" />
-                    <p v-else class="py-1.5 text-sm text-ink-gray-6" :data-testid="`bulk-email-none-${r.key}`">No email saved for this family</p>
-                  </div>
-                </div>
-                <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-                  <span v-if="!familyEmails.length" class="text-xs text-ink-gray-6">Add an email on the Data tab (Admin approves it)<template v-if="allowCommon">, or send the common link</template>.</span>
-                  <span v-else-if="r.pendingEmail && !r.email" class="text-xs text-ink-gray-6">{{ r.name }}'s own email is waiting for approval: {{ r.pendingEmail }}</span>
-                  <span class="ml-auto flex gap-2"><Button size="sm" label="Cancel" @click="closeForm(r)" /><Button size="sm" variant="solid" label="Register" :loading="busy === 'register'" :data-testid="`bulk-form-save-${r.key}`" @click="register([r])" /></span>
-                </div>
-                <p v-if="forms[r.key].error" class="mt-1.5 text-sm text-ink-red-7" role="alert" :data-testid="`bulk-form-error-${r.key}`">{{ forms[r.key].error }}</p>
-              </td>
-            </tr>
-            <!-- after the meet -->
-            <tr v-if="ended" class="border-b border-outline-gray-1 last:border-0" :data-testid="`bulk-row-${r.key}`">
-              <td class="px-3 py-2"><span class="text-ink-gray-9">{{ r.name }}</span><span class="text-ink-gray-6"> · {{ r.primary ? 'Primary' : r.relationship || 'Member' }}</span></td>
-              <td class="px-3 py-2" :class="r.facts?.toConfirm ? 'text-ink-amber-8' : 'text-ink-gray-8'" :data-testid="`bulk-attended-${r.key}`">{{ registered(r) ? attendedText(r.facts, meet) : 'Not registered' }}
-                <span v-for="(sg, i) in (r.facts?.toConfirm ? r.invite.suggestions || [] : []).slice(0, 1)" :key="i" class="block text-xs text-ink-gray-6">Possible match: "{{ sg.displayName }}" – {{ sg.minutes }} min</span>
-                <span v-if="extrasOf(r)" class="block text-xs text-ink-gray-6" :data-testid="`bulk-extras-${r.key}`">{{ extrasOf(r) }}</span></td>
-              <td class="px-3 py-2 tabular-nums text-ink-gray-7">{{ timeOf(r.facts) }}</td>
-              <!-- what they said on the reminder call, or after (10 Dec 2026) -->
-              <td class="px-3 py-2 text-ink-gray-8" :data-testid="`bulk-reason-${r.key}`">
-                <span v-if="registered(r) && r.facts?.attended !== true" class="inline-flex items-center gap-1">
-                  <span v-if="reasonOf(r)">{{ reasonOf(r) }}</span>
-                  <ReasonPicker v-if="can" :invite-id="r.invite.id" :current="reasonOf(r)" :testid="`bulk-reason-pick-${r.key}`" />
-                </span>
-              </td>
-              <td class="whitespace-nowrap px-3 py-2 text-right">
-                <template v-if="can && registered(r)">
-                  <template v-if="r.facts?.toConfirm">
-                    <Button v-if="(r.invite.suggestions || []).length" size="sm" label="Accept suggestion" class="mr-1" :data-testid="`bulk-accept-${r.key}`" @click="accept(r, r.invite.suggestions[0])" />
-                    <Button size="sm" variant="solid" label="Mark" :data-testid="`bulk-mark-${r.key}`" @click="startMark(r)" />
-                  </template>
-                </template>
-              </td>
-            </tr>
-            <tr v-if="ended && marks[r.key]" class="border-b border-outline-gray-1 bg-surface-gray-1" :data-testid="`bulk-markform-${r.key}`">
-              <td colspan="5" class="px-3 py-2.5">
-                <div class="flex flex-wrap items-center gap-3 text-sm">
-                  <label class="flex items-center gap-1.5"><input v-model="marks[r.key].answer" type="radio" value="yes" :name="`mark-${r.key}`" />Present</label>
-                  <label class="flex items-center gap-1.5"><input v-model="marks[r.key].answer" type="radio" value="no" :name="`mark-${r.key}`" />Absent</label>
-                  <TextInput v-if="marks[r.key].answer === 'yes'" v-model="marks[r.key].minutes" type="number" placeholder="Minutes (optional)" class="w-40" aria-label="Minutes" />
-                  <TextInput v-model="marks[r.key].reason" placeholder="Reason (optional)" class="min-w-0 flex-1" aria-label="Reason" />
-                  <Button size="sm" label="Cancel" @click="delete marks[r.key]" /><Button size="sm" variant="solid" label="Save" :data-testid="`bulk-mark-save-${r.key}`" @click="saveMark(r)" />
-                </div>
-              </td>
-            </tr>
-          </template>
-        </tbody>
-      </table>
-    </div>
-    <p v-if="!rows.length" class="text-sm text-ink-gray-6">Nobody in this group can be invited from this website.</p>
+    <!-- after the meet: Zoom is preparing the list -->
+    <p v-if="attState === 'preparing'" class="flex items-center gap-2 rounded-6 bg-surface-gray-1 px-3 py-2 text-sm text-ink-gray-7" role="status" data-testid="bulk-preparing">
+      <span class="lucide-loader-circle size-4 animate-spin text-ink-gray-5" aria-hidden="true" />Preparing attendance… (usually 2 minutes)
+    </p>
+    <p v-else-if="attState === 'error'" class="flex items-center gap-2 rounded-6 bg-surface-red-1 px-3 py-2 text-sm text-ink-red-7" role="alert" data-testid="bulk-att-error">
+      <span class="min-w-0 flex-1">The attendance could not be read. Try again in a minute.</span><Button size="sm" label="Retry" @click="pullMeet(meet.meetId)" />
+    </p>
 
+    <!-- people in this group: a table on a computer, cards on a phone -->
+    <div class="rounded-6 border border-outline-gray-2" role="table" :aria-label="`People of this group in ${meet.topic}`" data-testid="bulk-people">
+      <div v-if="!ended" :class="GRID_BEFORE" class="hidden border-b border-outline-gray-1 px-3 py-2 text-sm text-ink-gray-6" role="row">
+        <span role="columnheader"><span class="sr-only">Select</span></span><span role="columnheader">Member</span><span role="columnheader">Email used</span><span role="columnheader">Status</span><span role="columnheader" class="text-right"><span class="sr-only">Actions</span></span>
+      </div>
+      <div v-else :class="GRID_AFTER" class="hidden border-b border-outline-gray-1 px-3 py-2 text-sm text-ink-gray-6" role="row">
+        <span role="columnheader">Member</span><span role="columnheader">Attended</span><span role="columnheader">Reason</span>
+      </div>
+      <template v-for="r in rows" :key="r.key">
+        <!-- before the meet -->
+        <div v-if="!ended" :class="GRID_BEFORE" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-outline-gray-1 px-3 py-2 text-sm last:border-0 hover:bg-surface-gray-1" role="row" :data-testid="`bulk-row-${r.key}`">
+          <span class="flex size-10 items-center justify-center md:size-auto md:justify-start" role="cell">
+            <Checkbox v-if="open && can && pickable.includes(r)" :model-value="picked.includes(r.key)" :aria-label="`Select ${r.name}`" :data-testid="`bulk-pick-${r.key}`" @update:model-value="(v) => togglePick(r.key, v)" />
+          </span>
+          <span class="min-w-0 flex-1 truncate md:flex-none" role="cell" :title="who(r)"><span class="text-ink-gray-9">{{ r.name }}</span><span class="text-ink-gray-6"> · {{ r.primary ? 'Primary' : r.relationship || 'Member' }}</span></span>
+          <span class="order-last w-full min-w-0 truncate pl-[3.25rem] text-ink-gray-7 md:order-none md:w-auto md:pl-0" role="cell" :title="emailUsed(r)" :data-testid="`bulk-email-used-${r.key}`">{{ emailUsed(r) || '–' }}</span>
+          <span class="min-w-0" role="cell" :data-testid="`bulk-status-${r.key}`">
+            <MeetStatusPill :text="statusOf(r).text" :tone="statusOf(r).tone" :title="statusOf(r).title || statusOf(r).text" />
+            <span v-if="r.invite?.tellStatus" class="ml-1 text-xs text-ink-amber-8">{{ r.invite.tellStatus === 'newTime' ? 'Tell about the new time' : 'Tell about the cancellation' }}</span>
+          </span>
+          <span class="ml-auto flex shrink-0 items-center justify-end gap-1" role="cell">
+            <template v-if="mainAction(r)">
+              <Tooltip v-if="mainAction(r).tip" :text="mainAction(r).tip"><span>
+                <Button size="sm" variant="solid" :icon-left="mainAction(r).icon" :label="mainAction(r).label" :disabled="mainAction(r).disabled" :data-testid="mainAction(r).testid" @click="mainAction(r).run()" />
+              </span></Tooltip>
+              <Button v-else size="sm" :variant="mainAction(r).subtle ? 'subtle' : 'solid'" :theme="r.sent?.state === 'failed' ? 'red' : 'gray'" :icon-left="mainAction(r).icon" :label="mainAction(r).label" :loading="busy === r.key"
+                :class="justDone.includes(r.key) ? 'ring-2 ring-outline-blue-2 ring-offset-1' : ''" :data-testid="mainAction(r).testid" @click="mainAction(r).run()" />
+            </template>
+            <Dropdown v-if="rowMenu(r).length" :options="rowMenu(r)" align="end">
+              <Button size="sm" variant="ghost" icon="lucide-ellipsis" :aria-label="`More for ${r.name}`" :title="`More for ${r.name}`" :data-testid="`bulk-rowmore-${r.key}`" />
+            </Dropdown>
+            <span v-else-if="can" class="inline-block w-7" aria-hidden="true" />
+          </span>
+        </div>
+
+        <!-- after the meet -->
+        <div v-else :class="GRID_AFTER" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-outline-gray-1 px-3 py-2 text-sm last:border-0 hover:bg-surface-gray-1" role="row" :data-testid="`bulk-row-${r.key}`">
+          <span class="w-full min-w-0 truncate md:w-auto" role="cell" :title="who(r)"><span class="text-ink-gray-9">{{ r.name }}</span><span class="text-ink-gray-6"> · {{ r.primary ? 'Primary' : r.relationship || 'Member' }}</span></span>
+          <span class="min-w-0 flex-1 md:flex-none" role="cell" :data-testid="`bulk-attended-${r.key}`">
+            <span v-if="attState === 'preparing' && registered(r) && !r.invite?.attendance" class="text-ink-gray-5">Preparing…</span>
+            <template v-else>
+              <span v-if="attendedOf(r).plain" class="block truncate text-ink-gray-8" :title="attendedOf(r).text">{{ attendedOf(r).text }}</span>
+              <MeetStatusPill v-else :text="attendedOf(r).text" :tone="attendedOf(r).tone" />
+            </template>
+          </span>
+          <!-- what they said on the reminder call, or after (10 Dec 2026); saved with Save in the footer -->
+          <span class="min-w-0" role="cell" :data-testid="`bulk-reason-${r.key}`">
+            <Dropdown v-if="can && registered(r) && r.facts?.attended !== true && !typing[r.key]" :options="reasonMenu(r)">
+              <Button size="sm" :variant="shownReason(r) ? 'outline' : 'subtle'" class="w-full max-w-[12rem] justify-between" :class="r.key in drafts ? 'ring-1 ring-outline-blue-2' : ''" :aria-label="shownReason(r) ? `Reason: ${shownReason(r)}. Change it` : 'Add a reason'" :data-testid="`bulk-reason-pick-${r.key}`">
+                <span class="flex w-full min-w-0 items-center justify-between gap-1 whitespace-nowrap"><span class="min-w-0 truncate">{{ shownReason(r) || 'Reason' }}</span><span :class="shownReason(r) ? 'lucide-pencil' : 'lucide-message-square-text'" class="size-3.5 shrink-0 text-ink-gray-5" aria-hidden="true" /></span>
+              </Button>
+            </Dropdown>
+            <span v-else-if="!typing[r.key] && reasonOf(r) && r.facts?.attended !== true" class="block truncate text-ink-gray-7" :title="reasonOf(r)">{{ reasonOf(r) }}</span>
+          </span>
+          <!-- "Other…": the whole width under the row, so nothing is cut off; Save is in the footer -->
+          <div v-if="typing[r.key]" class="col-span-full flex w-full items-center gap-2" :data-testid="`bulk-reason-other-${r.key}`">
+            <TextInput v-model="drafts[r.key]" maxlength="120" placeholder="What did they say?" class="min-w-0 flex-1" :aria-label="`Reason for ${r.name}`" />
+            <Button size="sm" variant="ghost" icon="lucide-x" aria-label="Cancel" @click="delete typing[r.key]; delete drafts[r.key]" />
+          </div>
+        </div>
+      </template>
+      <p v-if="!rows.length" class="px-3 py-4 text-sm text-ink-gray-6">Nobody in this group can be invited from this website.</p>
+    </div>
+
+    <RegisterDialog v-if="client && reg.keys.length" v-model:open="reg.open" :client="client" :meet="meet" :people="rows" :keys="reg.keys" @registered="onRegistered" />
     <SendLinkComposer v-if="client && send.key" v-model:open="send.open" :client="client" :member-key="send.key" :invite-id="sendInvite" :template="send.template || null" />
   </section>
   <p v-else class="text-sm text-ink-gray-6" data-testid="bulk-event-missing">This bulk meet is no longer available.</p>

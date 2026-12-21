@@ -14,7 +14,9 @@
  *   createdBy: string, actualStart: number|null, actualEnd: number|null, totalParticipants: number|null,
  *   peakParticipants: number|null, recordingCount: number }} BulkMeet  (hostStartLink only for Admin)
  * @typedef {{ join: number, leave: number }} Session  (epoch ms)
- * @typedef {{ id: string, mediaType: 'audio'|'video', duration: number, url: string, expiresAt: number }} Recording  (duration in seconds)
+ * @typedef {{ id: string, mediaType: 'audio'|'video', duration: number, status: 'ready', url: string, expiresAt: number,
+ *   transcript: { available: boolean, playbackId: string|null } }} Recording  (duration in seconds; contract 3.0: the transcript
+ *   opens with getRecordingPlayback({ recordingId: transcript.playbackId }))
  */
 
 export const MEET_ERROR_TEXT = {
@@ -68,19 +70,21 @@ export function makeMeetingClient(call) {
     cancelBulkMeet: (meetId, reason, notice) => go('POST', bulk(meetId, '/cancel'), { reason, notice }),
     /** The meets whose audience reaches this website (every meet for Prospect DMS Admin). @returns {Promise<{ok:true, meets: BulkMeet[]}|MeetError>} */
     listBulkMeets: ({ from, to } = {}) => go('GET', '/meet/bulk' + q({ from, to })),
-    /** externalRef = "<website>:<clientId>:<memberKey>". Errors include EMAIL_ALREADY_REGISTERED (no name) and REGISTRATION_CLOSED.
+    /** externalRef = "<website>:<clientId>:<memberKey>". Only these four fields go to Zoom: never a phone number (contract 3.0).
+     *  lastName may be empty. Errors include EMAIL_ALREADY_REGISTERED (no name) and REGISTRATION_CLOSED (also when 4,999 are registered).
      *  @returns {Promise<{ok:true, registrationId, joinLink}|MeetError>} */
     registerForBulkMeet: ({ meetId, firstName, lastName, email, externalRef }) => go('POST', bulk(meetId, '/registrants'), { firstName, lastName, email, externalRef }),
     /** @returns {Promise<{ok:true,status}|MeetError>} */
     cancelRegistration: ({ meetId, registrationId }) => go('POST', bulk(meetId, '/registrants/' + enc(registrationId) + '/cancel')),
     /** Whole-meeting totals, no names. @returns {Promise<{ok:true, status, actualStart, actualEnd, totalParticipants, peakParticipants}|MeetError>} */
     getBulkMeetSummary: (meetId) => go('GET', bulk(meetId, '/summary')),
-    /** This website's registrations only, plus participants Zoom could not match. @returns {Promise<{ok:true, status, actualStart, actualEnd,
+    /** This website's registrations only, plus participants Zoom could not match. attendanceStatus 'processing' (empty lists) until
+     *  Zoom's report is in, 60–120 s after the end (3.0). @returns {Promise<{ok:true, status, attendanceStatus, actualStart, actualEnd,
      *   registrants: {registrationId, status, sessions: Session[]}[], unmatched: {displayName, email, sessions: Session[]}[]}|MeetError>} */
     getBulkMeetAttendance: (meetId) => go('GET', bulk(meetId, '/attendance')),
     /** Who is in a running meet: { status, actualStart, now, registrants: [{ registrationId, sessions: [{ join, leave|null }] }] } (this website's people). */
     getBulkMeetLive: (meetId) => go('GET', bulk(meetId, '/live')),
-    /** @returns {Promise<{ok:true, recordings: Recording[]}|MeetError>} */
+    /** recordingStatus: 'processing' | 'ready' | 'none' (3.0). @returns {Promise<{ok:true, recordingStatus, recordings: Recording[]}|MeetError>} */
     getBulkMeetRecording: (meetId) => go('GET', bulk(meetId, '/recordings')),
     /** Counts only (by employee MHF ID and by schedule item), for the combined view. @returns {Promise<{ok:true}|MeetError>} */
     putBulkMeetStats: (meetId, stats) => go('PUT', bulk(meetId, '/stats'), stats),
@@ -113,7 +117,7 @@ export function makeMeetingClient(call) {
     cancelOneToOneMeeting: (providerId) => go('POST', `/meet/one-to-one/${enc(providerId)}/cancel`),
     /** @returns {Promise<{ok:true, status, actualStart, actualEnd, participants: ({email:string}|{displayName:string}) & {sessions: Session[]}[]}|MeetError>} */
     getOneToOneAttendance: (providerId) => go('GET', `/meet/one-to-one/${enc(providerId)}/attendance`),
-    /** @returns {Promise<{ok:true, recordings: Recording[]}|MeetError>} */
+    /** recordingStatus: 'processing' | 'ready' | 'none' (3.0). @returns {Promise<{ok:true, recordingStatus, recordings: Recording[]}|MeetError>} */
     getOneToOneRecording: (providerId) => go('GET', `/meet/one-to-one/${enc(providerId)}/recordings`),
 
     // ---------------------------------------------------------------- recordings

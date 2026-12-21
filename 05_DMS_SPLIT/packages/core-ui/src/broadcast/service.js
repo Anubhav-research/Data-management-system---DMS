@@ -297,13 +297,15 @@ export function createBroadcasts(d) {
     }
     r.status = 'Approved'; r.approverId = null; r.closedAt = t; r.result = { added, skipped }
     log(l, `Added ${plural(added, 'person', 'people')} (asked by ${nameOf(r.requestedBy)}, approved)`)
-    d.notify(r.requestedBy, 'N-BC-ADD-OK', `${nameOf(meId())} approved: ${plural(added, 'person', 'people')} added to the broadcast list "${l.name}"${skipped.length ? ` (${skipped.length} no longer could be)` : ''}.`, { path: `/broadcasts/list/${l.id}` })
+    // the person who asked is told; the request then leaves the Requests lists (a work queue, 21 Dec 2026)
+    d.notify(r.requestedBy, 'N-BC-ADD-OK', `${nameOf(meId())} approved: ${plural(added, 'person', 'people')} added to the broadcast list "${l.name}"${skipped.length ? ` (${skipped.length} no longer could be)` : ''}.${step.comment ? ` "${step.comment}"` : ''}`, { path: `/broadcasts/list/${l.id}` })
     return r
   }
-  /** Reject at my level; the reason is optional (DECISION-BC-V2-06, default, confirm). */
+  /** Reject at my level with a reason (product owner, 21 Dec 2026: the Reject dialog asks why; was optional, DECISION-BC-V2-06). */
   function rejectAdd(rid, reason = '') {
     const r = addRequestById(rid); if (!isMyAddTurn(r)) fail('This request is not waiting for you.')
     const c = String(reason || '').trim()
+    if (!c) fail('Say why you are rejecting it.')
     Object.assign(currentStep(r), { state: 'Rejected', at: now(), comment: c })
     closeAdd(r, 'Rejected', c)
     d.notify(r.requestedBy, 'N-BC-ADD-NO', `${nameOf(meId())} rejected adding ${plural(r.people.length, 'person', 'people')} to the broadcast list "${r.listName}"${c ? `: ${c}` : '.'}`, addLink(r))
@@ -315,7 +317,8 @@ export function createBroadcasts(d) {
     closeAdd(r, 'Cancelled')
     return r
   }
-  /** Requests tab: waiting for me (my level now); mine; my team's (or, for Admin, all). */
+  /** Requests: waiting for me (my level now); mine; my team's (Admin: all). Every status: the Requests tab lists only the
+   *  ones still waiting; the record, the list page and notifications use the rest. */
   function addRequestsFor(kind = 'approve', uid = meId()) {
     const all = db().broadcastAddRequests
     if (kind === 'approve') return all.filter((r) => isMyAddTurn(r, uid))
@@ -617,23 +620,19 @@ export function createBroadcasts(d) {
   }
 
   // ---------------------------------------------------------------- opt-out (§6; V2: both channels)
-  /** "No broadcast messages": a STOP reply on WhatsApp, Unsubscribe in an email, or the IS on the person's request. */
-  function optOut(clientId, memberKey, { source = 'IS', reason = '', system = false } = {}) {
+  /**
+   * Opted out of broadcasts: only by the person, replying STOP on WhatsApp or clicking Unsubscribe in a broadcast email
+   * (15 Dec 2026: nobody is put on it by hand, so there is no switch in Data and a manual call is refused).
+   * Opting back in is not possible yet (DECISION-BC-V2-09, default, confirm: a START reply, or Admin clearing it).
+   */
+  function optOut(clientId, memberKey, { source = 'STOP reply', reason = '', system = false } = {}) {
+    if (!system) fail('People opt out themselves, by replying STOP or unsubscribing from a broadcast email.')
     const { c, m } = personOf(clientId, memberKey); if (!m) fail('This person was not found.')
-    if (!system && !amAdmin() && !scopeOf(meId()).includes(c.assignedTo)) fail('This is not your client.')
     if (m.noBroadcast) return m.noBroadcast
     m.noBroadcast = { by: system ? null : meId(), at: now(), source, reason: String(reason || '').trim() }
     const how = source === 'STOP reply' ? ' (replied STOP)' : source === 'Email unsubscribe' ? ' (unsubscribed from an email)' : ''
     db().addActivity(c.id, 'data', `${d.fullName(m)} opted out of broadcast messages${how}`, system ? { actor: null } : {})
     return m.noBroadcast
-  }
-  /** Only the person's IS (or Admin) clears it, on the person's request, with a reason (§6). */
-  function clearOptOut(clientId, memberKey, reason) {
-    const { c, m } = personOf(clientId, memberKey); if (!m) fail('This person was not found.')
-    if (!amAdmin() && c.assignedTo !== meId()) fail("Only this client's IS can turn broadcasts back on.")
-    const why = String(reason || '').trim(); if (!why) fail('Write why (for example, the client asked on a call).')
-    delete m.noBroadcast
-    db().addActivity(c.id, 'data', `turned broadcast messages back on for ${d.fullName(m)}: ${why}`)
   }
 
   // ---------------------------------------------------------------- report (§9; V2: per channel, no replies, no calls)
@@ -763,7 +762,7 @@ export function createBroadcasts(d) {
     addRequestById, addRequestsFor, addRequestPeople, approveAdd, rejectAdd, cancelAdd, isMyAddTurn, currentStep, waitingForMe,
     templates, templateById, pickableTemplates, saveTemplate, deleteTemplate,
     requestById, scheduledOf, sendPlan, sendBroadcast, cancelBroadcast, dailyUse, scheduledBroadcasts,
-    sendDue, advanceMessages, receiveReply, optOut, clearOptOut, messagesOf, reportRows, reportCounts, sentRequests, followUpAdds, cleanMembers, runJobs,
+    sendDue, advanceMessages, receiveReply, optOut, messagesOf, reportRows, reportCounts, sentRequests, followUpAdds, cleanMembers, runJobs,
     REASONS,
   }
 }

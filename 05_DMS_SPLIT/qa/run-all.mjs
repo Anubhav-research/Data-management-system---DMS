@@ -27,9 +27,11 @@ const SUITES = [
   ['dashboard-v2', 'Dashboard V2 design checks'],
   ['meetings', 'Meetings: 1-1, internal, in-person, bulk meets, live board, recordings'],
   ['broadcast', 'Broadcasts: lists, adding people, requests, approval, sending, replies, opt-out, report'],
+  // run only when named: screenshots of every meeting screen (Meetings V4 §7) into docs/design/after-v4 (or SHOTS_DIR)
+  ['meet-shots', 'Meeting screens at 1440 px and 390 px: screenshots and no sideways scrolling on a phone', { optional: true }],
 ]
 const wanted = process.argv.slice(2)
-const run = wanted.length ? SUITES.filter(([n]) => wanted.includes(n)) : SUITES
+const run = wanted.length ? SUITES.filter(([n]) => wanted.includes(n)) : SUITES.filter((x) => !x[2]?.optional)
 if (!run.length) { console.error(`Unknown suite. Choose from: ${SUITES.map(([n]) => n).join(', ')}`); process.exit(1) }
 
 // ---------------------------------------------------------------- the private copy

@@ -2,9 +2,11 @@
 // One request to add people to a broadcast list "With approval" (BROADCAST V2). Shows the list, who asked and when,
 // the people (with how each can be reached), the approval steps one level at a time (as a contact number change in
 // Data: TL → VP → President → Admin; away people skipped, never the top), and the history. The person whose level it
-// is now: Approve (the last level adds the people) or Reject (a reason is optional). The person who asked: Cancel.
+// is now: Approve (the last level adds the people; a comment is optional) or Reject (a small dialog asks why; the reason
+// is needed). Every comment and reason stays in the History, so each level up sees what the levels below said
+// (product owner, 21 Dec 2026). The person who asked: Cancel. A decided request is opened from its notification.
 import { ref, computed, watch } from 'vue'
-import { Button, FormControl, toast } from 'frappe-ui'
+import { Button, Dialog, FormControl, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { addRequestById, addRequestPeople, approveAdd, rejectAdd, cancelAdd, isMyAddTurn, listById } from '@/services/broadcasts'
 import { waitingTone, waitingDays } from '@mh/core-ui/broadcast/rules.js'
@@ -21,8 +23,12 @@ const mine = computed(() => r.value?.requestedBy === db.sessionUserId)
 const myTurn = computed(() => isMyAddTurn(r.value))
 const people = computed(() => (r.value ? addRequestPeople(r.value) : []))
 const listAlive = computed(() => !!r.value && !!listById(r.value.listId) && !listById(r.value.listId).deletedAt)
-const mode = ref(''); const comment = ref(''); const error = ref('')
-watch([open, () => props.requestId], () => { mode.value = ''; comment.value = ''; error.value = '' }, { immediate: true })
+const comment = ref(''); const error = ref('')
+const rejecting = ref(false); const reason = ref(''); const rejectError = ref('')
+watch([open, () => props.requestId], () => { comment.value = ''; error.value = ''; rejecting.value = false; reason.value = ''; rejectError.value = '' }, { immediate: true })
+// History in words: "Approved by David Miller (TL)", the comment quoted beneath
+const DONE = { Approved: 'Approved by', Rejected: 'Rejected by', Cancelled: 'Cancelled by' }
+const histText = (a) => { const u = a.by ? userOf(a.by) : null; const who = u ? `${u.name} (${u.role})` : 'DMS'; return DONE[a.what] ? `${DONE[a.what]} ${who}` : `${a.what} · ${who}` }
 const tone = computed(() => (r.value?.status === 'Pending' ? waitingTone(r.value) : null))
 const days = computed(() => (r.value ? waitingDays(r.value) : 0))
 const STATUS_TONE = { Pending: 'bg-surface-amber-2 text-ink-amber-8', Approved: 'bg-surface-green-2 text-ink-green-7', Rejected: 'bg-surface-red-2 text-ink-red-7', Cancelled: 'bg-surface-gray-2 text-ink-gray-6' }
@@ -34,7 +40,11 @@ const reachCls = (p) => (p.optedOut ? 'bg-surface-gray-2 text-ink-gray-7' : p.wa
 function run(fn, msg) { error.value = ''; try { fn(); toast.success(msg); open.value = false } catch (e) { error.value = e.message } }
 const isLast = computed(() => !!r.value && r.value.chain.findIndex((s) => s.state === 'Pending') === r.value.chain.length - 1)
 const approve = () => run(() => approveAdd(r.value.id, comment.value), isLast.value ? `Approved. ${r.value.people.length === 1 ? 'The person joins' : 'They join'} the list.` : 'Approved. It goes to the next level.')
-const doReject = () => run(() => rejectAdd(r.value.id, comment.value), 'Rejected')
+function startReject() { reason.value = ''; rejectError.value = ''; rejecting.value = true }
+function doReject() {
+  rejectError.value = ''
+  try { rejectAdd(r.value.id, reason.value); rejecting.value = false; toast.success(`Rejected. ${userOf(r.value.requestedBy)?.name || 'They'} will be told why.`); open.value = false } catch (e) { rejectError.value = e.message }
+}
 const doCancel = () => run(() => cancelAdd(r.value.id), 'Request cancelled')
 </script>
 <template>
@@ -83,27 +93,36 @@ const doCancel = () => run(() => cancelAdd(r.value.id), 'Request cancelled')
             <div class="mb-1 text-xs text-ink-gray-5">History</div>
             <ol class="space-y-1.5 text-sm" data-testid="bc-drawer-history">
               <li v-for="(a, i) in r.actions" :key="i" class="flex gap-2"><span class="mt-1.5 size-1.5 shrink-0 rounded-full bg-surface-gray-5" />
-                <span><span class="text-ink-gray-8">{{ a.what }}</span><span class="text-ink-gray-5"> · {{ a.by ? userOf(a.by)?.name : 'DMS' }} · {{ istLong(a.at) }}</span><span v-if="a.comment" class="block text-ink-gray-7">"{{ a.comment }}"</span></span>
+                <span class="min-w-0 flex-1"><span class="text-ink-gray-8">{{ histText(a) }}</span><span class="text-ink-gray-5"> · {{ istLong(a.at) }}</span>
+                  <span v-if="a.comment" class="mt-0.5 block whitespace-pre-line rounded-4 border-l-2 border-outline-gray-3 bg-surface-gray-1 px-2 py-1 text-ink-gray-8" data-testid="bc-drawer-note">"{{ a.comment }}"</span></span>
               </li>
             </ol>
           </div>
-          <FormControl v-if="myTurn" v-model="comment" type="textarea" :rows="2" :label="mode === 'reject' ? 'Why reject it? (optional)' : 'Comment (optional)'" data-testid="bc-drawer-comment" />
+          <FormControl v-if="myTurn" v-model="comment" type="textarea" :rows="2" label="Comment (optional, the levels above you see it)" data-testid="bc-drawer-comment" />
           <p v-if="error" class="text-sm text-ink-red-7" data-testid="bc-drawer-error">{{ error }}</p>
         </div>
         <div v-if="myTurn" class="flex flex-wrap justify-end gap-2 border-t p-3">
-          <template v-if="mode !== 'reject'">
-            <Button theme="red" label="Reject" data-testid="bc-drawer-reject" @click="mode = 'reject'" />
-            <Button variant="solid" :label="isLast ? 'Approve and add' : 'Approve'" data-testid="bc-drawer-approve" @click="approve" />
-          </template>
-          <template v-else>
-            <Button label="Back" @click="mode = ''" />
-            <Button variant="solid" theme="red" label="Reject" data-testid="bc-drawer-confirm" @click="doReject" />
-          </template>
+          <Button theme="red" label="Reject" data-testid="bc-drawer-reject" @click="startReject" />
+          <Button variant="solid" :label="isLast ? 'Approve and add' : 'Approve'" data-testid="bc-drawer-approve" @click="approve" />
         </div>
         <div v-else-if="mine && r.status === 'Pending'" class="flex justify-end border-t p-3">
           <Button theme="red" label="Cancel request" data-testid="bc-drawer-cancel" @click="doCancel" />
         </div>
       </aside>
     </div>
+    <!-- Reject: asks why; the person who asked is told the reason -->
+    <Dialog v-model:open="rejecting" title="Reject this request?" size="sm">
+      <div class="space-y-2" data-over-drawer data-testid="bc-reject-dialog">
+        <p class="text-base text-ink-gray-7">{{ userOf(r?.requestedBy)?.name || 'They' }} asked to add {{ r?.people.length }} {{ r?.people.length === 1 ? 'person' : 'people' }} to "{{ r?.listName }}". They will see your reason.</p>
+        <FormControl v-model="reason" type="textarea" :rows="3" label="Reason" placeholder="Why are you rejecting it?" maxlength="300" data-testid="bc-reject-reason" />
+        <p v-if="rejectError" class="text-sm text-ink-red-7">{{ rejectError }}</p>
+      </div>
+      <template #actions>
+        <div class="flex justify-end gap-2">
+          <Button label="Cancel" @click="rejecting = false" />
+          <Button variant="solid" theme="red" label="Reject" :disabled="!reason.trim()" data-testid="bc-drawer-confirm" @click="doReject" />
+        </div>
+      </template>
+    </Dialog>
   </Teleport>
 </template>

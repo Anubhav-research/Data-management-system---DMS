@@ -145,10 +145,10 @@ Code markers read `DECISION-BC-xx (default, confirm)`. BC-01 to BC-06 come from 
 | DECISION-BC-10 | Reply notifications | Grouped per IS per hour | One per reply |
 | DECISION-BC-11 | The approver takes a person out of a broadcast | Only from that broadcast; they stay in the list | Also from the list |
 | DECISION-BC-12 | Team lists | **Replaced by V2**: only Admin makes lists; everyone sees every list and adds their own clients | – |
-| BC-R3 | "No broadcast messages" switch on the person (Data → Contact) | Built as the prompt asks (§6). Note: the earlier "Doesn't want meet invitations" flag was removed on request (MEET-04); this one is separate and only stops broadcasts | Remove it and rely on STOP replies only |
+| BC-R3 | "No broadcast messages" switch on the person (Data → Contact) (**removed 15 Dec 2026**: only the person opts out, by STOP or Unsubscribe) | Built as the prompt asks (§6). Note: the earlier "Doesn't want meet invitations" flag was removed on request (MEET-04); this one is separate and only stops broadcasts | Remove it and rely on STOP replies only |
 | BC-P2-01 | Who can pick rows on Prospects / Leads / Investor Family (Investor DMS: Investors) | Everyone, for "Add to broadcast list". The Admin's Assign / Move / Release / Junk stay under "⋯" and only the Admin sees them | Admin and TL+ only |
 | BC-P2-02 | Investor Family record whose primary is an investor | The record dialog pre-ticks the first person who can be added (the investor primary is not offered) | Nothing pre-ticked |
-| BC-P2-03 | Turning "No broadcast messages" back on | Only the client's IS (or Admin), with a reason; logged on the record | Their seniors too |
+| BC-P2-03 | Turning "No broadcast messages" back on (**removed with the switch**; see BC-V2-09) | Only the client's IS (or Admin), with a reason; logged on the record | Their seniors too |
 | BC-P5-01 | Whose people the Sent tab and the report count | Only the people the viewer may see: the IS their own clients, seniors their team, Admin everyone. The requester and the approver see the broadcast; anyone whose client got it sees it too, with only their clients | Everyone who can see the broadcast sees every person |
 | BC-P5-02 | The report's row action for a failed message | "Fix in Data" only when the number is not on WhatsApp. A provider error has no action (the provider is retried by the next broadcast) | Fix in Data for every failure |
 | BC-P5-03 | Call from the report (**removed in V2**) | Same rules as the record: the client's IS, their seniors and Admin; not while the record is call-blocked or another call is on | Only the client's IS |
@@ -167,4 +167,5 @@ Code markers read `DECISION-BC-V2-xx (default, confirm)`. DECISION-BC-05, BC-06,
 | DECISION-BC-V2-05 | Who is told when a broadcast is sent | Admin (who sent it) and each IS whose clients got it. TL, VP and President are not told; they see it in the Sent tab | Seniors told too |
 | DECISION-BC-V2-06 | Reason when rejecting a request to add people | Optional | Required |
 | DECISION-BC-V2-07 | Making a list from the "Add to broadcast list" dialog | Admin can, and chooses Directly / With approval there | Only from the Broadcasts page |
+| DECISION-BC-V2-09 | A person who opted out (STOP or Unsubscribe) wants broadcasts again | Not possible in DMS for now: nobody changes it by hand. To confirm: let the person opt back in by replying START, or let Admin clear it | START reply; Admin clears it |
 | DECISION-BC-V2-08 | A list changed from With approval to Directly | Requests already waiting carry on up the chain | Approve them at once |

@@ -1,7 +1,9 @@
 <script setup>
 // Compact meeting rows inside the event pop-up (PROMPT_MEETINGS_V3 §4; product owner, 9 Dec 2026). They sit in the pop-up's
 // own label / value grid, above Description, and appear only where they mean something:
-//   Video Conference · 1-1: Link (before the end); then Recording ("· Client joined for 24 of 31 min") once it is over
+//   Video Conference · 1-1: Link and "Join as host" (before the end); then Recording ("· Attended 41 min · rejoined once")
+//   once it is over. Someone Google Meet couldn't tie to the client's email: "Client joined as guest ('Rahul M') · 32 min"
+//   with Confirm it was the client / Not the client (V4 §4.2). Processing → Ready → Not available (V4 §4.3).
 //   Internal meeting on Google Meet: Link (before the end); then Recording ("· 3 of 4 joined")
 //   In-Person Meeting: nothing before the end; then Recording (uploaded from the system)
 // The event keeps the same form before and after the meeting, with no Outcome, like every other event (product owner,
@@ -9,12 +11,14 @@
 // Recordings of video meetings come from Google Meet by themselves: nothing to upload. Only in-person meetings are uploaded.
 import { computed, ref, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { Button, toast } from 'frappe-ui'
+import { Button, Dialog, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import RecordingDialog from '@/components/meetings/RecordingDialog.vue'
-import SendLinkComposer from '@/components/meetings/SendLinkComposer.vue'
-import { canUploadRecording, canManageEvent, confirmClientJoined, sendLinkRoute, pullOneToOne, recordingsOf, linkStatusOf, meetingPeople, meetingMessageText, addMeetingLink, canCreateMeetingLink,
-  isVideoMeeting, recordingNote } from '@/services/meetings'
+import OneLinkForm from '@/components/meetings/OneLinkForm.vue'
+import { canUploadRecording, canManageEvent, confirmClientJoined, pullOneToOne, recordingsOf, linkStatusOf, meetingPeople, meetingMessageText, addMeetingLink, canCreateMeetingLink,
+  isVideoMeeting, recordingNote, recordingState, RECORDING_STATE_TEXT } from '@/services/meetings'
+import MeetStatusPill from '@mh/core-ui/meet/MeetStatusPill.vue'
+import { attendedText } from '@mh/core-ui/meet/time.js'
 import { fullName } from '@/services/lifecycle'
 import { meetingKind, isOneToOne } from '@mh/core-ui/meet/rules.js'
 
@@ -31,10 +35,14 @@ const att = computed(() => link.value?.attendance || null)
 // an internal meeting: how many of the invited joined (the names are in the Recording pop-up)
 const joinedCount = computed(() => { const ids = props.event.attendees || []; return `${ids.filter((id) => att.value?.internal?.[id]).length} of ${ids.length} joined` })
 const canWork = computed(() => canManageEvent(props.event) && !props.event.cancelled)
+// who joins as a host: the person who made it and every colleague on it (co-hosts at Google Meet)
+const cohost = computed(() => props.event.createdBy === db.sessionUserId || (props.event.attendees || []).includes(db.sessionUserId))
 // Recording: one button; the player, who joined and the in-person upload are in the Recording pop-up
 const recs = computed(() => recordingsOf({ eventId: props.event.id }).filter((r) => !r.hidden))
 const upload = computed(() => canUploadRecording(props.event))
 const recNote = computed(() => recordingNote(props.event))
+// a Google Meet meeting: Processing (usually within an hour) → Ready → Not available (then it can be uploaded)
+const recState = computed(() => (link.value ? recordingState({ event: props.event }) : null))
 const recOpen = ref(!!props.autoUpload) // from the missing-recording notification: straight to the upload
 const uploadNow = ref(false) // "Upload recording" opens the file picker at once (the pop-up shows the progress)
 watch(recOpen, (v) => { if (!v) uploadNow.value = false })
@@ -46,13 +54,9 @@ async function copy(text) { try { await navigator.clipboard.writeText(text) } ca
 // V3 §7: the Send meeting link composer opens here; the row shows how the link went (updates live)
 const composer = ref(false)
 const client = computed(() => db.clientById(props.event.clientId))
-// Send (again): the WhatsApp tab on the first person's first number, the pre-written message in the box (9 Dec 2026);
-// a person with only an email gets the composer
-function send() {
-  const to = client.value && sendLinkRoute({ client: client.value, memberKey: one.value.clientMemberKey, eventId: props.event.id })
-  if (to?.query?.tab === 'whatsapp') { emit('navigate'); router.push(to); return }
-  composer.value = true
-}
+// Send link / Send again (product owner, 21 Dec 2026): the approved meeting message on WhatsApp, email or both, to the number
+// and email picked from the person's own; Send again starts from where it went last time (OneLinkForm)
+function send() { if (client.value) composer.value = true }
 const people = computed(() => (one.value && client.value ? meetingPeople(props.event).map((k) => client.value.members.find((m) => m.key === k)).filter(Boolean) : []))
 async function copyMessage() {
   try { const t = meetingMessageText(client.value, one.value.clientMemberKey, props.event.id); try { await navigator.clipboard.writeText(t) } catch { /* plain http */ } toast.success('Message copied') } catch (e) { toast.error(e.message) }
@@ -66,9 +70,9 @@ function join() { window.open(link.value.meetLink, '_blank', 'noopener') }
 function clientYes(v) { const r = confirmClientJoined(props.event, v); if (!r.ok) toast.error(r.message) }
 const joinedText = computed(() => {
   const c = att.value?.client; if (!c) return ''
-  if (c.joined === true) return `Client joined for ${c.minutes} of ${att.value.length} min`
-  if (c.joined === false) return "Client didn't join"
-  return `"${c.displayName}" joined for ${c.minutes} min. Was this the client?`
+  if (c.joined === true) return `Client: ${attendedText({ minutes: c.minutes, rejoins: c.rejoins })}`
+  if (c.joined === false) return c.match === 'name' ? `Client didn't join · '${c.displayName}' was not the client` : "Client didn't join"
+  return `Client joined as guest ('${c.displayName}') · ${c.minutes} min`
 })
 </script>
 <template>
@@ -77,15 +81,17 @@ const joinedText = computed(() => {
     <template v-if="link && !after">
       <label class="text-ink-gray-6">Link</label>
       <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm" data-testid="meeting-link-row">
-        <a :href="link.meetLink" target="_blank" rel="noopener" class="min-w-0 break-all text-ink-blue-6 underline hover:text-ink-blue-7" data-testid="meet-link">{{ link.meetLink }}</a>
-        <Button size="sm" label="Copy" @click="copy(link.meetLink)" />
-        <Button size="sm" variant="solid" label="Join" icon-right="lucide-arrow-up-right" data-testid="meet-join" @click="join" />
+        <!-- no raw link here (21 Dec 2026): the client gets it from Send link, colleagues join from here. Everyone from the
+             company on the meeting (who made it and the attendees) joins as a host: Google Meet makes them co-hosts, so
+             they go straight in and can admit the client. Someone else who can open it (a senior, Admin) just joins. -->
+        <Button size="sm" variant="solid" :label="cohost ? 'Join as host' : 'Join'" icon-right="lucide-arrow-up-right" :title="cohost ? 'You join as a host: straight in, and you can admit the client.' : ''" data-testid="meet-join" @click="join" />
         <template v-if="one">
-          <Button v-if="canWork" size="sm" label="Copy message" data-testid="meet-copy-message" @click="copyMessage" />
-          <Button v-if="canWork" size="sm" variant="subtle" :label="linkParts.length ? 'Send again' : 'Send to client'" data-testid="meet-send-client" @click="send" />
-          <Button v-if="canWork" size="sm" variant="ghost" icon-left="lucide-mail" label="Email" title="Send by email or WhatsApp from one form" data-testid="meet-send-email" @click="composer = true" />
+          <Button v-if="canWork" size="sm" variant="subtle" icon-left="lucide-send" :label="linkParts.length ? 'Send again' : 'Send link'" data-testid="meet-send-client" @click="send" />
+          <Button v-if="canWork" size="sm" variant="ghost" icon="lucide-copy" aria-label="Copy message" title="Copy message" data-testid="meet-copy-message" @click="copyMessage" />
           <span v-if="linkParts.length" class="w-full text-sm" data-testid="link-status"><span class="text-ink-gray-7">Link sent</span><template v-for="p in linkParts" :key="p.channel"> · <span :class="p.failed ? 'text-ink-red-7' : 'text-ink-gray-7'">{{ p.channel }} {{ p.failed ? `failed (${p.status})` : String(p.status).toLowerCase() }}</span></template></span>
-          <SendLinkComposer v-if="client" v-model:open="composer" :client="client" :member-key="one.clientMemberKey" :event-id="event.id" />
+          <Dialog v-if="client" v-model:open="composer" :title="linkParts.length ? 'Send the meeting link again' : 'Send the meeting link'" size="lg">
+            <OneLinkForm v-if="composer" :client="client" :member-key="one.clientMemberKey" :event-id="event.id" @sent="composer = false" @cancel="composer = false" />
+          </Dialog>
         </template>
       </div>
     </template>
@@ -103,7 +109,15 @@ const joinedText = computed(() => {
       <label class="text-ink-gray-6">Recording</label>
       <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm" data-testid="meeting-recordings">
         <Button v-if="recs.length" size="sm" icon-left="lucide-circle-play" :label="recLabel" data-testid="recording-open" @click="recOpen = true" />
-        <Button v-else-if="upload && !event.meeting?.noRecording" size="sm" icon-left="lucide-upload" label="Upload recording" data-testid="recording-open" @click="uploadNow = true; recOpen = true" />
+        <template v-else-if="recState === 'processing'">
+          <MeetStatusPill text="Processing" tone="processing" :title="RECORDING_STATE_TEXT.processing" data-testid="recording-processing" />
+          <span class="min-w-0 text-ink-gray-6">It usually takes up to an hour.</span>
+        </template>
+        <template v-else-if="upload && !event.meeting?.noRecording">
+          <MeetStatusPill v-if="recState === 'none'" text="Not available" tone="muted" data-testid="recording-none" />
+          <Button size="sm" icon-left="lucide-upload" label="Upload recording" data-testid="recording-open" @click="uploadNow = true; recOpen = true" />
+          <button v-if="att" type="button" class="text-ink-gray-7 underline hover:text-ink-gray-9" data-testid="recording-details" @click="recOpen = true">Details</button>
+        </template>
         <template v-else>
           <span class="text-ink-gray-6" data-testid="recording-auto">{{ recNote || (event.meeting?.noRecording ? 'No recording for this meeting.' : 'No recording.') }}</span>
           <button v-if="att || upload" type="button" class="text-ink-gray-7 underline hover:text-ink-gray-9" data-testid="recording-open" @click="recOpen = true">Details</button>
@@ -111,8 +125,8 @@ const joinedText = computed(() => {
         <span v-if="internal && att" class="text-ink-gray-6" data-testid="internal-joined">· {{ joinedCount }}</span>
         <!-- 1-1: what Google Meet saw; a name that may be the client is confirmed here. No outcome (10 Dec 2026). -->
         <span v-if="att && att.client" class="flex flex-wrap items-center gap-2 text-ink-gray-6" data-testid="one-attendance">
-          <span>·</span><span data-testid="one-client-joined">{{ joinedText }}</span>
-          <span v-if="att.client.joined === null && canWork" class="flex gap-1.5" data-testid="one-client-confirm"><Button size="sm" label="Yes" @click="clientYes(true)" /><Button size="sm" label="No" @click="clientYes(false)" /></span>
+          <span>·</span><span :class="att.client.joined === null ? 'text-ink-amber-8' : ''" data-testid="one-client-joined">{{ joinedText }}</span>
+          <span v-if="att.client.joined === null && canWork" class="flex flex-wrap gap-1.5" data-testid="one-client-confirm"><Button size="sm" variant="solid" label="Confirm it was the client" data-testid="one-client-yes" @click="clientYes(true)" /><Button size="sm" label="Not the client" data-testid="one-client-no" @click="clientYes(false)" /></span>
         </span>
       </div>
       <RecordingDialog v-model:open="recOpen" :event="event" :auto-upload="autoUpload || uploadNow" />

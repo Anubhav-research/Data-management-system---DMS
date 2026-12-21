@@ -4,6 +4,7 @@
 //   cancel / duplicate with Admin's message choice. The IS side below is still the V1 flow until V2 Phases 2–3.
 //   Phase 2: meeting events (bulk meet invitations, 1-1 meetings, in-person), cancelling, sending links.
 import { ref } from 'vue'
+import { relativeTime } from '@mh/core-ui/meet/time.js'
 import { useDb } from '@/stores/db'
 import { LIVE_RULES, LIVE_GROUPS, liveStateOf, liveLine } from '@mh/core-ui/meet/live.js'
 import { SITE } from '@/site'
@@ -150,6 +151,12 @@ export function inviterNames(audience, whoCanInvite) {
 const clock = (t) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
 const isoDay = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 export const draftStart = (d) => (d.date && d.time ? new Date(`${d.date}T${d.time}:00`).getTime() : NaN)
+// Every person who joins a bulk meet is registered with their own email (product owner, 21 Dec 2026): no common link, so
+// Zoom tracks everyone and nobody's attendance has to be confirmed by hand. New meets go out without it; the code that
+// reads older meets made with it stays, behind this switch.
+export const COMMON_LINK = false
+const commonOk = (meet) => COMMON_LINK && !!meet?.allowCommonLink
+
 /** A wizard draft: from scratch, from a meet being duplicated (one period later, §4.3) or from a meet being edited. */
 export function newMeetDraft(base = null, { duplicate = false } = {}) {
   const s = bulkSettings()
@@ -161,7 +168,8 @@ export function newMeetDraft(base = null, { duplicate = false } = {}) {
     hostedBy: base?.hostedBy || s.hostedBy, speakers: base?.speakers || '', agenda: base?.agenda || ms.email?.agenda || '', // asked once (9 Dec 2026)
     audience: base?.audience || 'b2c', whoCanInvite: base?.whoCanInvite ? JSON.parse(JSON.stringify(base.whoCanInvite)) : { mode: 'all', teams: [], people: [] },
     regCloses: base && base.registrationClosesAt && base.registrationClosesAt !== base.start ? 'custom' : 'start', regClosesDate: '', regClosesTime: '',
-    allowCommonLink: !!base?.allowCommonLink, // DECISION-MEET-22 (default off, confirm)
+    allowCommonLink: false, // no common link (21 Dec 2026): every person is registered
+    expectedSize: base?.expectedSize || '', // V4 §3.5: a planning number in the editor only; Zoom allows 4,999 registrations
     messages: {
       waTemplatePersonal: ms.waTemplatePersonal || 'bulk_meet_invite_personal', waTemplateCommon: ms.waTemplateCommon || 'bulk_meet_invite_common',
       waTemplateLive: ms.waTemplateLive || 'bulk_meet_live_link', // Resend link on the live board, after a connected call (14 Dec 2026)
@@ -178,7 +186,7 @@ export function draftToMeet(d) {
   const w = d.whoCanInvite
   return {
     type: d.type, topic: String(d.topic || '').trim(), start, duration: Number(d.duration), hostedBy: String(d.hostedBy || '').trim(), speakers: String(d.speakers || '').trim(), agenda: String(d.agenda || '').trim(),
-    audience: d.audience, whoCanInvite: { mode: w.mode, teams: w.mode === 'teams' ? [...w.teams] : [], people: w.mode === 'people' ? [...w.people] : [] }, registrationClosesAt: closes, allowCommonLink: !!d.allowCommonLink,
+    audience: d.audience, whoCanInvite: { mode: w.mode, teams: w.mode === 'teams' ? [...w.teams] : [], people: w.mode === 'people' ? [...w.people] : [] }, registrationClosesAt: closes, allowCommonLink: COMMON_LINK && !!d.allowCommonLink,
     messages: JSON.parse(JSON.stringify(d.messages)), schedule: JSON.parse(JSON.stringify(d.schedule || [])),
   }
 }
@@ -305,11 +313,35 @@ const fail = (code, message) => ({ ok: false, code, message: message || MEET_ERR
 /** A member's saved email (approved), and one still waiting for approval. */
 export const emailOf = (m) => (m?.emails || []).find((e) => e.email && !e.pendingAdd && validEmail(e.email))?.email || null
 export const pendingEmailOf = (m) => (m?.emails || []).find((e) => e.email && e.pendingAdd)?.email || null
+/** Every approved, valid email of a member, as saved (Meetings V4 §1.2). emailOf stays for the places that need one. */
+export const emailsOf = (m) => [...new Map((m?.emails || []).filter((e) => e.email && !e.pendingAdd && validEmail(String(e.email).trim())).map((e) => [String(e.email).trim().toLowerCase(), String(e.email).trim()])).values()]
+/**
+ * The emails the IS may pick for one person's Zoom link (V4 §1.2): every approved email of every member of the group that
+ * can be invited from this website, the person's own first, then the others grouped by member. Never typed.
+ *   [{ email, memberKey, name, label ('Primary' | relationship), own }]
+ */
+export function groupEmails(c, forKey = null) {
+  const people = peopleOf(c); const out = []; const seen = new Set()
+  const add = (m, idx) => { for (const email of emailsOf(m)) { const k = email.toLowerCase(); if (seen.has(k)) continue; seen.add(k); out.push({ email, memberKey: m.key, name: fullName(m), label: idx === 0 ? 'Primary' : m.relationship || 'Member', own: m.key === forKey }) } }
+  people.forEach((m, i) => { if (m.key === forKey) add(m, i) })
+  people.forEach((m, i) => { if (m.key !== forKey) add(m, i) })
+  return out
+}
+/** V4 §1.1: 1–60 letters, spaces, dots, apostrophes and hyphens. */
+export const REG_NAME_RE = /^[\p{L}][\p{L} .'’-]{0,59}$/u
+export function regNameProblem(v, which) {
+  const t = String(v || '').trim()
+  if (!t) return which === 'last' ? 'Enter a last name.' : 'Enter a first name.'
+  if (t.length > 60) return 'Use 60 characters or fewer.'
+  if (!REG_NAME_RE.test(t)) return 'Use letters, spaces, dots, apostrophes and hyphens only.'
+  return ''
+}
 const memberOf = (c, key) => (c?.members || []).find((m) => m.key === key) || null
 /** Opaque reference sent to the meeting service: website + record + person. */
 export const externalRef = (clientId, memberKey) => `${SITE.key}:${clientId}:${memberKey}`
-// the name Zoom shows, as on the client record; one name only -> it is the last name too (14 Dec 2026: Zoom needs both)
-const nameParts = (m) => { const firstName = m.first_name || fullName(m) || 'Guest'; return { firstName, lastName: [m.middle_name, m.last_name].filter(Boolean).join(' ') || firstName } }
+// the name Zoom shows, as on the client record. V4 §1.1: a person without a last name keeps it empty (the first name is no
+// longer copied); in the Register dialog the IS fills both, and those names are used for this registration only.
+const nameParts = (m) => ({ firstName: m.first_name || fullName(m) || 'Guest', lastName: [m.middle_name, m.last_name].filter(Boolean).join(' ') })
 
 /** Can the signed-in user work on this event (its creator, the client's IS, the people above them, Admin)? */
 export function canManageEvent(e) {
@@ -343,7 +375,7 @@ export function meetPeople(c, meetId, eventId = null) {
     const linkType = inv?.linkType || (email && !inUse ? 'personal' : 'common')
     let note = ''
     if (elsewhere) note = `Already invited by ${uname(inv.invitedBy) || 'someone'} on ${meetDate(inv.invitedAt)}` // copy: docs/COPY_FOR_APPROVAL.md
-    else if (!email && waiting) note = 'Waiting for email approval – common link for now' // copy: docs/COPY_FOR_APPROVAL.md
+    else if (!email && waiting) note = 'Waiting for email approval' // copy: docs/COPY_FOR_APPROVAL.md
     else if (!email) note = 'Add email for a personal link' // copy: docs/COPY_FOR_APPROVAL.md
     else if (inUse && !inv) note = 'Email already used for this meet – add their own email for a personal link' // DECISION-MEET-V1-29, copy: docs/COPY_FOR_APPROVAL.md
     return { key: m.key, name: fullName(m), relationship: m.relationship || '', email: email ? maskEmail(email) : '', hasEmail: !!email, waitingEmail: !!waiting, linkType, note, blocked: elsewhere, invite: inv }
@@ -362,15 +394,17 @@ async function registerInvite(inv, c, meet, { common = false, shared = 'common' 
   const toCommon = (emailState) => Object.assign(inv, { state: 'active', linkType: 'common', emailState, email: null, registrationId: null, joinLink: meet.commonJoinLink, registeredAt: Date.now() })
   const refuse = () => Object.assign(inv, { state: 'failed', linkType: 'personal', email, failCode: 'EMAIL_ALREADY_REGISTERED', failMessage: MEET_ERROR_TEXT.EMAIL_ALREADY_REGISTERED })
   const noCommon = (code) => Object.assign(inv, { state: 'failed', linkType: null, email: null, failCode: code, failMessage: MEET_ERROR_TEXT[code] })
-  if (!email && !meet.allowCommonLink) return noCommon(common ? 'COMMON_NOT_ALLOWED' : 'NO_EMAIL')
+  if (!email && !commonOk(meet)) return noCommon(common ? 'COMMON_NOT_ALLOWED' : 'NO_EMAIL')
   if (!email) return toCommon(common ? 'none' : pendingEmailOf(m) ? 'waiting_approval' : 'none')
   // one personal link per email per meet (§6.3)
   const clash = db().meetInvites.some((o) => o.id !== inv.id && o.meetId === meet.meetId && liveInvite(o) && o.linkType === 'personal' && o.state === 'active' && (o.email || '').toLowerCase() === email.toLowerCase())
-  if (clash) return shared === 'block' || !meet.allowCommonLink ? refuse() : toCommon('in_use')
+  if (clash) return shared === 'block' || !commonOk(meet) ? refuse() : toCommon('in_use')
   inv.state = 'registering'
-  const r = await MC.registerForBulkMeet({ meetId: meet.meetId, ...nameParts(m), ...(inv.regName || {}), email, externalRef: externalRef(c.id, m.key) })
+  // V4 §1.4: only first name, last name, email and the reference go to the meeting service - never a mobile number
+  const np = nameParts(m)
+  const r = await MC.registerForBulkMeet({ meetId: meet.meetId, firstName: inv.firstName || np.firstName, lastName: inv.firstName ? inv.lastName || '' : np.lastName, email, externalRef: externalRef(c.id, m.key) })
   if (r.ok) return Object.assign(inv, { state: 'active', linkType: 'personal', emailState: 'ok', email, registrationId: r.registrationId, joinLink: r.joinLink, registeredAt: Date.now() })
-  if (r.code === 'EMAIL_ALREADY_REGISTERED') return shared === 'block' || !meet.allowCommonLink ? refuse() : toCommon('in_use')
+  if (r.code === 'EMAIL_ALREADY_REGISTERED') return shared === 'block' || !commonOk(meet) ? refuse() : toCommon('in_use')
   Object.assign(inv, { state: 'failed', linkType: 'personal', email, failCode: r.code, failMessage: r.message })
   if (r.code !== 'REGISTRATION_CLOSED') notify(inv.invitedBy, 'MEET-REG-FAIL', `The personal link for ${inv.personName} could not be created. Open the event to retry.`, { path: `/record/${c.id}`, query: { tab: 'events', ...(inv.eventId ? { event: inv.eventId } : {}) } }, null, { tab: 'Events' })
   return inv
@@ -417,7 +451,7 @@ export async function createMonthlyEvent({ clientId, meetId, memberKeys, title, 
   const stored = made.event
   const r = await registerPeople(c, meetId, memberKeys.map((key) => ({ key, mode: 'record' })), { eventId: stored.id })
   if (!r.ok) return r
-  if (meet.allowCommonLink) for (const inv of invitesOfEvent(stored.id)) if (inv.state === 'failed' && inv.failCode === 'EMAIL_ALREADY_REGISTERED') await giveCommonLink(inv)
+  if (commonOk(meet)) for (const inv of invitesOfEvent(stored.id)) if (inv.state === 'failed' && inv.failCode === 'EMAIL_ALREADY_REGISTERED') await giveCommonLink(inv)
   return ok({ event: stored, invites: invitesOfEvent(stored.id) })
 }
 /** V1 name: the people registered through an event (tick = register, untick = cancel their registration). */
@@ -431,7 +465,7 @@ export async function updateMonthlyPeople(e, memberKeys) {
   for (const inv of invitesOfEvent(e.id).filter((i) => !want.has(i.memberKey))) { const r = await cancelInvite(inv); if (!r.ok) failed.push(r) }
   const add = memberKeys.filter((k) => !inviteOf(meetId, c.id, k))
   if (add.length) await registerPeople(c, meetId, add.map((key) => ({ key, mode: 'record' })), { eventId: e.id })
-  if (meet.allowCommonLink) for (const inv of invitesOfEvent(e.id)) if (inv.state === 'failed' && inv.failCode === 'EMAIL_ALREADY_REGISTERED') await giveCommonLink(inv)
+  if (commonOk(meet)) for (const inv of invitesOfEvent(e.id)) if (inv.state === 'failed' && inv.failCode === 'EMAIL_ALREADY_REGISTERED') await giveCommonLink(inv)
   return failed.length ? fail('PROVIDER_DOWN', 'Some registrations could not be cancelled. Try again.') : ok({ invites: invitesOfEvent(e.id) })
 }
 export async function retryInvite(inv) {
@@ -506,8 +540,8 @@ export async function createOneToOneEvent({ clientId, kind, start, duration, mem
       const where = { path: `/record/${c.id}`, query: { tab: 'events', event: stored.id } }
       const clashNote = (uid) => (clashes.includes(uid) ? ' This clashes with another event in your calendar.' : '') // §6.2: scheduled anyway
       for (const uid of others) {
-        if (kind === 'one_now') notify(uid, 'MEET-NOW', `${me.name} started a meeting with ${fullName(m)}. Join now.${clashNote(uid)}`, where, null, { tab: 'Events', action: { label: 'Join', url: r.meetLink } })
-        else notify(uid, 'MEET-ADDED', `${me.name} added you to a 1-1 meeting with ${fullName(m)} on ${meetDate(st)} at ${meetTime(st)}.${clashNote(uid)}`, where, null, { tab: 'Events', action: { label: 'Join', url: r.meetLink } })
+        if (kind === 'one_now') notify(uid, 'MEET-NOW', `${me.name} started a meeting with ${fullName(m)}. Join now.${clashNote(uid)}`, where, null, { tab: 'Events', action: { label: 'Join as host', url: r.meetLink } })
+        else notify(uid, 'MEET-ADDED', `${me.name} added you to a 1-1 meeting with ${fullName(m)} on ${meetDate(st)} at ${meetTime(st)}. You join as a host.${clashNote(uid)}`, where, null, { tab: 'Events', action: { label: 'Join as host', url: r.meetLink } })
       }
       if (askAdmin) askTlForAdmin(stored)
       return stored.id
@@ -960,10 +994,11 @@ export async function pullMeet(meetId) {
   const needs = invs.some((i) => (i.linkType === 'personal' && !i.attendance) || (i.linkType === 'common' && !i.suggestionsRead))
   if (needs) {
     const r = await MC.getBulkMeetAttendance(meetId)
-    if (!r.ok) return r
-    if (r.status !== 'ended') return ok({ waiting: true })
+    if (!r.ok) { setPull(meetId, { error: r.message }); return r }
+    // V4 §3.1: Zoom's participant list comes 60–120 s after the end; until the service says it is ready, keep waiting
+    if (r.status !== 'ended' || r.attendanceStatus === 'processing') { setPull(meetId, { waiting: true }); return ok({ waiting: true }) }
     const byReg = new Map(r.registrants.map((x) => [x.registrationId, x]))
-    saveZoomContactsOf(meetId, r.registrants) // Zoom's email / phone onto the record when missing (9 Dec 2026)
+    saveZoomContactsOf(meetId, r.registrants) // Zoom's email onto the record when missing (9 Dec 2026; never a phone, V4 §1.4)
     for (const inv of invs) {
       if (inv.linkType === 'personal' && inv.registrationId && !inv.attendance) inv.attendance = attendanceFromSessions(byReg.get(inv.registrationId)?.sessions || [], r.actualStart, r.actualEnd, s)
       if (inv.linkType === 'common' && !inv.suggestionsRead) {
@@ -973,8 +1008,24 @@ export async function pullMeet(meetId) {
     }
     if (once(`meet-attendance:${meetId}`)) notifyAttendance(meet, invs)
   }
+  setPull(meetId, {})
   await pullMeetRecordings(meet)
   return ok()
+}
+/** This tab's last read of a meet's attendance: { waiting } while the service prepares it, { error } when it failed. */
+export const meetPull = ref({})
+const setPull = (meetId, x) => { meetPull.value = { ...meetPull.value, [meetId]: { at: Date.now(), ...x } } }
+/**
+ * After a meet, where its attendance is (V4 §3.1): 'none' (not ended, or nobody registered here) · 'preparing' (the service is
+ * still preparing it, or this tab hasn't read it yet) · 'error' (the last read failed: show it with Retry) · 'ready'.
+ */
+export function attendanceState(meetId) {
+  const meet = meetById(meetId); if (!meet || meet.status !== 'ended') return 'none'
+  const invs = db().meetInvites.filter((i) => i.meetId === meetId && i.state === 'active')
+  if (!invs.length) return 'none'
+  const needs = invs.some((i) => (i.linkType === 'personal' && i.registrationId && !i.attendance) || (i.linkType === 'common' && !i.suggestionsRead))
+  if (!needs) return 'ready'
+  return meetPull.value[meetId]?.error ? 'error' : 'preparing'
 }
 function notifyAttendance(meet, invs) {
   const facts = invs.map((i) => ({ i, owner: db().clientById(i.clientId)?.assignedTo || i.invitedBy, att: i.attendance?.attended === true, confirm: i.linkType === 'common' && !i.attendance }))
@@ -1026,8 +1077,9 @@ export async function pullOneToOne(e) {
     }
   }
   const rr = await MC.getOneToOneRecording(e.meeting.providerId)
+  if (rr.ok && rr.recordingStatus && e.meeting.recordingStatus !== rr.recordingStatus) e.meeting = { ...e.meeting, recordingStatus: rr.recordingStatus } // V4 §4.3
   if (rr.ok) for (const x of rr.recordings) {
-    const rec = addRecording({ source: 'google', eventId: e.id, providerRecordingId: x.id, mediaType: x.mediaType, duration: x.duration, at: x.createdAt || Date.now() })
+    const rec = addRecording({ source: 'google', eventId: e.id, providerRecordingId: x.id, mediaType: x.mediaType, duration: x.duration, at: x.createdAt || Date.now(), transcript: transcriptOf(x) })
     const where = eventLink(e)
     if (rec) notify(e.attendees, 'MEET-RECORDING', e.clientId ? `The recording of the meeting with ${(e.clientNames || [])[0] || 'the client'} on ${meetDate(e.start)} is ready.` : `The recording of '${e.title}' on ${meetDate(e.start)} is ready.`, where, null, { tab: 'Events', recordingEventId: e.id, actions: [{ label: 'Play', op: 'playRecording' }, { label: 'Open event', to: where }] }) // V3 §9.3: plays in the panel
   }
@@ -1052,15 +1104,18 @@ export { OUTCOMES, suggestedOutcome }
 
 // ---------------------------------------------------------------- recordings (§8)
 function addRecording(row) {
-  if (row.providerRecordingId && db().meetingRecordings.some((r) => r.providerRecordingId === row.providerRecordingId)) return null
+  const had = row.providerRecordingId && db().meetingRecordings.find((r) => r.providerRecordingId === row.providerRecordingId)
+  if (had) { if (row.transcript && JSON.stringify(had.transcript) !== JSON.stringify(row.transcript)) had.transcript = row.transcript; return null }
   db().meetingRecordings.push({ id: db().nextId('RC'), hidden: null, uploadedBy: null, ...row })
   return db().meetingRecordings[db().meetingRecordings.length - 1]
 }
 async function pullMeetRecordings(meet) {
   const r = await MC.getBulkMeetRecording(meet.meetId)
   if (!r.ok) return r
+  // V4 §3.2: Processing → Ready → Not available, as the service says (kept on the cached meet for the screens)
+  const cached = db().meetCache.find((m) => m.meetId === meet.meetId); if (cached && r.recordingStatus) cached.recordingStatus = r.recordingStatus
   let added = 0
-  for (const x of r.recordings) if (addRecording({ source: 'zoom', meetId: meet.meetId, providerRecordingId: x.id, mediaType: x.mediaType, duration: x.duration, at: x.createdAt || Date.now() })) added++
+  for (const x of r.recordings) if (addRecording({ source: 'zoom', meetId: meet.meetId, providerRecordingId: x.id, mediaType: x.mediaType, duration: x.duration, at: x.createdAt || Date.now(), transcript: transcriptOf(x) })) added++
 // product owner, 9 Dec 2026: the bulk meet page and its recording are for Admin only. Admin files the recording in the
   // Document Repository (meet name and date); the team is told then and plays it there.
   const admins = db().users.filter((u) => u.active !== false && u.role === 'Admin').map((u) => u.id)
@@ -1089,6 +1144,28 @@ export function canPlayRecording(rec) {
   if (rec.meetId) return false // a bulk meet's recording: Admin here; everyone else in the Document Repository (9 Dec 2026)
   return false
 }
+/** The transcript as the service gives it (V4 §3.3): { available, playbackId }, or null. */
+const transcriptOf = (x) => (x?.transcript?.available && x.transcript.playbackId ? { available: true, playbackId: String(x.transcript.playbackId) } : null)
+/**
+ * Where a meeting's recording is (V4 §3.2, §4.3): 'ready' (recordings here) · 'processing' (it is coming: "usually takes up
+ * to an hour") · 'none' (not available). From the service's recordingStatus; without it, a day of "processing" after the end.
+ */
+export function recordingState({ meet = null, event = null }, now = Date.now()) {
+  const recs = meet ? recordingsOf({ meetId: meet.meetId }).filter((r) => !r.hidden) : event ? recordingsOf({ eventId: event.id }).filter((r) => !r.hidden) : []
+  if (recs.length) return 'ready'
+  const said = meet ? meet.recordingStatus : event?.meeting?.recordingStatus
+  if (said === 'processing' || said === 'none') return said
+  const end = meet ? (meet.status === 'ended' ? meet.actualEnd || meet.start + meet.duration * MIN : null) : event && isVideoMeeting(event) ? event.end : null
+  return end && now - end < 24 * H ? 'processing' : 'none'
+}
+export const RECORDING_STATE_TEXT = { processing: 'The recording is being processed. It usually takes up to an hour.', none: 'No recording is available for this meeting.' }
+/** The transcript of a recording, with the same access rule as the recording; each opening is logged (V4 §3.3). */
+export async function transcriptPlayback(rec) {
+  if (!rec?.transcript?.available) return fail('MEET_NOT_FOUND', 'This recording has no transcript.')
+  if (!canPlayRecording(rec)) return fail('NO_PERMISSION', 'You do not have access to this recording.')
+  db().recordingPlays.push({ recordingId: rec.id, userId: db().sessionUserId, at: Date.now(), action: 'transcript' })
+  return MC.getRecordingPlayback({ recordingId: rec.transcript.playbackId, source: rec.source })
+}
 /** DECISION-MEET-V1-02 (default, confirm): only Admin downloads. Recordings are never deleted (DMS rule). */
 export const canDownloadRecording = () => isAdmin()
 /** A short-lived link to play (or download) a recording; access is checked here first and every play is logged. */
@@ -1113,7 +1190,9 @@ export function canUploadRecording(e, now = Date.now()) {
   const me = db().sessionUserId
   // V3 §3.4: the event owner, an internal attendee, or Admin; once the meeting's end time has passed (or attendance came in)
   // 9 Dec 2026: only in-person meetings are uploaded; Google Meet records video meetings and they arrive by themselves
-  return !!e && !e.cancelled && meetingKind(e) === 'in_person' && (e.end <= now || !!e.meeting?.attendance) && (isAdmin() || e.createdBy === me || (e.attendees || []).includes(me))
+  // V4 §4.3: a 1-1 whose recording is not available (none came from Google Meet) can be uploaded too
+  const kindOk = meetingKind(e) === 'in_person' || (isOneToOne(meetingKind(e)) && e.meeting?.recordingStatus === 'none')
+  return !!e && !e.cancelled && kindOk && (e.end <= now || !!e.meeting?.attendance) && (isAdmin() || e.createdBy === me || (e.attendees || []).includes(me))
 }
 /** The upload limits now in force (Admin settings; the GitHub Pages demo keeps files in the browser: 50 MB). */
 export function uploadLimits() {
@@ -1295,9 +1374,9 @@ export function meetingsSection(p, users, { tl = false, outcomeLabel = 'Outcome'
       { key: 'avg', label: 'Average attended', value: q.avgMinutes == null ? null : `${q.avgMinutes} min`, fmt: 'text' },
       fq('full', 'Full', q.full), fq('partial', 'Partial', q.partial), fq('brief', 'Brief', q.brief), fq('late', 'Joined late', q.late), fq('early', 'Left early', q.leftEarly),
     ] : [{ key: 'wait', label: 'After the meet', value: '—', fmt: 'text', sub: `${meetWhen(latest.start)}` }] })
-    const common = facts.filter((f) => f.linkType !== 'personal' && f.live)
+    const common = COMMON_LINK ? facts.filter((f) => f.linkType !== 'personal' && f.live) : []
     const confirmed = common.filter((f) => f.attSource === 'confirmed' && f.attended !== null)
-    cards.push({ key: 'meetCommon', title: 'Common link', kind: 'figures', cols: 3, info: INFO.common, items: [
+    if (COMMON_LINK) cards.push({ key: 'meetCommon', title: 'Common link', kind: 'figures', cols: 3, info: INFO.common, items: [
       fq('cInvited', 'Invited by common link', { n: common.length, ids: common.map((f) => f.id) }),
       fq('cConfirmed', 'Attendance confirmed', { n: confirmed.length, ids: confirmed.map((f) => f.id) }),
       fq('cOpen', 'Not confirmed', q.toConfirm, { tone: q.toConfirm.n ? 'amber' : null }),
@@ -1405,7 +1484,9 @@ export const alreadyAddedText = (e) => `Already added by ${uname(e.createdBy) ||
  * Adds a client group to a bulk meet: its Bulk Meet event (§5.2). Title, date and time come from the meet and follow it.
  * A second one for the same group and meet answers ALREADY_ADDED with the existing event.
  */
-export async function addToBulkMeet({ clientId, meetId, note = '' }) {
+// fromEventId: the event on which the IS ticked "Interested in …" - the record shows the meet inside that event's card,
+// not as a second card (product owner, 21 Dec 2026: one thing done, one item in the timeline)
+export async function addToBulkMeet({ clientId, meetId, note = '', fromEventId = null }) {
   const c = db().clientById(clientId); if (!c) return fail('BAD_REQUEST', 'Choose the client.')
   const meet = meetById(meetId)
   if (!meet || !meetVisibleTo(meet)) return fail('MEET_NOT_FOUND')
@@ -1419,6 +1500,7 @@ export async function addToBulkMeet({ clientId, meetId, note = '' }) {
     e = createEvent({ type: BULK_MEET_TYPE, bulkMeetId: meetId, title: meet.topic, allDay: false, start: meet.start, end: meet.start + meet.duration * MIN,
       clientId: c.id, clientNames: [clientName(c)], attendees: [db().sessionUserId], description: String(note || '').trim(), notifications: [], reminders: [] })
   } catch (err) { return fail('BAD_REQUEST', err.message) }
+  if (fromEventId) { const stored = db().events.find((x) => x.id === e.id); if (stored) stored.fromEventId = fromEventId }
   db().addActivity(c.id, 'event', `added the client to the bulk meet "${meet.topic}"`)
   return ok({ event: db().events.find((x) => x.id === e.id) })
 }
@@ -1521,6 +1603,14 @@ export async function registerPeople(c, meetId, rows, { eventId = null } = {}) {
   if (meet.status !== 'scheduled' || (meet.registrationClosesAt || meet.start) <= Date.now()) return fail('REGISTRATION_CLOSED')
   if (!rows?.length) return fail('BAD_REQUEST', 'Tick at least one person who is joining.')
   for (const r of rows) if (r.mode === 'typed' && !validEmail(r.email)) return fail('INVALID_EMAIL', `${fullName(memberOf(c, r.key))}: the email address is not valid.`)
+  // V4 §1.2: the email is picked from the group's saved emails, never typed; one email for one person of the group
+  const picked = new Map()
+  for (const r of rows.filter((x) => x.mode === 'typed' || x.pick)) {
+    const k = String(r.email || '').trim().toLowerCase()
+    if (!groupEmails(c).some((x) => x.email.toLowerCase() === k)) return fail('BAD_REQUEST', `${fullName(memberOf(c, r.key))}: pick an email from the list.`)
+    if (picked.has(k)) return fail('BAD_REQUEST', 'The same email is picked for two people. Pick another email.')
+    picked.set(k, r.key)
+  }
   if (!bulkMeetEventOf(meetId, c.id)) { const r = await addToBulkMeet({ clientId: c.id, meetId }); if (!r.ok) return r }
   const interest = interestOf(meetId, c.id); void eventId
   const results = []
@@ -1528,8 +1618,14 @@ export async function registerPeople(c, meetId, rows, { eventId = null } = {}) {
     const m = memberOf(c, row.key)
     if (!m || !peopleOf(c).includes(m)) continue
     if (m.noMeetInvites) { results.push({ key: row.key, state: 'skipped', text: "Doesn't want meet invitations" }); continue }
-    if (row.mode === 'common' && !meet.allowCommonLink) { results.push({ key: row.key, state: 'failed', code: 'COMMON_NOT_ALLOWED', text: MEET_ERROR_TEXT.COMMON_NOT_ALLOWED }); continue }
-    if (row.mode === 'record' && !emailOf(m) && !meet.allowCommonLink) { results.push({ key: row.key, state: 'failed', code: 'NO_EMAIL', text: MEET_ERROR_TEXT.NO_EMAIL }); continue }
+    // V4 §1.1: the Register dialog sends the names it shows (prefilled from the record, editable); both are required there
+    const named = row.firstName !== undefined || row.lastName !== undefined
+    if (named) {
+      const f = regNameProblem(row.firstName, 'first'); const l = regNameProblem(row.lastName, 'last')
+      if (f || l) { results.push({ key: row.key, state: 'failed', code: 'BAD_REQUEST', field: f ? 'firstName' : 'lastName', text: f || l }); continue }
+    }
+    if (row.mode === 'common' && !commonOk(meet)) { results.push({ key: row.key, state: 'failed', code: 'COMMON_NOT_ALLOWED', text: MEET_ERROR_TEXT.COMMON_NOT_ALLOWED }); continue }
+    if (row.mode === 'record' && !emailOf(m) && !commonOk(meet)) { results.push({ key: row.key, state: 'failed', code: 'NO_EMAIL', text: MEET_ERROR_TEXT.NO_EMAIL }); continue }
     let inv = inviteOf(meetId, c.id, row.key)
     if (inv && inv.state === 'active') { results.push({ key: row.key, ...inviteResult(inv), inviteId: inv.id }); continue }
     if (!inv) {
@@ -1542,8 +1638,9 @@ export async function registerPeople(c, meetId, rows, { eventId = null } = {}) {
       if (row.save) { const s = await saveEmailToRecord(c, m, inv.typedEmail); if (!s.ok) results.push({ key: row.key, note: `Not saved to the record: ${s.message}` }) }
     } else { inv.typedEmail = null; inv.emailUse = row.mode === 'common' ? 'none' : 'record' }
     inv.eventId = interest?.eventId || inv.eventId
-    const typedName = { firstName: String(row.firstName || '').trim(), lastName: String(row.lastName || '').trim() }
-    inv.regName = typedName.firstName ? typedName : null
+    // the names Zoom shows for this registration only (V4 §1.1): kept on the registration, never written to the record
+    if (named) Object.assign(inv, { firstName: String(row.firstName).trim(), lastName: String(row.lastName).trim() })
+    delete inv.regName
     await registerInvite(inv, c, meet, { common: row.mode === 'common', shared: 'block' })
     results.push({ key: row.key, ...inviteResult(inv), inviteId: inv.id })
   }
@@ -1553,7 +1650,7 @@ export async function registerPeople(c, meetId, rows, { eventId = null } = {}) {
 export async function giveCommonLink(inv) {
   const c = db().clientById(inv.clientId); const meet = meetById(inv.meetId)
   if (!c || !meet) return fail('MEET_NOT_FOUND')
-  if (!meet.allowCommonLink) return fail('COMMON_NOT_ALLOWED', MEET_ERROR_TEXT.COMMON_NOT_ALLOWED)
+  if (!commonOk(meet)) return fail('COMMON_NOT_ALLOWED', MEET_ERROR_TEXT.COMMON_NOT_ALLOWED)
   if (!canInviteFor(c)) return fail('NO_PERMISSION')
   inv.typedEmail = null; inv.emailUse = 'none'
   await registerInvite(inv, c, meet, { common: true })
@@ -1781,14 +1878,18 @@ export const meetingEventsFilter = (e) => isMeetingEvent(e)
 /** The pill on a Bulk Meet event: Registration open · Closes today 5:00 pm · Registration closed · Live · Ended · Cancelled. */
 export function bulkMeetPill(meet, now = Date.now()) {
   if (!meet) return { text: 'Not available', tone: 'gray' }
-  if (meet.status === 'cancelled') return { text: 'Cancelled', tone: 'red' }
-  if (meet.status === 'ended') return { text: 'Ended', tone: 'gray' }
-  if (meet.status === 'live' || (meet.start <= now && now < meet.start + meet.duration * MIN)) return { text: 'Live', tone: 'green' }
+  // V4 §7.2 tones (MeetStatusPill): grey cancelled, green ended, red pulsing live
+  if (meet.status === 'cancelled') return { text: 'Cancelled', tone: 'gray' }
+  if (meet.status === 'ended') return { text: 'Ended', tone: 'green' }
+  if (meet.status === 'live' || (meet.start <= now && now < meet.start + meet.duration * MIN)) return { text: 'Live', tone: 'live' }
   const closes = meet.registrationClosesAt || meet.start
   if (closes <= now) return { text: 'Registration closed', tone: 'gray' }
   if (new Date(closes).toDateString() === new Date(now).toDateString()) return { text: `Closes today ${clock12(closes)}`, tone: 'amber' }
   return { text: 'Registration open', tone: 'blue' }
 }
+/** V4 §3.5: Zoom allows 4,999 registrations per meet; Admin is warned from 4,800 (the count is the meeting service's, all websites). */
+export const REGISTRATION_WARN_AT = 4800
+export const nearRegistrationLimit = (meet) => Number(meet?.registrationCount) >= REGISTRATION_WARN_AT
 export const registrationOpen = (meet, now = Date.now()) => !!meet && meet.status === 'scheduled' && (meet.registrationClosesAt || meet.start) > now
 /** Why Register is off: "Registration closed on 17 Dec, 5:00 pm" (§5.3). */
 export function registrationClosedText(meet) {
@@ -1810,11 +1911,11 @@ export function bulkEventPeople(e) {
 /** "Zoom · 45 min of 60 · 75%", "Marked present", "Absent", "To mark" (§5.3 after the meet). */
 export function attendedText(f, meet) {
   if (!f) return 'Not registered'
-  if (f.toConfirm) return 'To mark'
+  if (f.toConfirm) return 'Not known yet'
   if (f.attended === true && f.attSource === 'tracked') return `Zoom · ${f.minutes ?? 0} min of ${meet.duration} · ${Math.round((f.share ?? 0) * 100)}%` // share is 0–1
   if (f.attended === true) return f.invite?.attendance?.matchedName ? `Matched · ${f.minutes} min` : 'Marked present'
   if (f.attended === false) return 'Absent'
-  return 'To mark'
+  return 'Not known yet'
 }
 /** The meets in the Bulk Meet view's picker; the default is the next upcoming one, else the latest past one (§5.4). */
 export function bulkViewMeets(now = Date.now()) {
@@ -1827,7 +1928,6 @@ export const BULK_FILTERS = [
   { key: 'not_registered', label: 'Not registered', test: (r) => r.registered === 0 && r.invitable > 0 }, // DECISION: nobody in the group registered yet
   { key: 'not_sent', label: 'Registered – link not sent', test: (r) => r.notSent > 0 },
   { key: 'failed', label: 'Link failed', test: (r) => r.failed > 0 },
-  { key: 'to_mark', label: 'To mark', after: true, test: (r) => r.toMark > 0 },
   { key: 'attended', label: 'Attended', after: true, test: (r) => r.attended > 0 },
   { key: 'not_attended', label: "Didn't attend", after: true, test: (r) => r.registered > 0 && r.attended === 0 && r.toMark === 0 },
 
@@ -2102,6 +2202,52 @@ export function sendFromComposer({ client, memberKey, eventId = null, inviteId =
   }
   return out
 }
+/**
+ * Where a 1-1 link can go (product owner, 21 Dec 2026): the person's own WhatsApp numbers and saved emails (picked from a
+ * list, never typed), why a channel can't be used, and where it went last time (Send again starts there).
+ */
+export function linkTargets({ client, memberKey, eventId }) {
+  const cx = composerFor({ client, memberKey, eventId })
+  if (!cx.ok) return { ok: false, block: cx.block }
+  const m = memberOf(client, memberKey)
+  const mine = new Set((m?.contacts || []).map((x) => x.mobile))
+  const numbers = [...new Set(waNumbers(client).filter((n) => mine.has(n.mobile)).map((n) => n.mobile))]
+  const emails = emailsOf(m)
+  const lastOf = (list) => list.filter((x) => x.meetEventId === cx.event.id && x.direction === 'Sent').sort((a, b) => b.at - a.at)[0] || null
+  const lw = lastOf(db().wa); const le = lastOf(db().emails)
+  const blockOf = (ch, has) => (!has ? (ch === 'wa' ? 'No WhatsApp number saved for this person.' : 'No email saved for this person.') : messagingBlockReason(client, ch, 'template', { meetingLink: true }) || '')
+  return { ok: true, name: cx.name, firstName: cx.firstName, numbers, emails,
+    last: { wa: lw ? { to: lw.mobile, at: lw.at, status: lw.status } : null, email: le ? { to: le.email, at: le.at, status: le.status } : null },
+    block: { wa: blockOf('wa', numbers.length), email: blockOf('email', emails.length) } }
+}
+/**
+ * Send link on a 1-1 (product owner, 21 Dec 2026): the approved meeting template (instant_meeting) on WhatsApp, email or both,
+ * to the number and email picked from the person's own. @returns {{ok, sent: string[], failed: {channel,text}[], firstName, message}}
+ */
+export function sendOneToOneLink({ client, memberKey, eventId, wa = null, email = null }) {
+  const t = linkTargets({ client, memberKey, eventId })
+  if (!t.ok) return { ok: false, sent: [], failed: [], message: t.block }
+  if (!wa && !email) return { ok: false, sent: [], failed: [], message: 'Tick WhatsApp or Email.' }
+  if (wa && !t.numbers.includes(wa)) return { ok: false, sent: [], failed: [], message: "A meeting link can go only to that person's own number." }
+  if (email && !t.emails.some((x) => x.toLowerCase() === String(email).toLowerCase())) return { ok: false, sent: [], failed: [], message: "A meeting link can go only to that person's own email." }
+  const meta = { meetEventId: eventId, meetMemberKey: memberKey }
+  const sent = []; const failed = []
+  for (const [ch, to] of [['wa', wa], ['email', email]]) {
+    if (!to) continue
+    const label = ch === 'wa' ? 'WhatsApp' : 'email'
+    if (t.block[ch]) { failed.push({ channel: label, text: t.block[ch] }); continue }
+    try {
+      const tpl = meetingTemplateFor({ client, template: 'instant_meeting', memberKey, eventId, channel: ch })
+      if (!tpl.ok) { failed.push({ channel: label, text: tpl.block }); continue }
+      const msg = ch === 'wa'
+        ? sendWhatsApp(client, to, { template: 'instant_meeting', body: tpl.text, meta }, 'template', { meetingLink: true })
+        : sendEmail(client, [to], { template: 'instant_meeting', subject: tpl.subject, body: tpl.text, meta }, 'template', { meetingLink: true })
+      if (msg) trackDelivery(msg, ch)
+      sent.push(label)
+    } catch (e) { failed.push({ channel: label, text: e.message }) }
+  }
+  return { ok: sent.length > 0, sent, failed, firstName: t.firstName, message: failed.map((f) => `${f.channel === 'email' ? 'Email' : f.channel}: ${f.text}`).join(' ') }
+}
 /** "Link sent · WhatsApp delivered · Email sent" for a 1-1 event (§7.2), with the failed channel in red. */
 export function linkStatusOf(e) {
   const latest = (list) => list.filter((x) => x.meetEventId === e.id && x.direction === 'Sent').sort((a, b) => b.at - a.at)[0] || null
@@ -2134,8 +2280,9 @@ export const liveData = ref({})
 /** Reads who is in a running meet. */
 export async function pullLive(meetId) {
   const r = await MC.getBulkMeetLive(meetId)
-  if (!r.ok) return r
-  liveData.value = { ...liveData.value, [meetId]: { at: Date.now(), status: r.status, actualStart: r.actualStart || null, byReg: Object.fromEntries((r.registrants || []).map((x) => [x.registrationId, x.sessions || []])) } }
+  // V4 §3.6: keep the last good data and say "Live data is delayed. Retrying…" until the service answers again
+  if (!r.ok) { const was = liveData.value[meetId]; if (was) liveData.value = { ...liveData.value, [meetId]: { ...was, delayedSince: was.delayedSince || Date.now() } }; return r }
+  liveData.value = { ...liveData.value, [meetId]: { at: Date.now(), delayedSince: null, status: r.status, actualStart: r.actualStart || null, byReg: Object.fromEntries((r.registrants || []).map((x) => [x.registrationId, x.sessions || []])) } }
   saveZoomContactsOf(meetId, r.registrants)
   return ok({ status: r.status })
 }
@@ -2172,13 +2319,25 @@ export function liveRows(meetId, now = Date.now(), { all = false } = {}) {
     const talked = calls.some((x) => x.status !== 'Not Connected')
     return {
       id: inv.id, inviteId: inv.id, clientId: c.id, clientName: clientName(c), stage: c.stage, personName: inv.personName, relationship: inv.relationship || '',
-      owner, ownerName: uname(owner), eventId: inv.eventId || null, linkType: inv.linkType,
+      owner, ownerName: uname(owner), ownerCode: db().userById(owner)?.mhf_id || '', eventId: inv.eventId || null, linkType: inv.linkType,
       ...st, line: liveLine(st, now), sessions, lastCall: callFact(calls[0]),
       callingNow: c.callLockBy ? uname(c.callLockBy) || 'Someone' : null, note: inv.liveNote || null,
       // Resend link opens only after a connected call to this person (14 Dec 2026), and needs a WhatsApp number
       hasWa: !!own.numbers.length, talked, canResend: talked && !!own.numbers.length, linkResentAt: lastLiveLinkAt(inv),
+      lastAction: lastActionOf({ callingNow: c.callLockBy ? uname(c.callLockBy) || 'Someone' : null, lastCall: callFact(calls[0]), linkResentAt: lastLiveLinkAt(inv), note: inv.liveNote || null }, now),
     }
   }).filter(Boolean).sort((a, b) => LIVE_GROUPS.findIndex((g) => g.key === a.state) - LIVE_GROUPS.findIndex((g) => g.key === b.state) || (a.since || 0) - (b.since || 0) || a.personName.localeCompare(b.personName))
+}
+/**
+ * The live board's one grey line (V4 §2.1), from the most recent thing that happened: "On a call now · James Wilson",
+ * "Called 2 h ago · James Wilson · Not answering", "Link sent on WhatsApp 5 min ago". Empty when nothing has happened.
+ */
+export function lastActionOf(r, now = Date.now()) {
+  if (r.callingNow) return `On a call now · ${r.callingNow}`
+  const call = r.lastCall; const link = r.linkResentAt
+  if (link && (!call || link > call.at)) return `Link sent on WhatsApp ${relativeTime(link, now)}`
+  if (!call) return ''
+  return [`Called ${relativeTime(call.at, now)}`, call.by, r.note?.text || (call.connected ? '' : 'Not connected')].filter(Boolean).join(' · ')
 }
 /** Call the registered person on their own number (the usual call rules apply). */
 /** The number a WhatsApp message last went to, among these numbers of the family (null when none). */
@@ -2295,7 +2454,7 @@ export function bulkViewPeopleBefore(meetId, rows = bulkViewRows(meetId), now = 
 export function attendanceWords(p) {
   if (p.state === 'present') return ['Present', p.minutes != null ? `${p.minutes} min` : '', p.rejoins ? `rejoined ${p.rejoins} time${p.rejoins === 1 ? '' : 's'}` : '', p.late ? 'late' : '', p.leftEarly ? 'left early' : ''].filter(Boolean).join(' · ')
   if (p.state === 'absent') return p.reason ? `Absent · ${p.reason}` : 'Absent'
-  return p.reason ? `To mark · said: ${p.reason}` : 'To mark'
+  return p.reason ? `Not known yet · said: ${p.reason}` : 'Not known yet'
 }
 /** The Bulk Meet list's Call button (before the meet): the family's first person with a number. */
 export function callGroup(clientId) {
@@ -2336,7 +2495,7 @@ const tenDigits = (x) => String(x || '').replace(/\D/g, '').slice(-10)
 // Investor DMS answers F3 for others and does not ask it: its own records are the check
 const mobilesElsewhere = async () => new Set()
 export async function saveZoomContacts(items) {
-  const list = (items || []).filter((x) => x?.inv && x.zc && (x.zc.email || x.zc.phone))
+  const list = (items || []).filter((x) => x?.inv && x.zc && x.zc.email) // V4 §1.4: a phone number from Zoom is ignored
   if (!list.length) return null
   const c = db().clientById(list[0].inv.clientId); if (!c || !(isAdmin() || canInviteFor(c))) return null
   // every mobile and email on any record of this website, with the record that holds it
@@ -2349,13 +2508,13 @@ export async function saveZoomContacts(items) {
   for (const { inv, zc } of list) {
     const m = memberOf(c, inv.memberKey); if (!m) continue
     const done = new Set(inv.zoomSaved || [])
-    const mobile = zoomMobile(zc.phone)
+    const mobile = null // V4 §1.4: no mobile number is taken from a meeting registration (zoomMobile is kept for older data)
     const email = zc.email && validEmail(String(zc.email).trim()) ? String(zc.email).trim().toLowerCase() : null
     if (mobile && !done.has(`m:${mobile}`)) want.push({ inv, m, key: `m:${mobile}`, value: mobile, kind: 'mobile' })
     if (email && !done.has(`e:${email}`)) want.push({ inv, m, key: `e:${email}`, value: email, kind: 'email' })
   }
   if (!want.length) return null
-  const elsewhere = await mobilesElsewhere(want.filter((w) => w.kind === 'mobile' && !held.has(w.key)).map((w) => w.value))
+  const elsewhere = new Set() // no mobile number is ever taken from Zoom (V4 §1.4), so nobody else is asked
   const added = []; const skipped = []
   for (const w of want) {
     const h = held.get(w.key)
@@ -2376,11 +2535,11 @@ export async function saveZoomContacts(items) {
 function saveZoomContactsOf(meetId, registrants) {
   const byClient = new Map()
   for (const x of registrants || []) {
-    if (!x.email && !x.phone) continue
+    if (!x.email) continue // a phone number, if one ever arrives, is ignored (V4 §1.4)
     const inv = db().meetInvites.find((i) => i.meetId === meetId && i.registrationId === x.registrationId && i.state === 'active')
     if (!inv) continue
     if (!byClient.has(inv.clientId)) byClient.set(inv.clientId, [])
-    byClient.get(inv.clientId).push({ inv, zc: x })
+    byClient.get(inv.clientId).push({ inv, zc: { email: x.email } })
   }
   for (const items of byClient.values()) saveZoomContacts(items).catch(() => {})
 }

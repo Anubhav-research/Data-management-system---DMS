@@ -15,7 +15,7 @@ import { visibleUserIds } from '@/services/access'
 import { toInputDate, toInputTime, combineDateTime } from '@/utils/format'
 // meetings: the Video Conference choice (1-1 now / later), 1-1 meetings, cancelling
 import { VC_KINDS, isOneToOne, meetWhen } from '@mh/core-ui/meet/rules.js'
-import { refreshMeets, createOneToOneEvent, updateOneToOne, cancelMeetingEvent, canCancelMeeting, canCreateMeetingLink, defaultOneToOneAttendees, emailOf, sendLinkRoute, meetingMessageText } from '@/services/meetings'
+import { refreshMeets, createOneToOneEvent, updateOneToOne, cancelMeetingEvent, canCancelMeeting, canCreateMeetingLink, defaultOneToOneAttendees, emailOf, meetingMessageText } from '@/services/meetings'
 import { useRouter } from 'vue-router'
 // PROMPT_MEETINGS_V3 §4: compact meeting rows (link, attendance, recording) above Description, only for meetings
 import MeetingRows from '@/components/meetings/MeetingRows.vue'
@@ -24,7 +24,7 @@ import AvailabilityDay from '@/components/meetings/AvailabilityDay.vue'
 import BulkMeetEvent from '@/components/meetings/BulkMeetEvent.vue'
 import { openMeetsFor, bulkMeetEventOf, addToBulkMeet, interestBlock } from '@/services/meetings'
 // PROMPT_MEETINGS_V3 §6–7: who can be added, Ask TL, the availability check, the Meeting ready sheet and the composer
-import SendLinkForm from '@/components/meetings/SendLinkForm.vue'
+import OneLinkForm from '@/components/meetings/OneLinkForm.vue'
 import { allowedAttendeeIds, canAskTlForAdmin, askTlForAdmin, availabilityFor, clashText } from '@/services/meetings'
 // product owner, 9–10 Dec 2026: internal meetings on Google Meet; after a meeting only its title and description change
 import { createInternalMeeting, updateInternalMeeting, internalAttendeeIds, meetingOver, saveMeetingWrapUp } from '@/services/meetings'
@@ -38,7 +38,9 @@ const props = defineProps({
   submitLabel: { type: String, default: 'Create' },
   dismissible: { type: Boolean, default: true },
   autoUpload: Boolean, // opened from "Upload" on the missing-recording notification
+  viewOnly: Boolean, // someone who can't change it still sees it (21 Dec 2026: a click must never do nothing)
 })
+const bulkRef = ref(null); const bulkDirty = ref(0) // Bulk Meet: unsaved reasons (Save replaces Close)
 const open = defineModel('open', { default: false })
 const emit = defineEmits(['created', 'cancel'])
 const db = useDb()
@@ -85,22 +87,41 @@ const interestPick = ref([])
 // once the family is in a meet the tick is not offered again on any event (product owner, 14 Dec 2026): taking them out is
 // "Remove from bulk meet" on the family's Bulk Meet card (Record → Events), which removes them everywhere
 const interestOf = (m) => bulkMeetEventOf(m.meetId, client.value?.id)
-const interestMeets = computed(() => (!client.value || isInternal.value || isBulkEvent.value || props.event?.cancelled || interestBlock(client.value) ? [] : openMeetsFor(client.value).filter((m) => !interestOf(m))))
+// 21 Dec 2026: no more "Interested in …" tick on other events. A tick on a follow-up sank with it as more calls came, and
+// the registration was missed. A family joins a bulk meet through its own event, type Bulk Meet (bulkChoices below).
+const interestMeets = computed(() => [])
 function pickInterest(id, on) { interestPick.value = on ? [...new Set([...interestPick.value, id])] : interestPick.value.filter((x) => x !== id) }
 /** After the event is saved: add the group to each ticked meet (its interest). */
-async function addInterests() {
+async function addInterests(fromEventId = null) {
   const cid = f.value.clientId; const ids = interestPick.value.filter((id) => !bulkMeetEventOf(id, cid)); interestPick.value = []
   for (const id of ids) {
     const m = interestMeets.value.find((x) => x.meetId === id) || null
-    const r = await addToBulkMeet({ clientId: cid, meetId: id })
-    if (r.ok) toast.success(`Interested in '${m?.topic || 'the bulk meet'}'. Call and register them from Events → Bulk Meet.`)
+    const r = await addToBulkMeet({ clientId: cid, meetId: id, fromEventId })
+    if (r.ok) toast.success(`Interested in '${m?.topic || 'the bulk meet'}'. Register them from this event's card.`)
     else if (r.code !== 'ALREADY_ADDED') toast.error(r.message)
   }
 }
+// "Bulk Meet" as a type again (product owner, 21 Dec 2026): the client is only interested in the monthly meet, so the IS
+// adds the family to it and nothing else. Offered while a meet is open for this client; Save adds the family and opens
+// their Bulk Meet event to register the people joining. The tick on other events stays.
+const bulkChoices = computed(() => (props.event || !client.value || interestBlock(client.value) ? [] : openMeetsFor(client.value).filter((m) => !interestOf(m))))
+const newBulk = computed(() => !props.event && f.value.type === 'Bulk Meet')
+const bulkPick = ref('')
+async function submitBulk() {
+  const m = bulkChoices.value.find((x) => x.meetId === bulkPick.value); if (!m) { error.value = 'Choose the bulk meet.'; return }
+  saving.value = true
+  const r = await addToBulkMeet({ clientId: f.value.clientId, meetId: m.meetId })
+  saving.value = false
+  if (!r.ok) { error.value = r.message; return }
+  toast.success(`Added to '${m.topic}'. Now register the people who are joining.`)
+  open.value = false; emit('created', r.event)
+  router.push({ path: `/record/${f.value.clientId}`, query: { tab: 'events', focus: r.event.id, event: r.event.id } }) // next step: register
+}
 const typeOptions = computed(() => EVENT_TYPES.filter((t) => !(props.afterCall && t.value === 'Internal Meeting'))
-  .filter((t) => t.value !== 'Bulk Meet' || isBulkEvent.value) // interest is a tick on any client event now (10 Dec 2026); older Bulk Meet events keep their type
+  .filter((t) => t.value !== 'Bulk Meet' || isBulkEvent.value || bulkChoices.value.length)
   .map((t) => ({ label: t.value, value: t.value })))
 const client = computed(() => db.clientById(f.value.clientId))
+watch(() => [newBulk.value, bulkChoices.value], ([on, l]) => { if (on && !l.some((m) => m.meetId === bulkPick.value)) bulkPick.value = l[0]?.meetId || '' }) // not immediate: client is declared below
 const groupPeople = computed(() => (client.value ? client.value.members.map((m) => fullName(m)) : []))
 watch(client, (c) => { if (c && !f.value.clientNames.length) f.value.clientNames = [clientName(c)] }, { immediate: true })
 const linkable = computed(() => {
@@ -149,7 +170,7 @@ function saveWrapUp() {
   const titled = !!f.value.title.trim() && f.value.title.trim() !== e.title
   if (titled) updateEvent(e, { title: f.value.title.trim() })
   if (r.descriptionSaved || titled) toast.success('Event updated')
-  addInterests()
+  addInterests(e.id)
   open.value = false
 }
 async function submitInternal() {
@@ -244,11 +265,8 @@ const clashLine = computed(() => avail.value.busy.length === 1 ? `${avail.value.
 const cancelling = ref(false); const cancelReason = ref('')
 
 async function copyLink(url) { try { await navigator.clipboard.writeText(url) } catch { /* plain http on a LAN address */ } toast.success('Link copied') }
-function sendToClient() {
-  const to = made.value && sendLinkRoute({ client: client.value, memberKey: made.value.meeting.clientMemberKey, eventId: made.value.id })
-  if (!to) { toast.error('No WhatsApp number or email is saved for this person. Copy the link instead.'); return }
-  done(); router.push(to)
-}
+// Send link (21 Dec 2026): WhatsApp, email or both, to the number and email picked from the person's own (OneLinkForm)
+function sendToClient() { if (made.value) stage.value = 'compose' }
 function done() { open.value = false; emit('created', made.value) }
 async function copyMessage() {
   try { const t = meetingMessageText(client.value, made.value.meeting.clientMemberKey, made.value.id); try { await navigator.clipboard.writeText(t) } catch { /* plain http */ } toast.success('Message copied') } catch (e) { toast.error(e.message) }
@@ -280,13 +298,13 @@ async function submitMeeting() {
       const r = await updateOneToOne(e, { start: startOf(), duration: Number(f.value.duration), attendees: f.value.attendees, memberKey: f.value.memberKey, memberKeys: [f.value.memberKey, ...(f.value.extraKeys || [])], sendClientInvite: f.value.sendInvite, title: f.value.title.trim() || e.title, description: f.value.description })
       if (!r.ok) { error.value = r.message; retryable.value = r.code === 'PROVIDER_DOWN'; return }
 
-      toast.success('Meeting updated'); addInterests(); open.value = false; return
+      toast.success('Meeting updated'); addInterests(props.event.id); open.value = false; return
     }
     const r = await createOneToOneEvent({ clientId: f.value.clientId, kind: f.value.vc, start: f.value.vc === 'one_now' ? null : startOf(), duration: Number(f.value.duration), memberKey: f.value.memberKey, memberKeys: f.value.extraKeys || [],
         attendees: f.value.attendees, sendClientInvite: f.value.sendInvite, title: f.value.title, description: f.value.description, notifications: f.value.notifications.map((n) => ({ ...n })),
         askAdmin: askAdmin.value, clashes: clashOk.value ? avail.value.busy.map((b) => b.userId) : [] })
     if (!r.ok) { error.value = r.message; retryable.value = r.code === 'PROVIDER_DOWN'; return }
-    made.value = r.event; stage.value = 'result'; addInterests()
+    made.value = r.event; stage.value = 'result'; addInterests(r.event?.id)
   } finally { saving.value = false }
 }
 async function confirmCancel() {
@@ -296,11 +314,13 @@ async function confirmCancel() {
   if (!r.ok) { error.value = r.message; return }
   toast.success('Meeting cancelled'); open.value = false
 }
-const submitText = computed(() => (retryable.value ? 'Try again' : props.event ? props.submitLabel : f.value.vc === 'one_now' ? 'Create and start' : props.submitLabel))
+const submitText = computed(() => (newBulk.value ? 'Add to bulk meet' : retryable.value ? 'Try again' : props.event ? props.submitLabel : f.value.vc === 'one_now' ? 'Create and start' : props.submitLabel))
 const dot = { blue: 'bg-surface-blue-7', violet: 'bg-surface-violet-7', green: 'bg-surface-green-7', orange: 'bg-surface-orange-7', gray: 'bg-surface-gray-7', teal: 'bg-surface-teal-7' }
 
 function submit() {
   error.value = ''
+  if (props.viewOnly) return
+  if (newBulk.value) return submitBulk()
   if (over.value) return saveWrapUp()
   if (internalOnline.value) return submitInternal()
   if (isVC.value && !props.event && !f.value.vc) { error.value = 'Choose how: 1-1 meeting now or 1-1 meeting later.'; return }
@@ -311,10 +331,10 @@ function submit() {
     // nothing in the past: a new event, or an opened one whose date or time was changed
     if (!props.event || start !== props.event.start) { const why = f.value.allDay ? (f.value.date < todayIso() ? 'Date must be today or later.' : '') : pastReason(start); if (why) { error.value = why; return } }
     const payload = { ...(f.value.type === 'In-Person Meeting' && !props.event ? { meeting: { kind: 'in_person' } } : {}), type: f.value.type, title: f.value.title, allDay: f.value.allDay, start, end, clientId: f.value.clientId || null, clientNames: f.value.clientNames, attendees: f.value.attendees.length ? f.value.attendees : [db.sessionUserId], description: f.value.description, notifications: f.value.notifications.map((n) => ({ ...n })), reminders: f.value.notifications.filter((n) => n.type === 'Notification').map(toMinutes) }
-    if (props.event) { updateEvent(props.event, payload); publishBusy(); toast.success('Event updated'); addInterests(); open.value = false; return }
+    if (props.event) { updateEvent(props.event, payload); publishBusy(); toast.success('Event updated'); addInterests(props.event.id); open.value = false; return }
     const wasPool = client.value?.stage === 'Pool'
     const e = createEvent(payload)
-    addInterests()
+    addInterests(e.id)
     publishBusy()
     if (wasPool) toast.success('Event created. The record is now your Prospect.')
     else toast.success('Event created')
@@ -333,20 +353,36 @@ function cancel() { open.value = false; emit('cancel') }
       </div>
       <div class="group flex items-center gap-2 rounded-6 bg-surface-gray-1 px-3 py-2" data-testid="ready-link">
         <span class="min-w-0 flex-1 truncate text-ink-gray-8">{{ made.meeting.meetLink }}</span>
-        <Button size="sm" variant="ghost" label="Copy" class="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100" data-testid="ready-copy" @click="copyLink(made.meeting.meetLink)" />
+        <Button size="sm" variant="ghost" icon="lucide-copy" aria-label="Copy link" title="Copy link" data-testid="ready-copy" @click="copyLink(made.meeting.meetLink)" />
       </div>
     </div>
-    <SendLinkForm v-else-if="stage === 'compose' && made && readyPerson" :client="client" :member-key="readyPerson.key" :event-id="made.id" @sent="done" @cancel="stage = 'result'" />
+    <OneLinkForm v-else-if="stage === 'compose' && made && readyPerson" :client="client" :member-key="readyPerson.key" :event-id="made.id" @sent="done" @cancel="stage = 'result'" />
     <div v-else-if="stage === 'clash'" class="space-y-3 text-base" data-testid="clash-confirm">
       <p class="text-ink-gray-8">{{ clashLine }}</p>
       <ul class="space-y-0.5 text-sm text-ink-gray-7"><li v-for="b in avail.busy" :key="b.userId">{{ clashText(b) }}</li></ul>
       <div class="flex flex-wrap justify-end gap-2"><Button label="Change time" data-testid="clash-change" @click="stage = 'form'" /><Button variant="solid" label="Schedule anyway" data-testid="clash-anyway" @click="clashOk = true; stage = 'form'; submit()" /></div>
     </div>
     <div v-else-if="isBulkEvent" class="space-y-4">
-      <BulkMeetEvent :event="event" @navigate="open = false" @removed="open = false" />
+      <BulkMeetEvent ref="bulkRef" :event="event" @navigate="open = false" @removed="open = false" @dirty="bulkDirty = $event" />
       <!-- no Note here (product owner, 9 Dec 2026) -->
     </div>
-    <div v-else class="space-y-4" :data-testid="over ? 'meeting-over' : null">
+    <!-- a new Bulk Meet event: only which meet (21 Dec 2026) -->
+    <div v-else-if="newBulk" class="space-y-4 text-base" data-testid="new-bulk">
+      <div class="grid grid-cols-1 items-center gap-x-4 gap-y-1.5 sm:grid-cols-[110px_1fr]">
+        <label class="text-ink-gray-6">Type</label>
+        <div class="w-full sm:w-48"><FormControl v-model="f.type" type="select" :options="typeOptions" data-testid="event-type" /></div>
+        <label class="self-start pt-2 text-ink-gray-6">Bulk meet <span class="text-ink-red-5">*</span></label>
+        <div class="grid gap-1.5" role="radiogroup" aria-label="Bulk meet">
+          <label v-for="m in bulkChoices" :key="m.meetId" class="flex cursor-pointer items-start gap-2.5 rounded-6 border px-3 py-2 hover:bg-surface-gray-1" :class="bulkPick === m.meetId ? 'border-outline-gray-4 bg-surface-gray-1' : 'border-outline-gray-2'" :data-testid="`new-bulk-${m.meetId}`">
+            <input v-model="bulkPick" type="radio" name="new-bulk-meet" :value="m.meetId" class="mt-1" />
+            <span class="min-w-0"><span class="block truncate text-ink-gray-9">{{ m.topic }}</span><span class="block text-sm text-ink-gray-6">{{ meetWhen(m.start) }}</span></span>
+          </label>
+        </div>
+      </div>
+      <p class="text-sm text-ink-gray-6">The family is added to the meet. Next you register the people who are joining, then send each their own link.</p>
+      <p v-if="error" class="text-sm text-ink-red-7">{{ error }}</p>
+    </div>
+    <div v-else class="space-y-4" :inert="viewOnly || null" :data-testid="over ? 'meeting-over' : null">
       <div v-if="cancelling" class="space-y-2 rounded-6 border border-outline-gray-2 p-3" data-testid="meeting-cancel">
         <label class="block text-sm text-ink-gray-7">Why is this meeting cancelled? <span class="text-ink-red-5">*</span></label>
         <FormControl v-model="cancelReason" type="textarea" :rows="2" placeholder="Reason" />
@@ -388,7 +424,9 @@ function cancel() { open.value = false; emit('cancel') }
           <span />
           <label class="flex items-start gap-2 text-sm" :class="memberEmail ? 'text-ink-gray-8' : 'text-ink-gray-5'">
             <input v-model="f.sendInvite" type="checkbox" class="mt-0.5" :disabled="!memberEmail" data-testid="one-invite" />
-            <span>Also send a Google Calendar invite to {{ inviteName }}'s email<span v-if="!memberEmail"> (no email saved)</span></span>
+            <span>Also send a Google Calendar invite to {{ inviteName }}'s email<span v-if="!memberEmail"> (no email saved)</span>
+              <!-- V4 §4.1: without the invite the client knocks and the IS (host) admits them -->
+              <span class="mt-0.5 block text-xs text-ink-gray-6" data-testid="one-invite-hint">If you don't send the invite, the client will ask to join and you'll need to admit them.</span></span>
           </label>
           </template>
         </template>
@@ -470,14 +508,18 @@ function cancel() { open.value = false; emit('cancel') }
       <div v-if="stage === 'result'" class="flex flex-wrap justify-end gap-2">
         <Button label="Done" data-testid="meeting-done" @click="done" />
         <Button v-if="made?.meeting?.kind === 'one_now'" label="Join now" icon-right="lucide-arrow-up-right" data-testid="one-join" @click="joinNow" />
-        <Button v-if="readyPerson" label="Copy message" icon-left="lucide-copy" data-testid="ready-copy-message" @click="copyMessage" />
         <Button v-if="readyPerson" variant="solid" :label="`Send link to ${readyPerson.first_name || fullName(readyPerson)}`" data-testid="ready-send" @click="sendToClient" />
       </div>
       <div v-else-if="stage === 'compose' || stage === 'clash'" />
       <div v-else class="flex flex-wrap justify-end gap-2">
-        <Button v-if="event && canCancelMeeting(event) && !cancelling && !over" class="mr-auto" theme="red" variant="ghost" label="Cancel meeting" data-testid="meeting-cancel-open" @click="cancelling = true" />
-        <Button :label="isBulkEvent ? 'Close' : 'Cancel'" @click="cancel" />
-        <Button v-if="!isBulkEvent" variant="solid" :label="submitText" :loading="saving" :disabled="event?.cancelled" data-testid="event-submit" @click="submit" />
+        <Button v-if="!viewOnly && event && canCancelMeeting(event) && !cancelling && !over" class="mr-auto" theme="red" variant="ghost" label="Cancel meeting" data-testid="meeting-cancel-open" @click="cancelling = true" />
+        <!-- Bulk Meet: reasons typed after the meet are saved here, in place of Close (21 Dec 2026) -->
+        <template v-if="isBulkEvent && bulkDirty">
+          <Button label="Cancel" data-testid="bulk-reasons-cancel" @click="bulkRef?.discardDrafts()" />
+          <Button variant="solid" :label="bulkDirty === 1 ? 'Save' : `Save ${bulkDirty} reasons`" data-testid="bulk-reasons-save" @click="bulkRef?.saveDrafts()" />
+        </template>
+        <Button v-else :label="isBulkEvent || viewOnly ? 'Close' : 'Cancel'" @click="cancel" />
+        <Button v-if="!isBulkEvent && !viewOnly" variant="solid" :label="submitText" :loading="saving" :disabled="event?.cancelled" data-testid="event-submit" @click="submit" />
       </div>
     </template>
   </Dialog>
