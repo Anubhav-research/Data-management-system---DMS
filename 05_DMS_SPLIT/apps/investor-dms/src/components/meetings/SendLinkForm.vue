@@ -1,23 +1,21 @@
 <script setup>
-// The Send meeting link composer, inline (PROMPT_MEETINGS_V3 §7). One composer everywhere a meeting link is sent: the Meeting
-// ready sheet, the event, the Bulk Meet event, and the WhatsApp / Email tabs.
-//   1-1 mode: a pre-written, editable message; the meeting link is a locked chip in the middle of it.
-//   Bulk meet mode: the Admin-approved invitation, read-only; the IS only picks the channels.
-// Channels are the person's own WhatsApp number and email only. Rules: services/meetings.js composerFor / sendFromComposer.
+// The Send meeting link composer for a bulk meet (PROMPT_MEETINGS_V3 §7): the Admin-approved invitation, read-only; the IS
+// only picks the channels (the person's own WhatsApp number and email). A 1-1 link is sent from the meeting (OneLinkForm).
+// Rules: services/meetings.js composerFor / sendFromComposer.
 import { computed, ref, watch } from 'vue'
-import { Button, Checkbox, TextInput, toast } from 'frappe-ui'
+import { Button, Checkbox, toast } from 'frappe-ui'
 import { composerFor, sendFromComposer } from '@/services/meetings'
 import { dayMonth } from '@mh/core-ui/meet/bulk.js'
 
 const props = defineProps({ client: { type: Object, required: true }, memberKey: { type: String, required: true }, eventId: { type: String, default: null }, inviteId: { type: String, default: null }, template: { type: String, default: null } })
 const emit = defineEmits(['sent', 'cancel'])
-const cx = ref(null); const ch = ref({ wa: false, email: false }); const subject = ref(''); const before = ref(''); const after = ref(''); const seeApproved = ref(false)
+const cx = ref(null); const ch = ref({ wa: false, email: false })
 const busy = ref(false); const results = ref(null)
 function load() {
   cx.value = composerFor({ client: props.client, memberKey: props.memberKey, eventId: props.eventId, inviteId: props.inviteId, template: props.template })
   if (!cx.value.ok) return
   ch.value = { wa: !!cx.value.channels.wa.to && !cx.value.channels.wa.block, email: !!cx.value.channels.email.to && !cx.value.channels.email.block }
-  subject.value = cx.value.subject || ''; before.value = cx.value.before || ''; after.value = cx.value.after || ''; results.value = null; seeApproved.value = false
+  results.value = null
 }
 watch(() => [props.memberKey, props.eventId, props.inviteId, props.template], load, { immediate: true })
 const picked = computed(() => ['wa', 'email'].filter((c) => ch.value[c]))
@@ -33,7 +31,7 @@ function send() {
   if (!picked.value.length) return
   busy.value = true
   try {
-    const out = sendFromComposer({ client: props.client, memberKey: props.memberKey, eventId: props.eventId, inviteId: cx.value.inviteId || props.inviteId, template: props.template, channels: picked.value, subject: subject.value, before: before.value, after: after.value })
+    const out = sendFromComposer({ client: props.client, memberKey: props.memberKey, inviteId: cx.value.inviteId || props.inviteId, template: props.template, channels: picked.value })
     const okN = out.filter((x) => x.ok).length
     if (okN === out.length) { toast.success(`Link sent to ${cx.value.firstName}`); emit('sent', out); return }
     results.value = out
@@ -64,32 +62,8 @@ function send() {
         </div>
       </div>
 
-      <!-- 1-1: editable message, locked link -->
-      <template v-if="cx.mode === 'one'">
-        <div v-if="ch.email" class="grid items-center gap-x-4 gap-y-1.5 sm:grid-cols-[90px_1fr]">
-          <label class="text-ink-gray-6">Subject</label>
-          <TextInput v-model="subject" data-testid="composer-subject" />
-        </div>
-        <div class="grid gap-x-4 gap-y-1.5 sm:grid-cols-[90px_1fr]">
-          <label class="pt-1.5 text-ink-gray-6">Message</label>
-          <div>
-            <div class="rounded-6 border border-outline-gray-2 bg-surface-base focus-within:border-outline-gray-4">
-              <textarea v-model="before" rows="5" class="block w-full resize-y border-0 bg-transparent px-3 pt-2.5 text-base text-ink-gray-9 focus:ring-0" aria-label="Message before the link" data-testid="composer-before" />
-              <div class="px-3 py-1 text-base text-ink-gray-9">Join: <span class="inline-flex max-w-full items-center gap-1 rounded-4 bg-surface-gray-2 px-1.5 py-0.5 align-middle text-sm text-ink-gray-8" title="The link can't be removed" data-testid="composer-link"><span class="lucide-lock size-3 shrink-0" aria-hidden="true" /><span class="truncate">{{ cx.link.replace(/^https?:\/\//, '') }}</span></span></div>
-              <textarea v-model="after" rows="3" class="block w-full resize-y border-0 bg-transparent px-3 pb-2.5 text-base text-ink-gray-9 focus:ring-0" aria-label="Message after the link" data-testid="composer-after" />
-            </div>
-            <p class="mt-1 text-xs text-ink-gray-6">The link can't be removed. Edit the rest as you like.</p>
-            <p v-if="ch.wa && !cx.waFreeText" class="mt-1.5 text-sm text-ink-amber-8" data-testid="composer-wa-note">
-              WhatsApp will use the approved meeting message (the client hasn't messaged in the last 24 hours). Email keeps your text.
-              <button type="button" class="underline" data-testid="composer-see" @click="seeApproved = !seeApproved">{{ seeApproved ? 'Hide' : 'See it' }}</button>
-            </p>
-            <p v-if="seeApproved" class="mt-1 whitespace-pre-line rounded-4 bg-surface-gray-1 px-3 py-2 text-sm text-ink-gray-8" data-testid="composer-approved">{{ cx.waApproved }}</p>
-          </div>
-        </div>
-      </template>
-
-      <!-- bulk meet: the approved invitation, read-only -->
-      <div v-else class="grid gap-x-4 gap-y-1.5 sm:grid-cols-[90px_1fr]">
+      <!-- the approved invitation, read-only -->
+      <div class="grid gap-x-4 gap-y-1.5 sm:grid-cols-[90px_1fr]">
         <label class="pt-1.5 text-ink-gray-6">Message</label>
         <div class="space-y-2">
           <p v-if="ch.wa || !ch.email" class="whitespace-pre-line rounded-6 bg-surface-gray-1 px-3 py-2 text-sm text-ink-gray-8" data-testid="composer-wa-text"><span class="mb-1 block text-xs text-ink-gray-6">WhatsApp</span>{{ cx.waText }}</p>

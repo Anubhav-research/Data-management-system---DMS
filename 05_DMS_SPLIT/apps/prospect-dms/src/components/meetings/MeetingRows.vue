@@ -1,7 +1,7 @@
 <script setup>
 // Compact meeting rows inside the event pop-up (PROMPT_MEETINGS_V3 §4; product owner, 9 Dec 2026). They sit in the pop-up's
 // own label / value grid, above Description, and appear only where they mean something:
-//   Video Conference · 1-1: Link and "Join as host" (before the end); then Recording ("· Attended 41 min · rejoined once")
+//   Video Conference · 1-1: Join (before the end); then Recording ("· Attended 41 min · rejoined once")
 //   once it is over. Someone Google Meet couldn't tie to the client's email: "Client joined as guest ('Rahul M') · 32 min"
 //   with Confirm it was the client / Not the client (V4 §4.2). Processing → Ready → Not available (V4 §4.3).
 //   Internal meeting on Google Meet: Link (before the end); then Recording ("· 3 of 4 joined")
@@ -10,12 +10,11 @@
 // 10 Dec 2026); the Recording row is one button that opens the Recording pop-up.
 // Recordings of video meetings come from Google Meet by themselves: nothing to upload. Only in-person meetings are uploaded.
 import { computed, ref, watch, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
 import { Button, Dialog, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import RecordingDialog from '@/components/meetings/RecordingDialog.vue'
 import OneLinkForm from '@/components/meetings/OneLinkForm.vue'
-import { canUploadRecording, canManageEvent, confirmClientJoined, pullOneToOne, recordingsOf, linkStatusOf, meetingPeople, meetingMessageText, addMeetingLink, canCreateMeetingLink,
+import { canUploadRecording, canManageEvent, confirmClientJoined, pullOneToOne, recordingsOf, linkStatusOf, linkStatusByPerson, meetingPeople, meetingMessageText, addMeetingLink, canCreateMeetingLink,
   isVideoMeeting, recordingNote, recordingState, RECORDING_STATE_TEXT } from '@/services/meetings'
 import MeetStatusPill from '@mh/core-ui/meet/MeetStatusPill.vue'
 import { attendedText } from '@mh/core-ui/meet/time.js'
@@ -23,8 +22,7 @@ import { fullName } from '@/services/lifecycle'
 import { meetingKind, isOneToOne } from '@mh/core-ui/meet/rules.js'
 
 const props = defineProps({ event: { type: Object, required: true }, autoUpload: Boolean })
-const emit = defineEmits(['navigate'])
-const db = useDb(); const router = useRouter()
+const db = useDb()
 const kind = computed(() => meetingKind(props.event))
 const internal = computed(() => kind.value === 'internal')
 const link = computed(() => (isVideoMeeting(props.event) ? props.event.meeting : null)) // Google Meet: 1-1 or internal
@@ -35,7 +33,8 @@ const att = computed(() => link.value?.attendance || null)
 // an internal meeting: how many of the invited joined (the names are in the Recording pop-up)
 const joinedCount = computed(() => { const ids = props.event.attendees || []; return `${ids.filter((id) => att.value?.internal?.[id]).length} of ${ids.length} joined` })
 const canWork = computed(() => canManageEvent(props.event) && !props.event.cancelled)
-// who joins as a host: the person who made it and every colleague on it (co-hosts at Google Meet)
+// who joins as a co-host: the person who made it and every colleague on it. The meeting's one main host is the company's
+// Google account (the meeting service); nobody from the DMS is "host" (product owner, 21 Dec 2026)
 const cohost = computed(() => props.event.createdBy === db.sessionUserId || (props.event.attendees || []).includes(db.sessionUserId))
 // Recording: one button; the player, who joined and the in-person upload are in the Recording pop-up
 const recs = computed(() => recordingsOf({ eventId: props.event.id }).filter((r) => !r.hidden))
@@ -50,7 +49,6 @@ const mins = (sec) => (sec >= 3600 ? `${Math.floor(sec / 3600)} h ${Math.round((
 const recLabel = computed(() => (recs.value.length > 1 ? `Play recordings (${recs.value.length})` : recs.value[0]?.duration ? `Play recording · ${mins(recs.value[0].duration)}` : 'Play recording'))
 onMounted(() => { if (link.value && props.event.start < Date.now() && !link.value.attendance) pullOneToOne(props.event) })
 
-async function copy(text) { try { await navigator.clipboard.writeText(text) } catch { /* plain http on a LAN address */ } toast.success('Link copied') }
 // V3 §7: the Send meeting link composer opens here; the row shows how the link went (updates live)
 const composer = ref(false)
 const client = computed(() => db.clientById(props.event.clientId))
@@ -66,6 +64,9 @@ const legacyOpen = computed(() => kind.value === 'legacy' && !after.value && can
 const making = ref(false)
 async function makeLink() { making.value = true; const r = await addMeetingLink(props.event); making.value = false; if (!r.ok) toast.error(r.message); else toast.success('Meeting link created') }
 const linkParts = computed(() => linkStatusOf(props.event))
+// a meeting with several people of the family: the status per person, and Send again only once everyone has had it
+const byPerson = computed(() => (one.value && client.value && people.value.length > 1 ? linkStatusByPerson(props.event, client.value) : []))
+const allSent = computed(() => (byPerson.value.length ? byPerson.value.every((x) => x.parts.length) : linkParts.value.length > 0))
 function join() { window.open(link.value.meetLink, '_blank', 'noopener') }
 function clientYes(v) { const r = confirmClientJoined(props.event, v); if (!r.ok) toast.error(r.message) }
 const joinedText = computed(() => {
@@ -82,15 +83,16 @@ const joinedText = computed(() => {
       <label class="text-ink-gray-6">Link</label>
       <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm" data-testid="meeting-link-row">
         <!-- no raw link here (21 Dec 2026): the client gets it from Send link, colleagues join from here. Everyone from the
-             company on the meeting (who made it and the attendees) joins as a host: Google Meet makes them co-hosts, so
+             company on the meeting (who made it and the attendees) is a co-host at Google Meet (the main host is the company account), so
              they go straight in and can admit the client. Someone else who can open it (a senior, Admin) just joins. -->
-        <Button size="sm" variant="solid" :label="cohost ? 'Join as host' : 'Join'" icon-right="lucide-arrow-up-right" :title="cohost ? 'You join as a host: straight in, and you can admit the client.' : ''" data-testid="meet-join" @click="join" />
+        <Button size="sm" variant="solid" label="Join" icon-right="lucide-arrow-up-right" :title="cohost ? 'You join as a co-host: straight in, and you can admit the client.' : ''" data-testid="meet-join" @click="join" />
         <template v-if="one">
-          <Button v-if="canWork" size="sm" variant="subtle" icon-left="lucide-send" :label="linkParts.length ? 'Send again' : 'Send link'" data-testid="meet-send-client" @click="send" />
+          <Button v-if="canWork" size="sm" variant="subtle" icon-left="lucide-send" :label="allSent ? 'Send again' : 'Send link'" data-testid="meet-send-client" @click="send" />
           <Button v-if="canWork" size="sm" variant="ghost" icon="lucide-copy" aria-label="Copy message" title="Copy message" data-testid="meet-copy-message" @click="copyMessage" />
-          <span v-if="linkParts.length" class="w-full text-sm" data-testid="link-status"><span class="text-ink-gray-7">Link sent</span><template v-for="p in linkParts" :key="p.channel"> · <span :class="p.failed ? 'text-ink-red-7' : 'text-ink-gray-7'">{{ p.channel }} {{ p.failed ? `failed (${p.status})` : String(p.status).toLowerCase() }}</span></template></span>
-          <Dialog v-if="client" v-model:open="composer" :title="linkParts.length ? 'Send the meeting link again' : 'Send the meeting link'" size="lg">
-            <OneLinkForm v-if="composer" :client="client" :member-key="one.clientMemberKey" :event-id="event.id" @sent="composer = false" @cancel="composer = false" />
+          <span v-if="byPerson.length && linkParts.length" class="w-full text-sm" data-testid="link-status"><span class="text-ink-gray-7">Link sent</span><template v-for="x in byPerson" :key="x.key"> · <span class="text-ink-gray-8">{{ x.name }}:</span> <span v-if="!x.parts.length" class="text-ink-amber-8">not sent yet</span><template v-for="(p, i) in x.parts" :key="p.channel"><span :class="p.failed ? 'text-ink-red-7' : 'text-ink-gray-7'">{{ i ? ', ' : '' }}{{ p.channel }} {{ p.failed ? `failed (${p.status})` : String(p.status).toLowerCase() }}</span></template></template></span>
+          <span v-else-if="linkParts.length" class="w-full text-sm" data-testid="link-status"><span class="text-ink-gray-7">Link sent</span><template v-for="p in linkParts" :key="p.channel"> · <span :class="p.failed ? 'text-ink-red-7' : 'text-ink-gray-7'">{{ p.channel }} {{ p.failed ? `failed (${p.status})` : String(p.status).toLowerCase() }}</span></template></span>
+          <Dialog v-if="client" v-model:open="composer" :title="allSent ? 'Send the meeting link again' : 'Send the meeting link'" :size="people.length > 1 ? 'xl' : 'lg'">
+            <OneLinkForm v-if="composer" :client="client" :event-id="event.id" @sent="composer = false" @cancel="composer = false" />
           </Dialog>
         </template>
       </div>

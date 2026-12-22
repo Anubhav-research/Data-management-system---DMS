@@ -12,7 +12,7 @@ import { clientName, fullName } from '@/services/lifecycle'
 import { isSupervisor, isAdmin } from '@/services/access'
 import { fmtPanelDate, now } from '@/utils/format'
 import { clientMeetingsLine } from '@/services/meetings'
-import { waNumberOf, emailOf, canAddFromRecord } from '@/services/broadcasts'
+import { canAddFromRecord } from '@/services/broadcasts'
 import PanelBroadcastLists from '@/components/broadcast/PanelBroadcastLists.vue'
 
 const props = defineProps({ client: Object, readonly: Boolean })
@@ -36,8 +36,7 @@ const allNumbers = computed(() => book.value.flatMap((b) => b.numbers.map((n) =>
 function callClick(open) { if (allNumbers.value.length === 1) dial(allNumbers.value[0].n, allNumbers.value[0].name) } // single number dials directly (D04 §2.1)
 const tagClass = (t) => (t === 'PRIMARY' ? 'border-outline-blue-3 bg-surface-blue-1 text-ink-blue-7' : 'border-outline-gray-2 bg-surface-gray-1 text-ink-gray-6')
 
-// Group member rows (PROMPT_BROADCAST.md §4.4; V2): a WhatsApp / Email only / No WhatsApp or email pill so the IS sees
-// how each person gets broadcasts, and a
+// Group member rows (PROMPT_BROADCAST.md §4.4; V2): the name and a
 // "⋯" (on hover; always shown on touch screens) with Add {name} to broadcast list… · Call · Send WhatsApp. Call and
 // Send WhatsApp keep their existing rules.
 const canBroadcast = computed(() => canAddFromRecord(c.value.id))
@@ -115,7 +114,7 @@ function memberMenu(m) {
       <div v-if="openSec.group" class="mt-1 space-y-3 pl-5 text-sm">
         <dl v-for="m in c.members.slice(1)" :key="m.key" class="group/m grid grid-cols-[110px_1fr] gap-y-1.5" :data-member="fullName(m)">
           <dt class="text-ink-gray-6">Name</dt>
-          <dd class="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 text-right text-ink-gray-8"><span>{{ fullName(m) }}</span><span class="rounded-full px-1.5 text-2xs" :class="waNumberOf(m) ? 'bg-surface-green-1 text-ink-green-7' : emailOf(m) ? 'bg-surface-blue-1 text-ink-blue-7' : 'bg-surface-amber-2 text-ink-amber-8'" data-testid="member-wa">{{ waNumberOf(m) ? 'WhatsApp' : emailOf(m) ? 'Email only' : 'No WhatsApp or email' }}</span><Dropdown :options="memberMenu(m)" align="end"><button type="button" class="flex size-5 items-center justify-center rounded-4 text-ink-gray-6 hover:bg-surface-gray-2 hover:text-ink-gray-9 focus-visible:opacity-100 group-hover/m:opacity-100 data-[state=open]:opacity-100 [@media(hover:hover)]:opacity-0" :aria-label="`Actions for ${fullName(m)}`" data-testid="member-more"><span class="lucide-ellipsis size-4" /></button></Dropdown></dd>
+          <dd class="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 text-right text-ink-gray-8"><span>{{ fullName(m) }}</span><Dropdown :options="memberMenu(m)" align="end"><button type="button" class="flex size-5 items-center justify-center rounded-4 text-ink-gray-6 hover:bg-surface-gray-2 hover:text-ink-gray-9 focus-visible:opacity-100 group-hover/m:opacity-100 data-[state=open]:opacity-100 [@media(hover:hover)]:opacity-0" :aria-label="`Actions for ${fullName(m)}`" data-testid="member-more"><span class="lucide-ellipsis size-4" /></button></Dropdown></dd>
           <dt class="text-ink-gray-6">RWP</dt><dd class="text-right text-ink-gray-7">{{ m.relationship }}</dd>
           <dt class="text-ink-gray-6">Mobile No.</dt>
           <dd class="space-y-1 text-right"><button v-for="x in m.contacts.filter((x) => !x.pendingAdd)" :key="x.id" class="ml-auto flex items-center gap-1 text-ink-gray-7 disabled:cursor-default" :disabled="!canCall" @click="dial(x.mobile, fullName(m))"><span class="lucide-phone size-3" />{{ showPool ? x.mobile.slice(0, 5) + 'XXXXX' : x.mobile }}</button></dd>

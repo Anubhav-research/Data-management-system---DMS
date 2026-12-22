@@ -4,7 +4,8 @@
 //  - family: one record; any person of the family in this website, the primary or one member pre-ticked (§4)
 // V2: everyone sees every list; only Admin makes a new one (inline). Each list says how people get in: Directly, or
 // With approval (the request goes up the hierarchy one level at a time; the dialog says who decides first). A person
-// in several lists is fine. Warnings: no WhatsApp (gets the email instead) and no WhatsApp or email (can't be reached).
+// in several lists is fine. Warnings: no WhatsApp (gets the email instead) and no WhatsApp or email (can't be reached);
+// a pill only says why someone can't be ticked (already in the list, waiting for approval, opted out).
 // The service (services/broadcasts.js) decides who may be added; this dialog only shows its answer.
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -78,9 +79,6 @@ function resetPicked() {
 }
 const togglePick = (k) => { picked.value = picked.value.includes(k) ? picked.value.filter((x) => x !== k) : [...picked.value, k] }
 const STATE = {
-  whatsapp: { text: 'WhatsApp', cls: 'bg-surface-green-1 text-ink-green-7' },
-  email_only: { text: 'Email only', cls: 'bg-surface-blue-1 text-ink-blue-7' },
-  unreachable: { text: 'No WhatsApp or email', cls: 'bg-surface-amber-2 text-ink-amber-8' },
   in_list: { text: 'Already in list', cls: 'bg-surface-gray-2 text-ink-gray-6' },
   pending: { text: 'Waiting for approval', cls: 'bg-surface-gray-2 text-ink-gray-6' },
   opted_out: { text: 'Opted out', cls: 'bg-surface-gray-2 text-ink-gray-6' },
@@ -165,7 +163,7 @@ async function save() {
                 <span class="block truncate text-ink-gray-9">{{ x.name }} <span class="text-ink-gray-5">· {{ x.relation }}</span></span>
                 <span class="block truncate text-sm tabular-nums text-ink-gray-5">{{ contactText(x) }}</span>
               </span>
-              <span class="shrink-0 rounded-full px-2 py-0.5 text-xs" :class="STATE[x.state].cls">{{ STATE[x.state].text }}</span>
+              <span v-if="!ADDABLE.includes(x.state)" class="shrink-0 rounded-full px-2 py-0.5 text-xs" :class="STATE[x.state].cls">{{ STATE[x.state].text }}</span>
               <button v-if="x.state === 'unreachable'" type="button" class="shrink-0 text-sm font-medium text-ink-amber-8 underline" @click="openData(client.id, x.memberKey)">Add in Data</button>
             </li>
           </ul>

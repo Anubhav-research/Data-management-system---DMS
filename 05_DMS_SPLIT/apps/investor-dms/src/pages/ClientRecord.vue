@@ -5,7 +5,7 @@
 import { initials } from '@/utils/format'
 import { computed, watch, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Button, Dropdown, toast } from 'frappe-ui'
+import { Button, Dropdown } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { STAGE_MODULE, STAGE_ROUTE } from '@/data/masters'
 import { canActOn, isAdmin, isSupervisor, visibleUserIds } from '@/services/access'

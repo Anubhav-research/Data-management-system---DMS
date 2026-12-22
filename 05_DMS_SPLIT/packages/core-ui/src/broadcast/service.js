@@ -768,6 +768,3 @@ export function createBroadcasts(d) {
 }
 
 /** "16 Dec, 11:00 am" in IST, for notification texts. */
-export function fmtIst(t) {
-  return new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s?(am|pm)$/i, (x) => x.toLowerCase())
-}

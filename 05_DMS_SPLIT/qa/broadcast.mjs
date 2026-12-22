@@ -510,7 +510,7 @@ let ridUi = null
   const eHref = await pIS.getByTestId('email-broadcast-tag').first().getAttribute('href').catch(() => '')
   await shot(pIS, 'ui_email_tag')
   await go(pIS, P, `/record/${fx.fam}`, 2000)
-  const pills = (await pIS.getByTestId('member-wa').allInnerTexts()).map((x) => x.trim())
+  const pills = await pIS.getByTestId('member-wa').count() // 21 Dec 2026: no pill on the record; shown only in Add to broadcast list
   const sect = await pIS.getByTestId('panel-bc-lists').innerText()
   const headerMore = await pIS.getByTestId('record-more').isVisible().catch(() => false)
   await pIS.getByTestId('panel-bc-add').first().click(); await sleep(600)
@@ -520,8 +520,8 @@ let ridUi = null
   const st = await pIS.getByTestId('bc-people').locator('li').evaluateAll((li) => li.map((x) => x.dataset.state))
   await shot(pIS, 'ui_record_dialog')
   await pIS.keyboard.press('Escape'); await sleep(300)
-  check(results, 'BC-UI-09 record: tags, pills, lists', /Broadcast · QA Direct/.test(eTag) && (eHref || '').includes(`/broadcasts/report/${sent.id}`) && pills.includes('WhatsApp') && pills.includes('Email only') && /QA Second/.test(sect) && st.slice(0, 3).every((x) => x === 'in_list') && !headerMore,
-    `email tag "${eTag.trim()}" → ${eHref}; pills ${pills.join(', ')}; panel "${sect.replace(/\s+/g, ' ')}"; header ⋯ at 1440 ${headerMore}; family in QA Second: ${st.join(', ')}`)
+  check(results, 'BC-UI-09 record: tags, no pills, lists', /Broadcast · QA Direct/.test(eTag) && (eHref || '').includes(`/broadcasts/report/${sent.id}`) && pills === 0 && /QA Second/.test(sect) && st.slice(0, 3).every((x) => x === 'in_list') && !headerMore,
+    `email tag "${eTag.trim()}" → ${eHref}; pills on the record ${pills}; panel "${sect.replace(/\s+/g, ' ')}"; header ⋯ at 1440 ${headerMore}; family in QA Second: ${st.join(', ')}`)
 }
 
 // BC-UI-10: nobody is opted out by hand: no switch in Data, and the service refuses it; STOP and Unsubscribe still do it

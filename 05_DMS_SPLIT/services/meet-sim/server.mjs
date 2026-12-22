@@ -402,7 +402,7 @@ function createOne(req, b) {
     status: 'scheduled', createdAt: Date.now(), actualStart: null, actualEnd: null, participants: [], recordings: [],
   }
   o.calendarInvites = [organiser, ...internal, ...(o.sendClientInvite ? [clientEmail] : [])]
-  o.coHosts = [organiser, ...internal] // everyone from the company joins as a host (gap 7)
+  o.coHosts = [organiser, ...internal] // everyone from the company is a co-host; the main host is the company's Google account (gap 7)
   db.oneToOnes.push(o)
   return { providerId: o.providerId, meetLink: o.meetLink, coHosts: o.coHosts }
 }

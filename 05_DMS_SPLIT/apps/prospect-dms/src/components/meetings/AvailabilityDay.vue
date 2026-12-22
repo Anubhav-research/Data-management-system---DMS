@@ -12,7 +12,8 @@ const pct = (t) => `${Math.max(0, Math.min(100, ((t - props.day.from) / span.val
 const pos = (from, to) => ({ left: pct(from), width: `calc(${pct(to)} - ${pct(from)})` })
 const sel = computed(() => (Number.isFinite(props.start) && props.start < props.day.to && props.start + props.duration * 60000 > props.day.from ? pos(props.start, props.start + props.duration * 60000) : null))
 // hour marks: 10 am, 12 pm, 2 pm, 4 pm, 6 pm
-const ticks = computed(() => { const d0 = new Date(props.day.from); d0.setHours(0, 0, 0, 0); return [10, 12, 14, 16, 18].map((h) => ({ at: d0.getTime() + h * 3600000, label: h === 12 ? '12 pm' : h < 12 ? `${h} am` : `${h - 12} pm` })) })
+// a label every 2 hours inside the day shown (office hours, or wider for a meeting outside them)
+const ticks = computed(() => { const d0 = new Date(props.day.from); d0.setHours(0, 0, 0, 0); const out = []; for (let h = 0; h <= 24; h += 2) { const at = d0.getTime() + h * 3600000; if (at > props.day.from && at < props.day.to) out.push({ at, label: h === 0 || h === 24 ? '12 am' : h === 12 ? '12 pm' : h < 12 ? `${h} am` : `${h - 12} pm` }) } return out })
 // the part of the day already gone: shaded, and a click there is moved to the next quarter hour
 const nowQ = () => Math.ceil(Date.now() / (15 * 60000)) * 15 * 60000
 const past = computed(() => (Date.now() > props.day.from ? pos(props.day.from, Math.min(Date.now(), props.day.to)) : null))

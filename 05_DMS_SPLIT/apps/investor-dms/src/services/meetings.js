@@ -540,8 +540,8 @@ export async function createOneToOneEvent({ clientId, kind, start, duration, mem
       const where = { path: `/record/${c.id}`, query: { tab: 'events', event: stored.id } }
       const clashNote = (uid) => (clashes.includes(uid) ? ' This clashes with another event in your calendar.' : '') // §6.2: scheduled anyway
       for (const uid of others) {
-        if (kind === 'one_now') notify(uid, 'MEET-NOW', `${me.name} started a meeting with ${fullName(m)}. Join now.${clashNote(uid)}`, where, null, { tab: 'Events', action: { label: 'Join as host', url: r.meetLink } })
-        else notify(uid, 'MEET-ADDED', `${me.name} added you to a 1-1 meeting with ${fullName(m)} on ${meetDate(st)} at ${meetTime(st)}. You join as a host.${clashNote(uid)}`, where, null, { tab: 'Events', action: { label: 'Join as host', url: r.meetLink } })
+        if (kind === 'one_now') notify(uid, 'MEET-NOW', `${me.name} started a meeting with ${fullName(m)}. Join now.${clashNote(uid)}`, where, null, { tab: 'Events', action: { label: 'Join', url: r.meetLink } })
+        else notify(uid, 'MEET-ADDED', `${me.name} added you to a 1-1 meeting with ${fullName(m)} on ${meetDate(st)} at ${meetTime(st)}. You join as a co-host.${clashNote(uid)}`, where, null, { tab: 'Events', action: { label: 'Join', url: r.meetLink } })
       }
       if (askAdmin) askTlForAdmin(stored)
       return stored.id
@@ -622,13 +622,6 @@ export function contactsOf(c, memberKey) {
   const mine = new Set((m?.contacts || []).map((x) => x.mobile))
   const thisMeet = db().meetInvites.find((i) => i.clientId === c?.id && i.memberKey === memberKey && i.state === 'active' && i.emailUse === 'thisMeet')?.typedEmail || null
   return { numbers: waNumbers(c).filter((n) => mine.has(n.mobile)).map((n) => n.mobile), email: emailOf(m) || thisMeet }
-}
-/** Where [send] goes: the WhatsApp tab when the person has a WhatsApp number, else the Emails tab (§4.2). */
-export function sendLinkRoute({ client, memberKey, inviteId = null, eventId = null }) {
-  const { numbers, email } = contactsOf(client, memberKey)
-  const tab = numbers.length ? 'whatsapp' : email ? 'emails' : null
-  if (!tab) return null
-  return { path: `/record/${client.id}`, query: { tab, tpl: inviteId ? inviteTemplate(db().meetInvites.find((i) => i.id === inviteId)) : 'instant_meeting', person: memberKey, ...(inviteId ? { invite: inviteId } : { event: eventId }) } }
 }
 /** The nearest 1-1 meeting of a client that is still ahead or running. */
 const liveOneToOne = (c) => db().events.filter((e) => e.clientId === c.id && !e.cancelled && isOneToOne(e.meeting?.kind) && e.end > Date.now()).sort((a, b) => a.start - b.start)[0] || null
@@ -2091,11 +2084,14 @@ export function freeSlots(busy, duration, after, n = 3, opts = {}) {
 }
 /**
  * The chosen day, office hours (9:30 am–6:30 pm), for each person: their busy blocks (10 Dec 2026). The pop-up draws one
- * line per person so the IS sees when everyone is free; a title only where the user may see that event.
+ * line per person so the IS sees when everyone is free; a title only where the user may see that event. A meeting outside
+ * office hours widens the day to the whole hours around it, so it is never off the edge (21 Dec 2026).
  */
-export function dayOf(busy, at, { excludeEventId = null } = {}) {
+export function dayOf(busy, at, { excludeEventId = null, duration = 30 } = {}) {
   const d0 = new Date(at); d0.setHours(0, 0, 0, 0)
-  const from = d0.getTime() + OFFICE_FROM * MIN; const to = d0.getTime() + OFFICE_TO * MIN
+  const H = 60 * MIN; const end = at + (Number(duration) || 30) * MIN
+  const from = Math.max(d0.getTime(), Math.min(d0.getTime() + OFFICE_FROM * MIN, Math.floor(at / H) * H))
+  const to = Math.min(d0.getTime() + 24 * H, Math.max(d0.getTime() + OFFICE_TO * MIN, Math.ceil(end / H) * H))
   const people = Object.entries(busy).map(([userId, list]) => ({ userId, name: uname(userId), role: db().userById(userId)?.role || '',
     blocks: list.filter((b) => b.eventId !== excludeEventId && overlaps(b.from, b.to, from, to)).map((b) => {
       const e = b.eventId ? db().events.find((x) => x.id === b.eventId) : null
@@ -2115,7 +2111,7 @@ export async function availabilityFor({ attendees, start, duration, excludeEvent
   const busy = clashesIn(map, st, st + dur * MIN, { excludeEventId })
   const d0 = new Date(st); d0.setHours(0, 0, 0, 0)
   const slots = busy.length ? freeSlots(map, dur, Math.max(Date.now(), d0.getTime() + OFFICE_FROM * MIN), 3, { excludeEventId }) : []
-  return { busy, next: busy.length ? nextFreeSlot(map, dur, Math.max(Date.now(), st), { excludeEventId }) : null, slots, day: dayOf(map, st, { excludeEventId }) }
+  return { busy, next: busy.length ? nextFreeSlot(map, dur, Math.max(Date.now(), st), { excludeEventId }) : null, slots, day: dayOf(map, st, { excludeEventId, duration: dur }) }
 }
 
 // ---------------------------------------------------------------- the Send meeting link composer (§7)
@@ -2172,30 +2168,18 @@ function trackDelivery(msg, channel) {
   if (channel === 'wa') setTimeout(() => set('Read'), 6000)
   else if (parseInt(String(msg.id).replace(/\D/g, ''), 10) % 2 === 0) setTimeout(() => set('Opened'), 6000)
 }
-/**
- * Sends from the composer on the ticked channels (§7.2). 1-1: the IS's edited text with the locked link (WhatsApp outside the
- * 24-hour window: the approved meeting message instead). Bulk meet: the approved invitation. Returns one result per channel.
- */
-export function sendFromComposer({ client, memberKey, eventId = null, inviteId = null, template = null, channels = [], subject = '', before = '', after = '', waTo = '', waText = '' }) {
-  const cx = composerFor({ client, memberKey, eventId, inviteId, template })
+/** Sends a bulk meet invitation from the composer on the ticked channels (§7.2): the approved message. One result per channel. */
+export function sendFromComposer({ client, memberKey, inviteId = null, template = null, channels = [] }) {
+  const cx = composerFor({ client, memberKey, inviteId, template })
   if (!cx.ok) throw new RuleError(cx.block)
-  // the WhatsApp tab (9 Dec 2026): another of the person's own numbers, and the text as typed in the box (the link kept)
-  if (waTo) { if (!contactsOf(client, memberKey).numbers.includes(waTo)) throw new RuleError("A meeting link can go only to that person's own number."); cx.channels.wa.to = waTo }
-  if (waText && cx.mode === 'one' && !String(waText).includes(cx.link)) throw new RuleError('Keep the meeting link in the message.')
+  if (cx.mode !== 'bulk') throw new RuleError('Send a 1-1 meeting link from the meeting (Send link).')
   if (!channels.length) throw new RuleError('Tick WhatsApp or Email.')
   const out = []
   for (const ch of channels) {
     const c = cx.channels[ch]
     if (c.block) { out.push({ channel: ch, ok: false, text: c.block }); continue }
     try {
-      let msg
-      if (cx.mode === 'bulk') msg = sendMeetingLink({ client, template: cx.template, memberKey, channel: ch, to: c.to, inviteId: cx.inviteId })
-      else {
-        const meta = { meetEventId: cx.event.id, meetMemberKey: memberKey }
-        const text = `${String(before || cx.before).trim()}\n\nJoin: ${cx.link}\n\n${String(after || cx.after).trim()}`
-        if (ch === 'wa') msg = cx.waFreeText ? sendWhatsApp(client, c.to, { template: null, body: waText ? String(waText).trim() : text, meta }, 'custom', { meetingLink: true }) : sendWhatsApp(client, c.to, { template: 'instant_meeting', body: cx.waApproved, meta }, 'template', { meetingLink: true })
-        else msg = sendEmail(client, [c.to], { template: null, subject: String(subject || cx.subject).trim(), body: text, meta }, 'custom', { meetingLink: true })
-      }
+      const msg = sendMeetingLink({ client, template: cx.template, memberKey, channel: ch, to: c.to, inviteId: cx.inviteId })
       if (msg) trackDelivery(msg, ch)
       out.push({ channel: ch, ok: true })
     } catch (err) { out.push({ channel: ch, ok: false, text: err.message }) }
@@ -2213,8 +2197,9 @@ export function linkTargets({ client, memberKey, eventId }) {
   const mine = new Set((m?.contacts || []).map((x) => x.mobile))
   const numbers = [...new Set(waNumbers(client).filter((n) => mine.has(n.mobile)).map((n) => n.mobile))]
   const emails = emailsOf(m)
-  const lastOf = (list) => list.filter((x) => x.meetEventId === cx.event.id && x.direction === 'Sent').sort((a, b) => b.at - a.at)[0] || null
-  const lw = lastOf(db().wa); const le = lastOf(db().emails)
+  const mineMsg = (x, to) => (x.meetMemberKey ? x.meetMemberKey === memberKey : to)
+  const lastOf = (list, to) => list.filter((x) => x.meetEventId === cx.event.id && x.direction === 'Sent' && mineMsg(x, to(x))).sort((a, b) => b.at - a.at)[0] || null
+  const lw = lastOf(db().wa, (x) => numbers.includes(x.mobile)); const le = lastOf(db().emails, (x) => emails.some((y) => y.toLowerCase() === String(x.email || '').toLowerCase()))
   const blockOf = (ch, has) => (!has ? (ch === 'wa' ? 'No WhatsApp number saved for this person.' : 'No email saved for this person.') : messagingBlockReason(client, ch, 'template', { meetingLink: true }) || '')
   return { ok: true, name: cx.name, firstName: cx.firstName, numbers, emails,
     last: { wa: lw ? { to: lw.mobile, at: lw.at, status: lw.status } : null, email: le ? { to: le.email, at: le.at, status: le.status } : null },
@@ -2247,6 +2232,33 @@ export function sendOneToOneLink({ client, memberKey, eventId, wa = null, email 
     } catch (e) { failed.push({ channel: label, text: e.message }) }
   }
   return { ok: sent.length > 0, sent, failed, firstName: t.firstName, message: failed.map((f) => `${f.channel === 'email' ? 'Email' : f.channel}: ${f.text}`).join(' ') }
+}
+/**
+ * Everyone in a 1-1 meeting, each with where the link can go (product owner, 21 Dec 2026): a meeting with two people of the
+ * family sends the same meeting link to each of them, on their own number or email, with the approved message in their name.
+ */
+export function linkPeople({ client, eventId }) {
+  const e = db().events.find((x) => x.id === eventId && x.clientId === client?.id && !x.cancelled)
+  if (!e || !e.meeting?.meetLink || e.end <= Date.now()) return { ok: false, block: 'Create a 1-1 meeting for this client first.', people: [] }
+  const people = meetingPeople(e).map((k) => {
+    const t = linkTargets({ client, memberKey: k, eventId }); if (!t.ok) return null
+    const m = memberOf(client, k)
+    return { ...t, key: k, relation: client.members[0]?.key === k ? 'Primary' : m?.relationship || 'Family member', invited: k === e.meeting.clientMemberKey }
+  }).filter(Boolean)
+  return people.length ? { ok: true, people, link: e.meeting.meetLink } : { ok: false, block: 'Nobody in this meeting can be sent the link.', people: [] }
+}
+/** Sends to several people at once: sends = [{ memberKey, wa, email }]. One result per person. */
+export function sendMeetingLinks({ client, eventId, sends = [] }) {
+  return sends.filter((x) => x.wa || x.email).map((x) => ({ memberKey: x.memberKey, ...sendOneToOneLink({ client, memberKey: x.memberKey, eventId, wa: x.wa || null, email: x.email || null }) }))
+}
+/** Per person: "Ishaan: WhatsApp read · Omkar: not sent yet" for a 1-1 with several people. */
+export function linkStatusByPerson(e, client) {
+  return meetingPeople(e).map((k) => {
+    const m = memberOf(client, k); const mine = (x) => x.meetEventId === e.id && x.direction === 'Sent' && x.meetMemberKey === k
+    const latest = (list) => list.filter(mine).sort((a, b) => b.at - a.at)[0] || null
+    const parts = [['WhatsApp', latest(db().wa)], ['Email', latest(db().emails)]].filter(([, x]) => x).map(([ch, x]) => ({ channel: ch, status: x.status, failed: !['Sent', 'Delivered', 'Read', 'Opened'].includes(x.status) }))
+    return { key: k, name: m ? firstOf(m) : k, parts }
+  })
 }
 /** "Link sent · WhatsApp delivered · Email sent" for a 1-1 event (§7.2), with the failed channel in red. */
 export function linkStatusOf(e) {
@@ -2486,14 +2498,12 @@ export async function runLiveNudges(now = Date.now()) {
 const zoomMobile = (p) => { const d = String(p || '').replace(/\D/g, ''); return d.length === 12 && d.startsWith('91') ? d.slice(2) : d.length === 10 ? d : null }
 const tenDigits = (x) => String(x || '').replace(/\D/g, '').slice(-10)
 /**
- * Zoom's participant email and phone number (when it gives them) go straight onto the person's record, with no approval
- * (product owner, 14 Dec 2026), when nobody in the system has them yet: not this person, nor any other record of this
- * website.
+ * Zoom's participant email goes straight onto the person's record, with no approval (product owner, 14 Dec 2026), when
+ * nobody in the system has it yet: not this person, nor any other record of this website. A phone number from Zoom is never
+ * kept (V4 §1.4).
  * A value someone else already has is left out and said once on the record. Once per value per registration. Only the
  * people who look after the client save it. items: [{ inv, zc: { email, phone } }] of one client.
  */
-// Investor DMS answers F3 for others and does not ask it: its own records are the check
-const mobilesElsewhere = async () => new Set()
 export async function saveZoomContacts(items) {
   const list = (items || []).filter((x) => x?.inv && x.zc && x.zc.email) // V4 §1.4: a phone number from Zoom is ignored
   if (!list.length) return null

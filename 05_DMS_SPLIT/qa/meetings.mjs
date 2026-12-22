@@ -426,8 +426,8 @@ if (PHASE >= 3) {
   await pA.locator('[data-testid=meet-created]').waitFor({ timeout: 15000 }); await pA.locator('[data-testid=created-done]').click(); await sleep(500)
   const dup = await inPage(pA, async (db, S, id) => { await S('meetings').refreshMeets(); const a = db.meetCache.find((m) => m.meetId === id); const b = db.meetCache.filter((m) => m.topic === a.topic && m.meetId !== id)[0]; return b ? { a: a.start, b: b.start } : null }, jan.meetId)
   const da = new Date(dup?.a); const dbb = new Date(dup?.b)
-  check(results, 'MT-01/MT-02 (screens)', isCreate === 0 && /zoom\.example\/s\//.test(created) && /zoom\.example\/j\//.test(created) && inInvestor === 1 && dup && dbb.getMonth() === (da.getMonth() + 1) % 12 && dbb.getHours() === da.getHours(),
-    `IS sees Create: ${isCreate > 0}; Admin created ${jan?.meetId} with host and common links; listed in Investor DMS${investorRetry ? ' (after a reload)' : ''}: ${inInvestor === 1}; duplicate ${da.toDateString()} → ${dbb.toDateString()}`)
+  check(results, 'MT-01/MT-02 (screens)', isCreate === 0 && /zoom\.example\/s\//.test(created) && !/zoom\.example\/j\//.test(created) && inInvestor === 1 && dup && dbb.getMonth() === (da.getMonth() + 1) % 12 && dbb.getHours() === da.getHours(),
+    `IS sees Create: ${isCreate > 0}; Admin created ${jan?.meetId} with the host link and no common link; listed in Investor DMS${investorRetry ? ' (after a reload)' : ''}: ${inInvestor === 1}; duplicate ${da.toDateString()} → ${dbb.toDateString()}`)
 
   // ---- MP-11 every user is told about a new meet (in both websites)
   const newNote = await inPage(pIS, async (db, S, id) => { await S('meetings').refreshMeets(); return db.notifications.filter((n) => n.code === 'MEET-NEW' && n.to === db.sessionUserId && (n.link?.path === `/bulk-meets/${id}` || n.link?.query?.meet === id)).length }, jan.meetId)
@@ -440,7 +440,9 @@ if (PHASE >= 3) {
     await S('meetings').refreshMeets()
     // a family with no connected call in the last 4 days, so the reminder step starts at 0
     const c = db.clients.find((x) => x.assignedTo === 'u_is1' && ['Prospect', 'Lead'].includes(x.stage) && x.members.filter((m) => !m.investor).length >= 3 && !db.calls.some((k) => k.clientId === x.id && k.status === 'Connected' && k.at > Date.now() - 4 * 86400000))
-    const keys = c.members.filter((m) => !m.investor).slice(0, 3).map((m) => m.key)
+    const three = c.members.filter((m) => !m.investor).slice(0, 3)
+    three.forEach((m, i) => { if (!S('meetings').emailsOf(m).length) m.emails = [...(m.emails || []), { id: `e9${i}`, email: `qa9.${i}.${c.id.toLowerCase()}@examplemail.in` }] }) // no common link: each needs an email
+    const keys = three.map((m) => m.key)
     const r = await S('meetings').createMonthlyEvent({ clientId: c.id, meetId: mid, memberKeys: keys })
     return { id: c.id, ok: r.ok, n: r.invites?.length, eventId: r.event?.id }
   }, soon.meetId)
@@ -783,7 +785,7 @@ if (PHASE >= 5) {
   const i23 = await inPage(iA, async (db, S, mid, pIds) => { await S('meetings').refreshMeets(); await S('meetings').pullMeet(mid); const s = S('meetings').meetSummary(mid); return { invited: s.funnel.invited.n, totals: db.meetCache.find((m) => m.meetId === mid)?.totalParticipants, leaked: db.meetInvites.some((i) => pIds.includes(i.id)) } }, mtg.meetId, pulled.map((x) => x.id))
   await go(iA, I, `/bulk-meets/${mtg.meetId}?tab=overview`, 1800)
   const iTotals = await iA.locator('[data-testid=meet-totals]').innerText().catch(() => '')
-  check(results, 'MT-23 each website its own', p23.invited === 3 && i23.invited === 0 && !i23.leaked && i23.totals === p23.totals && new RegExp(`Participants\\s*${p23.totals}`).test(iTotals),
+  check(results, 'MT-23 each website its own', p23.invited === 2 /* the third person has no email: not registered (no common link) */ && i23.invited === 0 && !i23.leaked && i23.totals === p23.totals && new RegExp(`Participants\\s*${p23.totals}`).test(iTotals),
     `Prospect DMS invited ${p23.invited}, Investor DMS ${i23.invited} (no Prospect invitation there: ${!i23.leaked}); whole-meeting participants ${p23.totals} in both (shown in Investor DMS: ${new RegExp(`Participants\\s*${p23.totals}`).test(iTotals)})`)
 
   // ---- MT-25 dashboard Meetings section: matches the Meet page, every number drills, no ranking; Today's work rows
@@ -1570,12 +1572,12 @@ if (PHASE >= 2) {
   await go(pIS, P, `/record/${c3.id}?tab=events&event=${one13}`, 2000); await closePanel3(pIS)
   await pIS.locator('[data-testid=meet-send-client]').click(); await sleep(800)
   const lbl = async () => (await pIS.locator('[data-testid=send-link-send]').innerText()).trim()
-  const opts13 = await pIS.evaluate(() => ({ wa: [...document.querySelectorAll('[data-testid=send-link-to-wa] option')].map((o) => o.value), email: [...document.querySelectorAll('[data-testid=send-link-to-email] option')].map((o) => o.value) }))
+  const opts13 = await pIS.evaluate((k) => ({ wa: [...document.querySelectorAll(`[data-testid=send-link-to-${k}-wa] option`)].map((o) => o.value), email: [...document.querySelectorAll(`[data-testid=send-link-to-${k}-email] option`)].map((o) => o.value) }), c3.key)
   const typed13 = await pIS.locator('[data-testid=send-link-form] textarea, [data-testid=send-link-form] input[type=text], [data-testid=send-link-form] input:not([type])').count()
   const labels = [await lbl()]
-  await pIS.locator('[data-testid=send-link-ch-email]').click(); await sleep(200); labels.push(await lbl())
-  await pIS.locator('[data-testid=send-link-to-wa]').selectOption('9000011122')
-  await pIS.locator('[data-testid=send-link-to-email]').selectOption('qa.second.mail@examplemail.in')
+  await pIS.locator(`[data-testid=send-link-ch-${c3.key}-email]`).click(); await sleep(200); labels.push(await lbl())
+  await pIS.locator(`[data-testid=send-link-to-${c3.key}-wa]`).selectOption('9000011122')
+  await pIS.locator(`[data-testid=send-link-to-${c3.key}-email]`).selectOption('qa.second.mail@examplemail.in')
   await shot(pIS, 'v3_13_send_link')
   await pIS.locator('[data-testid=send-link-send]').click(); await sleep(1200)
   const closed = !(await pIS.locator('[data-testid=send-link-form]').isVisible().catch(() => false))
@@ -1591,9 +1593,9 @@ if (PHASE >= 2) {
   await go(pIS, P, `/record/${c3.id}?tab=events&event=${one13}`, 2000); await closePanel3(pIS)
   const again14 = await pIS.locator('[data-testid=meet-send-client]').innerText().catch(() => '')
   await pIS.locator('[data-testid=meet-send-client]').click(); await sleep(800)
-  const pre14 = { wa: await pIS.locator('[data-testid=send-link-to-wa]').inputValue(), email: await pIS.locator('[data-testid=send-link-to-email]').inputValue(), lastWa: await pIS.locator('[data-testid=send-link-last-wa]').innerText().catch(() => ''), lastEm: await pIS.locator('[data-testid=send-link-last-email]').innerText().catch(() => ''), label: await lbl() }
-  await pIS.locator('[data-testid=send-link-to-wa]').selectOption(c3b.first)
-  await pIS.locator('[data-testid=send-link-ch-email]').click(); await sleep(200)
+  const pre14 = { wa: await pIS.locator(`[data-testid=send-link-to-${c3.key}-wa]`).inputValue(), email: await pIS.locator(`[data-testid=send-link-to-${c3.key}-email]`).inputValue(), lastWa: await pIS.locator(`[data-testid=send-link-last-${c3.key}-wa]`).innerText().catch(() => ''), lastEm: await pIS.locator(`[data-testid=send-link-last-${c3.key}-email]`).innerText().catch(() => ''), label: await lbl() }
+  await pIS.locator(`[data-testid=send-link-to-${c3.key}-wa]`).selectOption(c3b.first)
+  await pIS.locator(`[data-testid=send-link-ch-${c3.key}-email]`).click(); await sleep(200)
   await shot(pIS, 'v3_14_send_again')
   await pIS.locator('[data-testid=send-link-send]').click(); await sleep(1500)
   await pIS.evaluate(() => window.__qa.flush())
@@ -1914,7 +1916,7 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
   await pA.locator('[data-testid=live-board]').waitFor({ timeout: 15000 }).catch(() => {}); await pA.locator('[data-testid^=live-row-]').first().waitFor({ timeout: 15000 }).catch(() => {})
   const ids8 = await inPage(pA, (db) => Object.fromEntries(db.users.map((u) => [u.id, u.mhf_id])))
   await pA.locator('[data-testid=live-panel-people]').click().catch(() => {}); await sleep(300) // 21 Dec 2026: the side panel's "By person" tab
-  const chips8 = await pA.$eval('button[data-testid^=live-owner-]', (els) => els.map((e) => ({ owner: e.dataset.testid.replace('live-owner-', ''), id: e.querySelector('[data-testid=live-owner-id]')?.textContent.trim() || '' })))
+  const chips8 = await pA.$$eval('button[data-testid^=live-owner-]', (els) => els.map((e) => ({ owner: e.dataset.testid.replace('live-owner-', ''), id: e.querySelector('[data-testid=live-owner-id]')?.textContent.trim() || '' })))
   const rows8 = await pA.$$eval('[data-testid^=live-row-]', (els) => els.map((e) => e.innerText))
   const rowIds8 = rows8.filter((t) => Object.values(ids8).some((id) => id && t.includes('(' + id + ')'))).length
   check(results, 'LV-08 live board owners with employee ID', rows8.length > 0 && rowIds8 === rows8.length && chips8.every((c) => c.id && c.id === ids8[c.owner]),
@@ -2153,15 +2155,18 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
   const rawLink = await pIS.locator('[data-testid=meet-link]').count()
   const join1 = await pIS.locator('[data-testid=meet-join]').innerText().catch(() => '')
   await pIS.locator('[data-testid=meet-send-client]').click(); await sleep(700)
+  const cards1 = await pIS.locator('[data-testid^=send-link-person-]').count()
+  const label1 = (await pIS.locator('[data-testid=send-link-send]').innerText().catch(() => '')).trim()
+  await shot(pIS, 'oo_01_two_people')
   await pIS.locator('[data-testid=send-link-send]').click(); await sleep(1200)
   const stayed1 = !/tab=whatsapp/.test(pIS.url()) && await pIS.locator('[data-testid=meeting-link-row]').count() === 1
-  const toast1 = await pIS.getByText(/^Link sent to \w+ on WhatsApp$/).count()
+  const toast1 = await pIS.getByText(/^Link sent to \w+ and \w+$/).count()
   const status1 = await pIS.locator('[data-testid=link-status]').innerText().catch(() => '')
   await shot(pIS, 'oo_01_send_link_template')
   const sent1 = await inPage(pIS, (db, S, eid) => db.wa.filter((m) => m.meetEventId === eid).map((m) => ({ to: m.mobile, template: m.template, link: /meet\.example/.test(m.body || '') })), e1.id)
   // 21 Dec 2026: one click sends the approved meeting template on WhatsApp (even inside the 24-hour window); no raw link in the pop-up
-  check(results, 'OO-01 1-1 Send link: the WhatsApp template, at once', made1.ok && e1.meeting.memberKeys.length === 2 && peopleLine.includes('·') && copyBtn === 1 && rawLink === 0 && /^Join as host/.test(join1.trim()) && stayed1 && toast1 >= 1 && sent1.length === 1 && sent1[0].to === oo.mobiles[0] && sent1[0].template === 'instant_meeting' && sent1[0].link && /Link sent/.test(status1) && /WhatsApp/.test(status1),
-    'meeting with ' + (e1.meeting.memberKeys || []).length + ' people ("' + peopleLine + '"); raw link shown ' + rawLink + '; "' + join1.trim() + '"; stayed1 in the pop-up ' + stayed1 + '; toast ' + toast1 + '; sent ' + JSON.stringify(sent1) + '; status "' + status1.trim() + '"')
+  check(results, 'OO-01 1-1 with two people: each gets the link', made1.ok && e1.meeting.memberKeys.length === 2 && peopleLine.includes('·') && copyBtn === 1 && rawLink === 0 && join1.trim() === 'Join' && cards1 === 2 && label1 === 'Send to 2 people' && stayed1 && toast1 >= 1 && sent1.length === 2 && oo.mobiles.every((n) => sent1.some((x) => x.to === n)) && sent1.every((x) => x.template === 'instant_meeting' && x.link) && /Link sent/.test(status1) && (status1.match(/WhatsApp/g) || []).length === 2,
+    'meeting with ' + (e1.meeting.memberKeys || []).length + ' people ("' + peopleLine + '"); a card each ' + cards1 + ', "' + label1 + '"; raw link shown ' + rawLink + '; "' + join1.trim() + '"; stayed1 in the pop-up ' + stayed1 + '; toast ' + toast1 + '; sent ' + JSON.stringify(sent1) + '; status "' + status1.trim() + '"')
 
   // ---- OO-02 an older Video Conference without a link: Create meeting link, then the link row (Join, Copy message, Send)
   const legacy = await inPage(pIS, (db, S, cid) => S('work').createEvent({ type: 'Video Conference', title: 'QA old video call', allDay: false, start: Date.now() + 30 * 3600000, end: Date.now() + 31 * 3600000, clientId: cid, clientNames: [], attendees: [db.sessionUserId], description: '', notifications: [], reminders: [] }).id, oo.id)
@@ -2191,8 +2196,8 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
   await shot(pIS, 'r2_01_internal_open')
   await pIS.keyboard.press('Escape'); await sleep(300)
   check(results, 'R2-01 internal meeting on Google Meet', whereRow === 0 && form.len === 1 && form.end === 0 && form.avail === 1 && im.ok && im.event.meeting.kind === 'internal' && !!im.event.meeting.meetLink
-    && imNotes.length === 2 && imNotes.every((n) => /invited you to 'QA weekly team review'/.test(n.text) && n.join === im.event.meeting.meetLink) && imRow.includes(im.event.meeting.meetLink) && imJoin === 1 && imSend === 0,
-    `form: no Where row ${whereRow === 0}, length ${form.len}, no end time ${form.end === 0}, availability ${form.avail}; created with ${im.event?.meeting?.meetLink}; told ${imNotes.map((n) => n.to).join(', ')} with Join; opened from Events: link and Join, no client buttons ${imSend === 0}`)
+    && imNotes.length === 2 && imNotes.every((n) => /invited you to 'QA weekly team review'/.test(n.text) && n.join === im.event.meeting.meetLink) && !imRow.includes(im.event.meeting.meetLink) && imJoin === 1 && imSend === 0,
+    `form: no Where row ${whereRow === 0}, length ${form.len}, no end time ${form.end === 0}, availability ${form.avail}; created with ${im.event?.meeting?.meetLink}; told ${imNotes.map((n) => n.to).join(', ')} with Join; opened from Events: Join, no raw link, no client buttons ${imSend === 0}`)
 
   // ---- R2-02 after an internal meeting: who joined and the recording come from Google Meet; no outcome; the notes are saved
   await sim('/console/one-to-ones/' + im.event.meeting.providerId + '/end', { withClient: false, recording: true }).catch(() => {})
@@ -2345,7 +2350,7 @@ if (PHASE >= 2) {
   check(results, 'V4-06 relative times', rt.a === 'just now' && rt.b === '5 min ago' && rt.c === '3 h ago' && rt.d === '2 days ago' && rt.e === '6 days ago' && /^\d{1,2} [A-Z][a-z]{2}/.test(rt.f) && live6 === 'Called 2 days ago · James Wilson · Not answering' && src6 === 0,
     `${Object.values(rt).join(' · ')}; live board "${live6}"; meeting screens with their own "min ago" ${src6}`)
 
-  // ---- V4-10 1-1: Join as host before; after, a guest Google Meet couldn't tie to the client: Confirm it was the client / Not the client
+  // ---- V4-10 1-1: Join (as a co-host) before; after, a guest Google Meet couldn't tie to the client: Confirm it was the client / Not the client
   const one = await inPage(pIS, async (db, S, cid) => S('meetings').createOneToOneEvent({ clientId: cid, kind: 'one_now', duration: 30, memberKey: db.clientById(cid).members[0].key, attendees: [], sendClientInvite: false }), g.id)
   await go(pIS, P, `/record/${g.id}?tab=events&event=${one.event.id}`, 1800)
   const join10 = await pIS.locator('[data-testid=meet-join]').innerText().catch(() => '')
@@ -2360,7 +2365,7 @@ if (PHASE >= 2) {
   const no10 = await pIS.locator('[data-testid=one-client-joined]').innerText().catch(() => '')
   const st10 = await inPage(pIS, (db, S, eid) => db.events.find((x) => x.id === eid).meeting.attendance.client.joined, one.event.id)
   await pIS.keyboard.press('Escape'); await sleep(300)
-  check(results, 'V4-10 1-1 guest: confirm or not the client', join10.trim() === 'Join as host' && /^Client joined as guest \('.+'\) · \d+ min$/.test(ask10.trim()) && btns10[0] === 'Confirm it was the client' && btns10[1] === 'Not the client' && /^Client didn't join · '.+' was not the client$/.test(no10.trim()) && st10 === false,
+  check(results, 'V4-10 1-1 guest: confirm or not the client', join10.trim() === 'Join' && /^Client joined as guest \('.+'\) · \d+ min$/.test(ask10.trim()) && btns10[0] === 'Confirm it was the client' && btns10[1] === 'Not the client' && /^Client didn't join · '.+' was not the client$/.test(no10.trim()) && st10 === false,
     `before: "${join10.trim()}"; after: "${ask10.trim()}" [${btns10.join(' | ')}] → Not the client: "${no10.trim()}" (joined ${st10})`)
 
   // ---- V4-05 / V4-07 the live board at 1440 px: one line per person (< 60 px), the actions start at the same x; a timeline only while live
@@ -2479,12 +2484,12 @@ if (PHASE >= 2) {
     await pIS.locator(`[data-testid=bulk-reason-other-${k1}] input`).fill('Had a family function').catch(() => {}); await sleep(300)
     const dlg4 = pIS.getByRole('dialog').filter({ has: pIS.locator('[data-testid=bulk-event]') })
     const save4 = await dlg4.locator('[data-testid=bulk-reasons-save]').isVisible().catch(() => false)
-    const close4 = await dlg4.getByRole('button', { name: 'Close', exact: true }).count()
+    const close4 = await dlg4.locator('button', { hasText: /^Close$/ }).count() // the footer's Close (the × is named Close too)
     const otherW = await pIS.locator(`[data-testid=bulk-reason-other-${k1}]`).evaluate((e) => { const d = e.closest('[role=dialog]') || document.body; return { w: Math.round(e.getBoundingClientRect().right), dw: Math.round(d.getBoundingClientRect().right) } }).catch(() => ({ w: 0, dw: 0 }))
     await shot(pIS, 'r21_04_reason_save')
     await dlg4.locator('[data-testid=bulk-reasons-save]').click().catch(() => {}); await sleep(600)
     const saved4 = await inPage(pIS, (db, S, mid, key) => db.meetInvites.find((x) => x.meetId === mid && x.memberKey === key && x.state === 'active')?.liveNote?.text || '', rm.meetId, k1)
-    const closeBack = await dlg4.getByRole('button', { name: 'Close', exact: true }).count()
+    const closeBack = await dlg4.locator('button', { hasText: /^Close$/ }).count()
     await pIS.keyboard.press('Escape'); await sleep(300)
     check(results, 'R21-04 reason saved from the footer', save4 && close4 === 0 && otherW.w > 0 && otherW.w <= otherW.dw && saved4 === 'Had a family function' && closeBack === 1,
       `while typing: Save in the footer ${save4}, Close ${close4}; the reason box ends at x ${otherW.w} inside the dialog (${otherW.dw}); saved "${saved4}"; then Close is back ${closeBack === 1}`)
@@ -2545,14 +2550,14 @@ if (PHASE >= 2) {
     check(results, 'R21-09 bulk meet card: its own item, scrolled to', tick9 === 0 && !!at9 && at9.own && at9.inView && at9.lit && newestFirst,
       `tick on other events ${tick9}; opened ${at9?.url}: the card in view ${at9?.inView}, highlighted ${at9?.lit}, its own item ${at9?.own}; the latest added at the top ${newestFirst}`)
 
-    // ---- R21-10 everyone from the company on a 1-1 joins as a host: the colleague's notification and event say "Join as host",
+    // ---- R21-10 everyone from the company on a 1-1 joins as a co-host (the main host is the company account): the colleague's notification says so, with Join;
     // the meeting service lists them as co-hosts; a senior who only opens it sees "Join"
     {
       const one10 = await inPage(pIS, async (db, S, cid) => S('meetings').createOneToOneEvent({ clientId: cid, kind: 'one_later', start: Date.now() + 28 * 3600000, duration: 30, memberKey: db.clientById(cid).members[0].key, attendees: ['u_is2'], title: 'QA co-host' }), g.id)
       const note10 = await inPage(pIS, (db, S, eid) => db.notifications.filter((n) => n.code === 'MEET-ADDED' && n.to === 'u_is2' && n.link?.query?.event === eid).map((n) => ({ text: n.text, label: n.action?.label })), one10.event?.id)
       const sim10 = (await api(SIM, 'GET', '/console/state')).data.oneToOnes.find((o) => o.providerId === one10.event?.meeting?.providerId)
       const is2mail = await inPage(pIS, (db) => db.userById('u_is2')?.email)
-      check(results, 'R21-10 colleagues on a 1-1 join as hosts', one10.ok && note10.length === 1 && note10[0].label === 'Join as host' && /You join as a host\./.test(note10[0].text) && (sim10?.coHosts || []).includes(is2mail) && (sim10?.coHosts || [])[0] === sim10?.organiser,
+      check(results, 'R21-10 colleagues on a 1-1 join as co-hosts', one10.ok && note10.length === 1 && note10[0].label === 'Join' && /You join as a co-host\./.test(note10[0].text) && !/as host|as a host/.test(note10[0].text) && (sim10?.coHosts || []).includes(is2mail) && (sim10?.coHosts || [])[0] === sim10?.organiser,
         `notification "${note10[0]?.text}" with "${note10[0]?.label}"; co-hosts at the service ${(sim10?.coHosts || []).join(', ')}`)
     }
 
