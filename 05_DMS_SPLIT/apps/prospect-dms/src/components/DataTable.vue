@@ -9,6 +9,7 @@ const props = defineProps({
   rows: { type: Array, required: true },
   rowKey: { type: String, default: 'id' },
   selectable: Boolean,
+  canSelect: { type: Function, default: null }, // which rows get a checkbox (default: every row)
   pageSizes: { type: Array, default: () => [20, 50, 100] },
   totalLabel: String, // override footer text e.g. "Total rows: 15240"
   emptyText: { type: String, default: 'No records found' },
@@ -26,13 +27,16 @@ const page = ref(1)
 watch(() => props.rows.length, () => { page.value = 1 })
 const pages = computed(() => Math.max(1, Math.ceil(props.rows.length / pageSize.value)))
 const visible = computed(() => props.rows.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
-const allChecked = computed(() => visible.value.length > 0 && visible.value.every((r) => selection.value.includes(r[props.rowKey])))
+const pickable = (r) => !props.canSelect || props.canSelect(r)
+const visiblePickable = computed(() => visible.value.filter(pickable))
+const allChecked = computed(() => visiblePickable.value.length > 0 && visiblePickable.value.every((r) => selection.value.includes(r[props.rowKey])))
 function toggleAll() {
-  const ids = visible.value.map((r) => r[props.rowKey])
+  const ids = visiblePickable.value.map((r) => r[props.rowKey])
   selection.value = allChecked.value ? selection.value.filter((x) => !ids.includes(x)) : [...new Set([...selection.value, ...ids])]
 }
 function toggle(id) { selection.value = selection.value.includes(id) ? selection.value.filter((x) => x !== id) : [...selection.value, id] }
-const allSelected = computed(() => props.rows.length > 0 && props.rows.every((r) => selection.value.includes(r[props.rowKey])))
+const rowsPickable = computed(() => props.rows.filter(pickable))
+const allSelected = computed(() => rowsPickable.value.length > 0 && rowsPickable.value.every((r) => selection.value.includes(r[props.rowKey])))
 const from = computed(() => (props.rows.length ? (page.value - 1) * pageSize.value + 1 : 0))
 const to = computed(() => Math.min(page.value * pageSize.value, props.rows.length))
 </script>
@@ -54,7 +58,7 @@ const to = computed(() => Math.min(page.value * pageSize.value, props.rows.lengt
         <tbody v-if="!loading">
           <tr v-for="row in visible" :key="row[rowKey]" class="group cursor-pointer hover:bg-surface-gray-1" :class="rowClass?.(row)" @click="emit('row-click', row)">
             <td v-if="selectable" class="border-b px-3 py-2.5" @click.stop>
-              <Checkbox :model-value="selection.includes(row[rowKey])" @update:model-value="toggle(row[rowKey])" />
+              <Checkbox v-if="pickable(row)" :model-value="selection.includes(row[rowKey])" @update:model-value="toggle(row[rowKey])" />
             </td>
             <td v-for="c in columns" :key="c.key" class="border-b align-middle text-ink-gray-8" :class="[dense ? 'px-1.5 py-2 first:pl-4' : 'px-3 py-2.5', c.class, c.align === 'right' && 'text-right']">
               <slot :name="`cell-${c.key}`" :row="row" :value="row[c.key]">{{ row[c.key] ?? '-' }}</slot>
@@ -90,7 +94,7 @@ const to = computed(() => Math.min(page.value * pageSize.value, props.rows.lengt
             </div>
           </div>
           <div class="flex items-center gap-1">
-            <Button variant="ghost" class="text-ink-gray-7" label="Select all" :disabled="allSelected" :class="allSelected && 'cursor-not-allowed'" @click="selection = rows.map((r) => r[rowKey])" />
+            <Button variant="ghost" class="text-ink-gray-7" label="Select all" :disabled="allSelected" :class="allSelected && 'cursor-not-allowed'" @click="selection = rowsPickable.map((r) => r[rowKey])" />
             <Button variant="ghost" icon="lucide-x" aria-label="Clear selection" @click="selection = []" />
           </div>
         </div>

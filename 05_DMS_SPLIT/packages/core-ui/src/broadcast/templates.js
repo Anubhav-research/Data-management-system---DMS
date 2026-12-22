@@ -5,7 +5,7 @@ const T0 = Date.UTC(2026, 11, 1, 5, 30) // 1 Dec 2026, 11:00 am IST
 
 const ncd = {
   name: 'ncd_new_issue', metaStatus: 'Approved', compliance: { approved: true, by: 'u_admin', at: T0 },
-  body: 'Hello {client_name}, {issuer} has opened a new NCD issue offering up to {coupon} a year. The issue closes on {close_date}. Reply YES and your advisor will call you. Reply STOP to stop these messages.',
+  body: 'Hello {client_name}, {issuer} has opened a new NCD issue offering up to {coupon} a year. The issue closes on {close_date}. Reply YES and your advisor will call you.',
   email: {
     subject: '{issuer} NCD: up to {coupon} a year, closes {close_date}',
     body: 'Dear {client_name},\n\n{issuer} has opened a new NCD issue offering up to {coupon} a year. The issue closes on {close_date}.\n\nReply to this email and your advisor will call you.\n\nRegards,\nMoney Honey',
@@ -18,7 +18,7 @@ const ncd = {
 }
 const rbi = {
   name: 'rbi_bond_update', metaStatus: 'Approved', compliance: { approved: true, by: 'u_admin', at: T0 },
-  body: 'Hello {client_name}, the RBI Floating Rate Savings Bond now pays {rate} a year, reset every six months. Reply YES to know more. Reply STOP to stop these messages.',
+  body: 'Hello {client_name}, the RBI Floating Rate Savings Bond now pays {rate} a year, reset every six months. Reply YES to know more.',
   email: {
     subject: 'RBI Floating Rate Savings Bond now pays {rate}',
     body: 'Dear {client_name},\n\nThe RBI Floating Rate Savings Bond now pays {rate} a year, reset every six months.\n\nReply to this email to know more.\n\nRegards,\nMoney Honey',
@@ -27,7 +27,7 @@ const rbi = {
 }
 const fd = { // Meta has not approved it yet: not in the picker
   name: 'fd_rates_update', metaStatus: 'Pending', compliance: null,
-  body: 'Hello {client_name}, {bank} has revised its fixed deposit rates: {rate} for {tenure}. Reply YES for details. Reply STOP to stop these messages.',
+  body: 'Hello {client_name}, {bank} has revised its fixed deposit rates: {rate} for {tenure}. Reply YES for details.',
   email: {
     subject: '{bank} fixed deposit: {rate} for {tenure}',
     body: 'Dear {client_name},\n\n{bank} has revised its fixed deposit rates: {rate} for {tenure}.\n\nReply to this email for details.\n\nRegards,\nMoney Honey',
@@ -38,7 +38,7 @@ const fd = { // Meta has not approved it yet: not in the picker
     { key: 'tenure', label: 'Tenure', example: '1 year', max: 20 },
   ],
 }
-const weekly = { // no stop line: the editor warns, and compliance has not approved it
+const weekly = { // compliance has not approved it: not in the picker
   name: 'market_update_weekly', metaStatus: 'Approved', compliance: null,
   body: "Hello {client_name}, this week's market update from Money Honey: {summary}",
   email: null, // WhatsApp only: no email written yet
@@ -46,7 +46,7 @@ const weekly = { // no stop line: the editor warns, and compliance has not appro
 }
 const sip = {
   name: 'sip_topup_dec', metaStatus: 'Approved', compliance: { approved: true, by: 'u_admin', at: T0 },
-  body: 'Hello {client_name}, you can increase your SIP in {fund} by {amount} from January. Reply YES and your advisor will call you. Reply STOP to stop these messages.',
+  body: 'Hello {client_name}, you can increase your SIP in {fund} by {amount} from January. Reply YES and your advisor will call you.',
   email: {
     subject: 'Increase your SIP in {fund} from January',
     body: 'Dear {client_name},\n\nYou can increase your SIP in {fund} by {amount} from January.\n\nReply to this email and your advisor will call you.\n\nRegards,\nMoney Honey',
@@ -57,10 +57,17 @@ const sip = {
   ],
 }
 
-/** Templates saved before V2 get the email of the same seeded template (once: an Admin's later change or removal stays). */
+const STOP_LINE = ' Reply STOP to stop these messages.'
+/**
+ * Templates saved earlier: before V2 they get the email of the same seeded template (once: an Admin's later change or
+ * removal stays); a seeded text still as it was loses its "Reply STOP …" line (22 Dec 2026: there is no opt-out).
+ */
 export function upgradeBroadcastTemplates(list) {
   const seeds = Object.fromEntries([ncd, rbi, fd, weekly, sip].map((t) => [t.name, t]))
-  for (const t of list || []) if (t.email === undefined) t.email = seeds[t.name]?.email ? { ...seeds[t.name].email } : null
+  for (const t of list || []) {
+    if (t.email === undefined) t.email = seeds[t.name]?.email ? { ...seeds[t.name].email } : null
+    if (seeds[t.name] && t.body === seeds[t.name].body + STOP_LINE) t.body = seeds[t.name].body
+  }
   return list
 }
 

@@ -1,6 +1,6 @@
 <script setup>
 // One request to add people to a broadcast list "With approval" (BROADCAST V2). Shows the list, who asked and when,
-// the people (with how each can be reached), the approval steps one level at a time (as a contact number change in
+// the people (with the WhatsApp numbers and emails picked for each), the approval steps one level at a time (as a contact number change in
 // Data: TL → VP → President → Admin; away people skipped, never the top), and the history. The person whose level it
 // is now: Approve (the last level adds the people; a comment is optional) or Reject (a small dialog asks why; the reason
 // is needed). Every comment and reason stays in the History, so each level up sees what the levels below said
@@ -34,8 +34,6 @@ const days = computed(() => (r.value ? waitingDays(r.value) : 0))
 const STATUS_TONE = { Pending: 'bg-surface-amber-2 text-ink-amber-8', Approved: 'bg-surface-green-2 text-ink-green-7', Rejected: 'bg-surface-red-2 text-ink-red-7', Cancelled: 'bg-surface-gray-2 text-ink-gray-6' }
 const STEP = { Pending: 'text-ink-amber-8', Approved: 'text-ink-green-7', Rejected: 'text-ink-red-7', Skipped: 'text-ink-gray-5', Waiting: 'text-ink-gray-5' }
 const stepText = (s) => ({ Pending: 'Deciding now', Approved: 'Approved', Rejected: 'Rejected', Skipped: 'Skipped (away)', Waiting: 'Next' }[s.state] || '—')
-const reach = (p) => (p.optedOut ? 'Opted out' : p.waState === 'ok' ? 'WhatsApp' : p.emailState === 'ok' ? 'Email only' : 'No WhatsApp or email')
-const reachCls = (p) => (p.optedOut ? 'bg-surface-gray-2 text-ink-gray-7' : p.waState === 'ok' ? 'bg-surface-green-1 text-ink-green-7' : p.emailState === 'ok' ? 'bg-surface-blue-1 text-ink-blue-7' : 'bg-surface-amber-2 text-ink-amber-8')
 
 function run(fn, msg) { error.value = ''; try { fn(); toast.success(msg); open.value = false } catch (e) { error.value = e.message } }
 const isLast = computed(() => !!r.value && r.value.chain.findIndex((s) => s.state === 'Pending') === r.value.chain.length - 1)
@@ -72,10 +70,13 @@ const doCancel = () => run(() => cancelAdd(r.value.id), 'Request cancelled')
               <li v-for="p in people" :key="`${p.clientId}:${p.memberKey}`" class="flex items-center gap-3 px-3 py-2">
                 <span class="min-w-0 flex-1">
                   <span class="block truncate text-ink-gray-9">{{ p.name }} <span class="text-ink-gray-5">· {{ p.relation }}</span></span>
-                  <span class="block truncate text-sm text-ink-gray-5"><span class="tabular">{{ p.clientCode }}</span> · {{ p.ownerName }} · <span class="tabular">{{ p.number ? maskPhoneX(p.number) : 'No WhatsApp' }}</span> · {{ p.email ? maskEmail(p.email) : 'No email' }}</span>
+                  <span class="block truncate text-sm text-ink-gray-5"><span class="tabular">{{ p.clientCode }}</span> · {{ p.ownerName }}</span>
+                  <span class="mt-1 flex flex-wrap gap-1" data-testid="bc-drawer-to">
+                    <span v-for="x in p.numbers" :key="x.number" class="flex items-center gap-1 rounded-full bg-surface-gray-2 px-2 py-0.5 text-xs tabular text-ink-gray-7"><span class="icon-whatsapp size-3" />{{ maskPhoneX(x.number) }}</span>
+                    <span v-for="x in p.emails" :key="x.email" class="flex items-center gap-1 rounded-full bg-surface-gray-2 px-2 py-0.5 text-xs text-ink-gray-7"><span class="lucide-mail size-3" />{{ maskEmail(x.email) }}</span>
+                  </span>
                   <span v-if="p.skipped" class="block text-xs text-ink-amber-8">Not added: {{ p.skipped }}</span>
                 </span>
-                <span class="shrink-0 rounded-full px-2 py-0.5 text-xs" :class="reachCls(p)">{{ reach(p) }}</span>
               </li>
             </ul>
           </div>

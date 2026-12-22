@@ -1,6 +1,6 @@
 <script setup>
 // The email of a broadcast (BROADCAST V2): subject and text with the values filled in, the company sender, and the
-// Unsubscribe line every broadcast email ends with. Read-only, like the WhatsApp preview.
+// line every broadcast email ends with. Read-only, like the WhatsApp preview.
 import { EMAIL_FOOTER } from '@mh/core-ui/broadcast/rules.js'
 defineProps({ subject: String, text: String, from: String, who: String, missing: Boolean })
 </script>
@@ -14,7 +14,7 @@ defineProps({ subject: String, text: String, from: String, who: String, missing:
       <div class="truncate text-xs text-ink-gray-5">From {{ from }}</div>
       <div class="mt-0.5 font-medium text-ink-gray-9" data-testid="bc-email-subject">{{ subject || 'Pick a template to see the email.' }}</div>
       <div class="mt-1.5 max-h-40 overflow-y-auto whitespace-pre-wrap break-words" data-testid="bc-email-text">{{ text }}</div>
-      <div class="mt-2 border-t border-outline-gray-1 pt-1.5 text-xs text-ink-gray-5">{{ EMAIL_FOOTER.replace(' Unsubscribe.', '') }} <span class="underline">Unsubscribe</span></div>
+      <div class="mt-2 border-t border-outline-gray-1 pt-1.5 text-xs text-ink-gray-5">{{ EMAIL_FOOTER }}</div>
     </div>
   </div>
 </template>

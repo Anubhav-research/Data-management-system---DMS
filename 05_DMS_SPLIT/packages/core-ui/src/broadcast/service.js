@@ -1,5 +1,5 @@
 // Broadcasts (PROMPT_BROADCAST.md, 15 Dec 2026; BROADCAST V2, 15 Dec 2026): lists of people, adding (directly or with
-// approval up the hierarchy), Admin sending on WhatsApp and email, statuses, replies, opt-out and the report.
+// approval up the hierarchy), Admin sending on WhatsApp and email, statuses, replies and the report.
 // One implementation for both websites: each website's services/broadcasts.js builds it with its own store, access rules
 // and allowed stages, so the two websites never share data and never drift apart. Every check is made here, not in screens.
 //
@@ -9,11 +9,14 @@
 //   absent people skipped except the top, as a contact number change in Data).
 // - Everyone sees every list and adds their own clients; counts and people are always limited to the viewer's clients.
 // - A broadcast goes on WhatsApp, by email, or both; people without WhatsApp can get the email.
+// - 22 Dec 2026: each person in a list has the WhatsApp numbers and emails picked when they were added (one of each by
+//   default) and gets the broadcast on those only. Nobody without a WhatsApp number or an email can be added, and there
+//   is no opt-out (no STOP word, no Unsubscribe).
 // - A client who leaves (Pool, Junk, Unassigned, an investor now) is taken out of every list; an owner change keeps them in.
 // - After sending, each IS whose clients got it is told, and sees the per-channel status of their clients in the report.
 import {
-  bcSettingsOf, ADD_MODES, addModeOf, channelModeOf, usesEmail, planRecipients, countPlan, categoryOf, normNumber, normEmail, FAILED_BEFORE_COUNT,
-  pickable, hasEmail, valuesProblem, fillTemplate, EMAIL_FOOTER, isStopReply, inWindow, nextWindowStart, windowText, simPlan, emailPlan,
+  bcSettingsOf, ADD_MODES, addModeOf, channelModeOf, usesEmail, planRecipients, countPlan, normNumber, normEmail, FAILED_BEFORE_COUNT,
+  pickable, hasEmail, valuesProblem, fillTemplate, EMAIL_FOOTER, inWindow, nextWindowStart, windowText, simPlan, emailPlan,
   waitingDays, HOUR, DAY, REASONS,
 } from './rules.js'
 
@@ -43,8 +46,12 @@ export function createBroadcasts(d) {
     const c = db().clientById(clientId); const i = c ? c.members.findIndex((x) => x.key === memberKey) : -1
     return { c, m: i >= 0 ? c.members[i] : null, index: i }
   }
-  const waNumberOf = (m) => (m?.contacts || []).find((x) => x.is_whatsapp && x.mobile && !x.pendingAdd)?.mobile || ''
-  const emailOf = (m) => (m?.emails || []).find((x) => x.email && !x.pendingAdd)?.email || ''
+  const once = (list, norm) => { const seen = new Set(); return list.filter((v) => { const k = norm(v); if (seen.has(k)) return false; seen.add(k); return true }) }
+  /** Every WhatsApp number of a person (marked "Is WhatsApp Number" in Data), each once, in the order of Data. */
+  const waNumbersOf = (m) => once((m?.contacts || []).filter((x) => x.is_whatsapp && x.mobile && !x.pendingAdd).map((x) => x.mobile), normNumber)
+  const emailsOf = (m) => once((m?.emails || []).filter((x) => x.email && !x.pendingAdd).map((x) => x.email), normEmail)
+  const waNumberOf = (m) => waNumbersOf(m)[0] || ''
+  const emailOf = (m) => emailsOf(m)[0] || ''
   const relationOf = (m, i) => (i === 0 ? 'Primary' : m?.relationship || 'Family member')
   /**
    * Why a person must leave every broadcast list of this website, or null (V2): the record went to Pool, Junk or
@@ -67,7 +74,7 @@ export function createBroadcasts(d) {
     if (!d.site.stages.includes(c.stage)) return { reason: `${c.stage} records can't be added to a broadcast list.` }
     if (d.site.isInvestor(m)) return { reason: "Investor members of a family can't be added here (they belong to Investor DMS)." }
     if (!scopeOf(uid).includes(c.assignedTo)) return { reason: user(uid)?.role === 'IS' ? 'You can only add your own clients.' : 'You can only add clients of your team.', scope: true }
-    if (m.noBroadcast) return { reason: 'Opted out of broadcast messages.' }
+    if (!waNumbersOf(m).length && !emailsOf(m).length) return { reason: 'No WhatsApp number or email in Data.', noContact: true }
     return null
   }
   function lastCallSub(clientId, number) {
@@ -92,19 +99,58 @@ export function createBroadcasts(d) {
     for (const x of db().broadcastMessages) if (isEmailMsg(x) && normEmail(x.email) === a && x.at?.sent && (!best || x.at.sent > best.at.sent)) best = x
     return best?.status === 'Bounced'
   }
-  /** One person as broadcasts see them: their WhatsApp and email and whether each can be used. */
-  function facts(clientId, memberKey, extra = {}) {
+  /** The number and the email of this person last used in a conversation (WhatsApp and email, either way; broadcasts don't count). */
+  function lastUsed(clientId, numbers, emails) {
+    const ns = new Set(numbers.map(normNumber)); const es = new Set(emails.map(normEmail))
+    let wa = null; let em = null
+    for (const x of db().wa) if (x.clientId === clientId && !x.broadcastId && ns.has(normNumber(x.mobile)) && (!wa || x.at > wa.at)) wa = x
+    for (const x of db().emails) {
+      if (x.clientId !== clientId || x.broadcastId || (em && x.at <= em.at)) continue
+      const hit = [x.email, ...(x.to || []), x.from].find((a) => a && es.has(normEmail(a))); if (hit) em = { at: x.at, address: hit }
+    }
+    return { wa: wa ? numbers.find((n) => normNumber(n) === normNumber(wa.mobile)) : '', email: em ? emails.find((e) => normEmail(e) === normEmail(em.address)) : '' }
+  }
+  /**
+   * What can be picked for one person (22 Dec 2026): every WhatsApp number and every email in Data, one of each picked at
+   * first. prefer 'used' (from a record): the one last used in a conversation, else the first; 'first' (many records at
+   * once, from a list page): the first. More can be picked.
+   */
+  function contactChoices(clientId, memberKey, { prefer = 'used' } = {}) {
+    const { m } = personOf(clientId, memberKey)
+    const wa = waNumbersOf(m); const email = emailsOf(m)
+    const used = prefer === 'used' ? lastUsed(clientId, wa, email) : { wa: '', email: '' }
+    return {
+      wa: wa.map((value) => ({ value, used: value === used.wa })), email: email.map((value) => ({ value, used: value === used.email })),
+      picked: { wa: wa.length ? [used.wa || wa[0]] : [], email: email.length ? [used.email || email[0]] : [] },
+    }
+  }
+  /** What someone picked for a person: their own numbers and emails only, at least one. Nothing sent: the defaults. */
+  function checkTo(c, m, to) {
+    if (!to) return contactChoices(c.id, m.key).picked
+    const has = (list, norm) => (v) => list.some((x) => norm(x) === norm(v))
+    if (!(to.wa || []).every(has(waNumbersOf(m), normNumber)) || !(to.email || []).every(has(emailsOf(m), normEmail))) fail(`Pick ${d.fullName(m)}'s numbers and emails from their Data.`)
+    const out = { wa: waNumbersOf(m).filter(has(to.wa || [], normNumber)), email: emailsOf(m).filter(has(to.email || [], normEmail)) }
+    if (!out.wa.length && !out.email.length) fail(`Pick at least one WhatsApp number or email for ${d.fullName(m)}.`)
+    return out
+  }
+  /** The numbers and emails a person gets broadcasts on: those picked that are still in Data; none left, the first of each. */
+  function sendTo(m, to) {
+    const wa = waNumbersOf(m); const email = emailsOf(m)
+    const pick = { wa: wa.filter((n) => (to?.wa || []).some((x) => normNumber(x) === normNumber(n))), email: email.filter((e) => (to?.email || []).some((x) => normEmail(x) === normEmail(e))) }
+    return pick.wa.length || pick.email.length ? pick : { wa: wa.slice(0, 1), email: email.slice(0, 1) }
+  }
+  const waStateOf = (clientId, number) => (lastCallSub(clientId, number) === 'Wrong Number' || lastWaStatus(clientId, number) === 'Invalid Number' ? 'wrong' : failedBefore(number) ? 'failed' : 'ok')
+  /** One person as broadcasts see them: the numbers and emails they get broadcasts on (`to`: what was picked) and whether each can be used. */
+  function facts(clientId, memberKey, extra = {}, to = null) {
     const { c, m, index } = personOf(clientId, memberKey)
-    const number = waNumberOf(m); const email = emailOf(m)
-    const wrong = !!number && (lastCallSub(clientId, number) === 'Wrong Number' || lastWaStatus(clientId, number) === 'Invalid Number')
+    const t = sendTo(m, to)
     return {
       clientId, memberKey, ...extra,
       name: m ? d.fullName(m) : 'Removed person', firstName: m?.first_name || '', relation: relationOf(m, index),
       clientCode: m?.clientId || clientId, stage: c?.stage || '', owner: c?.assignedTo || null, ownerName: nameOf(c?.assignedTo),
-      number, email, primary: index === 0, familyIndex: index,
-      waState: !number ? 'none' : wrong ? 'wrong' : failedBefore(number) ? 'failed' : 'ok',
-      emailState: !email ? 'none' : bouncedBefore(email) ? 'bounced' : 'ok',
-      optedOut: !!m?.noBroadcast, optedOutSource: m?.noBroadcast?.source || '',
+      primary: index === 0, familyIndex: index,
+      numbers: t.wa.map((number) => ({ number, state: waStateOf(clientId, number) })),
+      emails: t.email.map((email) => ({ email, state: bouncedBefore(email) ? 'bounced' : 'ok' })),
       leave: leaveReason(c, m),
     }
   }
@@ -157,7 +203,7 @@ export function createBroadcasts(d) {
     let n = `${l.name} (copy)`; let k = 2
     while (db().broadcastLists.some((x) => !x.deletedAt && x.name.toLowerCase() === n.toLowerCase())) n = `${l.name} (copy ${k++})`
     const copy = createList({ name: n, description: l.description, addMode: addModeOf(l) })
-    for (const x of liveMembers(l.id)) db().broadcastMembers.push({ id: id('BLM'), listId: copy.id, clientId: x.clientId, memberKey: x.memberKey, addedBy: meId(), addedAt: now(), removedAt: null })
+    for (const x of liveMembers(l.id)) db().broadcastMembers.push({ id: id('BLM'), listId: copy.id, clientId: x.clientId, memberKey: x.memberKey, to: x.to || null, addedBy: meId(), addedAt: now(), removedAt: null })
     log(copy, `Copied from "${l.name}"`)
     return copy
   }
@@ -177,8 +223,6 @@ export function createBroadcasts(d) {
   const keyOf = (p) => `${p.clientId}:${p.memberKey}`
   const pendingAdds = (listId) => db().broadcastAddRequests.filter((r) => r.listId === listId && r.status === 'Pending')
   const pendingKeys = (listId) => new Set(pendingAdds(listId).flatMap((r) => r.people.map(keyOf)))
-  /** How a person can be reached, for the warnings when adding: whatsapp | email_only | unreachable. */
-  function reachOf(clientId, memberKey) { const f = facts(clientId, memberKey); return f.waState === 'ok' ? 'whatsapp' : f.emailState === 'ok' ? 'email_only' : 'unreachable' }
   /** Does adding to this list by uid need approval? Admin never; anyone else on a list "With approval". */
   const needsApproval = (l, uid = meId()) => !!l && addModeOf(l) === 'approval' && !isAdminId(uid)
   /** Who would approve first: the direct senior, or the next one up when they are away (the top always counts). */
@@ -188,10 +232,11 @@ export function createBroadcasts(d) {
   }
 
   /**
-   * Add people (§3, §4; V2). Refuses everything when any person is outside the user's clients (§7: never rely on hidden
-   * buttons); others that can't be added (Pool, investors, opted out) are left out and reported; people already in the
-   * list or already waiting for approval are skipped. On a list "With approval" (not Admin) the rest become one request.
-   * Returns { added, pending, request, approverName, already, waiting, refused, emailOnly, unreachable, list }.
+   * Add people (§3, §4; V2). people: [{ clientId, memberKey, to: { wa: [numbers], email: [emails] } }] (to: what was picked;
+   * left out, one of each). Refuses everything when any person is outside the user's clients (§7: never rely on hidden
+   * buttons); others that can't be added (Pool, investors, no WhatsApp number or email) are left out and reported; people
+   * already in the list or already waiting for approval are skipped. On a list "With approval" (not Admin) the rest
+   * become one request. Returns { added, pending, request, approverName, already, waiting, refused, noContact, list }.
    */
   function addPeople(listId, people) {
     const l = listById(listId); if (!canAddToList(l)) fail('You cannot add people to this list.')
@@ -201,25 +246,20 @@ export function createBroadcasts(d) {
       const { c, m } = personOf(p.clientId, p.memberKey)
       const pr = addProblem(c, m, me)
       if (pr?.scope) fail(pr.reason)
-      if (pr) { refused.push({ ...p, reason: pr.reason }); continue }
+      if (pr) { refused.push({ ...p, reason: pr.reason, noContact: !!pr.noContact, name: m ? d.fullName(m) : '', clientCode: m?.clientId || p.clientId }); continue }
       const k = keyOf(p)
       if (inList.has(k)) { already++; continue }
       if (waits.has(k)) { waiting++; continue }
-      inList.add(k); add.push({ c, m, p })
+      inList.add(k); add.push({ c, m, p, to: checkTo(c, m, p.to) })
     }
-    const emailOnly = []; const unreachable = []
-    for (const { c, m, p } of add) {
-      const r = reachOf(p.clientId, p.memberKey); const who = { clientId: c.id, memberKey: m.key, name: d.fullName(m), clientCode: m.clientId || c.id }
-      if (r === 'email_only') emailOnly.push(who); else if (r === 'unreachable') unreachable.push(who)
-    }
-    const base = { already, waiting, refused, emailOnly, unreachable, list: l }
+    const base = { already, waiting, refused, noContact: refused.filter((x) => x.noContact), list: l }
     if (!add.length) return { ...base, added: 0, pending: 0, request: null }
     if (needsApproval(l, me)) {
       const request = createAddRequest(l, add)
       return { ...base, added: 0, pending: add.length, request, approverName: nameOf(request.approverId) }
     }
-    for (const { c, m, p } of add) {
-      db().broadcastMembers.push({ id: id('BLM'), listId: l.id, clientId: p.clientId, memberKey: p.memberKey, addedBy: me, addedAt: now(), removedAt: null })
+    for (const { c, m, p, to } of add) {
+      db().broadcastMembers.push({ id: id('BLM'), listId: l.id, clientId: p.clientId, memberKey: p.memberKey, to, addedBy: me, addedAt: now(), removedAt: null })
       db().addActivity(c.id, 'data', `added ${d.fullName(m)} to the broadcast list "${l.name}"`)
     }
     log(l, `Added ${plural(add.length, 'person', 'people')}`)
@@ -238,6 +278,25 @@ export function createBroadcasts(d) {
     }
     if (rows.length) log(l, `Removed ${plural(rows.length, 'person', 'people')}`)
     return rows.length
+  }
+  /**
+   * Change where a person already in a list gets broadcasts (22 Dec 2026): Admin, or whoever works with the client (as
+   * Remove). Only their own numbers and emails, at least one; no approval, even on a list "With approval".
+   */
+  function changeMemberTo(listId, rowId, to) {
+    const l = listById(listId); if (!canSeeList(l)) fail('This list was not found.')
+    const x = activeMembers(l.id).find((y) => y.id === rowId); if (!x) fail('This person is no longer in the list.')
+    if (!canRemoveRow(x)) fail('You can only change your own clients.')
+    const { c, m } = personOf(x.clientId, x.memberKey); if (!c || !m) fail('This person was not found.')
+    x.to = checkTo(c, m, to || { wa: [], email: [] }); x.changedBy = meId(); x.changedAt = now()
+    db().addActivity(c.id, 'data', `changed the WhatsApp numbers and emails ${d.fullName(m)} gets the broadcast list "${l.name}" on`)
+    log(l, `Changed where ${d.fullName(m)} gets broadcasts`)
+    return x
+  }
+  /** For Change: every number and email of the person, the ones they get broadcasts on now picked. */
+  function memberChoices(listId, rowId) {
+    const x = activeMembers(listId).find((y) => y.id === rowId); if (!x) return null
+    return { ...contactChoices(x.clientId, x.memberKey, { prefer: 'first' }), picked: sendTo(personOf(x.clientId, x.memberKey).m, x.to) }
   }
   /** Right panel "Remove" (§4.3): this family's people out of one list. */
   const removeFamily = (listId, clientId) => removeMembers(listId, activeMembers(listId).filter((x) => x.clientId === clientId).map((x) => x.id))
@@ -263,7 +322,7 @@ export function createBroadcasts(d) {
     const me = meId(); const ids = d.approvalChain(me)
     if (!ids.length) fail('Nobody above you can approve this. Ask Admin.')
     const at = now()
-    const r = { id: id('BAR'), listId: l.id, listName: l.name, people: add.map(({ p }) => ({ clientId: p.clientId, memberKey: p.memberKey })), requestedBy: me, requestedAt: at,
+    const r = { id: id('BAR'), listId: l.id, listName: l.name, people: add.map(({ p, to }) => ({ clientId: p.clientId, memberKey: p.memberKey, to })), requestedBy: me, requestedAt: at,
       reachedAt: at, status: 'Pending', approverId: null, chain: ids.map((userId) => ({ userId, state: 'Waiting', at: null })), actions: [{ by: me, what: `Asked to add ${plural(add.length, 'person', 'people')}`, at }], reminded: {}, result: null }
     db().broadcastAddRequests.push(r)
     activateNextAdd(r, at)
@@ -289,10 +348,10 @@ export function createBroadcasts(d) {
     const inList = new Set(activeMembers(l.id).map(keyOf)); let added = 0; const skipped = []
     for (const p of r.people) {
       const { c, m } = personOf(p.clientId, p.memberKey)
-      const why = leaveReason(c, m) || (m?.noBroadcast ? 'Opted out' : '') || (inList.has(keyOf(p)) ? 'Already in the list' : '')
+      const why = leaveReason(c, m) || (inList.has(keyOf(p)) ? 'Already in the list' : '')
       if (why) { skipped.push({ ...p, reason: why }); continue }
       inList.add(keyOf(p)); added++
-      db().broadcastMembers.push({ id: id('BLM'), listId: l.id, clientId: p.clientId, memberKey: p.memberKey, addedBy: r.requestedBy, addedAt: t, removedAt: null, approvedBy: meId(), requestId: r.id })
+      db().broadcastMembers.push({ id: id('BLM'), listId: l.id, clientId: p.clientId, memberKey: p.memberKey, to: p.to || null, addedBy: r.requestedBy, addedAt: t, removedAt: null, approvedBy: meId(), requestId: r.id })
       db().addActivity(c.id, 'data', `${d.fullName(m)} was added to the broadcast list "${l.name}" (approved by ${nameOf(meId())})`)
     }
     r.status = 'Approved'; r.approverId = null; r.closedAt = t; r.result = { added, skipped }
@@ -329,41 +388,41 @@ export function createBroadcasts(d) {
   }
   const waitingForMe = () => addRequestsFor('approve').length
   /** The people of one add request, as the viewer may see them. */
-  const addRequestPeople = (r) => r.people.map((p) => ({ ...facts(p.clientId, p.memberKey), skipped: r.result?.skipped?.find((x) => keyOf(x) === keyOf(p))?.reason || '' }))
+  const addRequestPeople = (r) => r.people.map((p) => ({ ...facts(p.clientId, p.memberKey, {}, p.to), skipped: r.result?.skipped?.find((x) => keyOf(x) === keyOf(p))?.reason || '' }))
 
   // ---------------------------------------------------------------- what a list shows
+  const noted = (f) => ({ ...f, numbers: f.numbers.map((x) => ({ ...x, note: x.state === 'ok' ? '' : x.state })), emails: f.emails.map((x) => ({ ...x, note: x.state === 'ok' ? '' : x.state })) })
   /**
-   * The people of a list as the viewer sees them (only clients of the viewer's team; Admin all), with how they can be
-   * reached, plus the people waiting for approval. Kept in the order added.
+   * The people of a list as the viewer sees them (only clients of the viewer's team; Admin all), each with the numbers
+   * and emails they get broadcasts on and why one can't be used, plus the people waiting for approval. In the order added.
    */
   function listRows(listId, viewerId = meId()) {
     const scope = new Set(scopeOf(viewerId))
-    const live = liveMembers(listId).map((x) => facts(x.clientId, x.memberKey, { rowId: x.id, addedBy: x.addedBy, addedAt: x.addedAt, approvedBy: x.approvedBy || null })).filter((r) => scope.has(r.owner))
-    const plan = new Map(planRecipients(live, 'fallback').map((r) => [r.rowId, r]))
-    const rows = live.map((r) => { const p = plan.get(r.rowId); return { ...r, waNote: p.waNote, emailNote: p.emailNote, category: categoryOf(r) } })
+    const live = liveMembers(listId).map((x) => facts(x.clientId, x.memberKey, { rowId: x.id, addedBy: x.addedBy, addedAt: x.addedAt, approvedBy: x.approvedBy || null }, x.to)).filter((r) => scope.has(r.owner))
+    const plan = new Map(planRecipients(live, 'both').map((r) => [r.rowId, r]))
+    const rows = live.map((r) => ({ ...r, numbers: plan.get(r.rowId).numbers, emails: plan.get(r.rowId).emails }))
     for (const q of pendingAdds(listId)) {
       for (const p of q.people) {
-        const f = facts(p.clientId, p.memberKey, { rowId: `${q.id}:${keyOf(p)}`, addedBy: q.requestedBy, addedAt: q.requestedAt, pending: true, requestId: q.id, approverId: q.approverId })
-        if (!f.leave && scope.has(f.owner)) rows.push({ ...f, waNote: f.waState === 'ok' ? '' : f.waState, emailNote: f.emailState === 'ok' ? '' : f.emailState, category: 'pending' })
+        const f = facts(p.clientId, p.memberKey, { rowId: `${q.id}:${keyOf(p)}`, addedBy: q.requestedBy, addedAt: q.requestedAt, pending: true, requestId: q.id, approverId: q.approverId }, p.to)
+        if (!f.leave && scope.has(f.owner)) rows.push(noted(f))
       }
     }
     return rows
   }
   /** The plan for one broadcast to a list: everyone in it (Admin sends to all), with the channel each person gets. */
   function sendPlan(listId, mode = 'fallback') {
-    const rows = planRecipients(liveMembers(listId).map((x) => facts(x.clientId, x.memberKey, { addedAt: x.addedAt })), channelModeOf(mode).key)
+    const rows = planRecipients(liveMembers(listId).map((x) => facts(x.clientId, x.memberKey, { addedAt: x.addedAt }, x.to)), channelModeOf(mode).key)
     return { rows, counts: countPlan(rows) }
   }
-  /** Lists tab line: the viewer's people, who can be reached and how, waiting for approval, the last and next broadcast. */
+  /** Lists tab line: the viewer's people, how many get it on WhatsApp and by email, waiting for approval, the last and next broadcast. */
   function listSummary(l, viewerId = meId()) {
     const rows = listRows(l.id, viewerId)
     const live = rows.filter((r) => !r.pending)
     const counts = countPlan(planRecipients(live, 'fallback'))
-    const by = (k) => live.filter((r) => r.category === k).length
     const scope = new Set(scopeOf(viewerId))
     const sent = db().broadcastRequests.filter((x) => x.listId === l.id && x.status === 'Sent' && (isAdminId(viewerId) || messagesOf(x.id).some((m) => scope.has(m.ownerId)))).sort((a, b) => b.sentAt - a.sentAt)[0]
     return {
-      people: live.length, canReceive: counts.ok, wa: counts.wa, email: counts.email, unreachable: by('unreachable'), optedOut: by('opted_out'),
+      people: live.length, canReceive: counts.ok, wa: counts.wa, email: counts.email,
       pending: rows.length - live.length, last: sent ? { requestId: sent.id, at: sent.sentAt } : null,
       next: db().broadcastRequests.find((x) => x.listId === l.id && x.status === 'Scheduled') || null,
     }
@@ -380,16 +439,19 @@ export function createBroadcasts(d) {
     }
     return out
   }
-  /** The record dialog (§4.2): every person of the family in this website, with what they are for this list. */
+  /**
+   * The record dialog (§4.2): every person of the family in this website, what they are for this list (ok · in_list ·
+   * pending · no_contact) and the numbers and emails that can be picked, the last used ones picked.
+   */
   function familyChoices(clientId, listId) {
     const c = db().clientById(clientId); if (!c) return []
     const inList = new Set(listId ? activeMembers(listId).filter((x) => x.clientId === clientId).map((x) => x.memberKey) : [])
     const waits = new Set(listId ? [...pendingKeys(listId)].filter((k) => k.startsWith(`${clientId}:`)).map((k) => k.slice(clientId.length + 1)) : [])
     return c.members.map((m, i) => {
       if (d.site.isInvestor(m)) return null
-      const reach = reachOf(clientId, m.key)
-      const state = inList.has(m.key) ? 'in_list' : waits.has(m.key) ? 'pending' : m.noBroadcast ? 'opted_out' : reach
-      return { memberKey: m.key, name: d.fullName(m), relation: relationOf(m, i), number: waNumberOf(m), email: emailOf(m), state, primary: i === 0 }
+      const options = contactChoices(clientId, m.key, { prefer: 'used' })
+      const state = inList.has(m.key) ? 'in_list' : waits.has(m.key) ? 'pending' : !options.wa.length && !options.email.length ? 'no_contact' : 'ok'
+      return { clientId, memberKey: m.key, name: d.fullName(m), relation: relationOf(m, i), clientCode: m.clientId || clientId, state, primary: i === 0, options }
     }).filter(Boolean)
   }
   /** The record page (§4.1): may I add people of this record to a list (stage of this website, my clients, someone addable)? */
@@ -397,23 +459,24 @@ export function createBroadcasts(d) {
     const c = db().clientById(clientId)
     return !!c && d.site.stages.includes(c.stage) && scopeOf(meId()).includes(c.assignedTo) && c.members.some((m) => !d.site.isInvestor(m))
   }
-  /** The list page dialog (§3): what adding these records' primaries would do. */
+  /**
+   * The list page dialog (§3): the primary of each record, as familyChoices (the first number and email picked), and the
+   * records that can't be added at all (Pool, another stage, an investor) with why.
+   */
   function previewAdd(listId, clientIds) {
     const l = listId ? listById(listId) : null
     const inList = new Set(listId ? activeMembers(listId).map(keyOf) : []); const waits = listId ? pendingKeys(listId) : new Set()
-    let already = 0; let waiting = 0; const emailOnly = []; const unreachable = []; const refused = []
+    const rows = []; const refused = []
     for (const cid of clientIds) {
       const c = db().clientById(cid); const m = c?.members?.[0]
       const pr = addProblem(c, m, meId())
-      if (pr) { refused.push({ clientId: cid, reason: pr.reason }); continue }
+      if (pr && !pr.noContact) { refused.push({ clientId: cid, reason: pr.reason }); continue }
       const k = `${cid}:${m.key}`
-      if (inList.has(k)) { already++; continue }
-      if (waits.has(k)) { waiting++; continue }
-      const r = reachOf(cid, m.key); const who = { clientId: cid, memberKey: m.key, name: d.fullName(m), clientCode: m.clientId || cid }
-      if (r === 'email_only') emailOnly.push(who); else if (r === 'unreachable') unreachable.push(who)
+      const state = inList.has(k) ? 'in_list' : waits.has(k) ? 'pending' : pr ? 'no_contact' : 'ok'
+      rows.push({ clientId: cid, memberKey: m.key, name: d.fullName(m), relation: 'Primary', clientCode: m.clientId || cid, state, primary: true, options: contactChoices(cid, m.key, { prefer: 'first' }) })
     }
     const approval = needsApproval(l)
-    return { people: clientIds.length, already, waiting, add: clientIds.length - already - waiting - refused.length, emailOnly, unreachable, refused, approval, approverName: approval ? nameOf(firstApprover()) : '' }
+    return { rows, refused, approval, approverName: approval ? nameOf(firstApprover()) : '' }
   }
 
   // ---------------------------------------------------------------- templates (§8.1; V2: WhatsApp and email)
@@ -541,8 +604,8 @@ export function createBroadcasts(d) {
     const byOwner = new Map()
     for (const p of rows.filter((x) => !x.reason)) {
       const o = byOwner.get(p.owner) || { people: 0, wa: 0, email: 0 }; o.people++
-      if (p.viaWa) { sendWa(r, t, p, t0, seq++); nWa++; o.wa++ }
-      if (p.viaEmail && useEmail) { sendMail(r, t, p, t0, seq++); nEmail++; o.email++ }
+      for (const number of p.waTo) { sendWa(r, t, { ...p, number }, t0, seq++); nWa++; o.wa++ }
+      if (useEmail) for (const email of p.emailTo) { sendMail(r, t, { ...p, email }, t0, seq++); nEmail++; o.email++ }
       byOwner.set(p.owner, o)
     }
     r.status = 'Sent'; r.sentAt = t0
@@ -571,8 +634,7 @@ export function createBroadcasts(d) {
         if (p.fail) { if (p.failAt <= t) { set('Bounced', p.failAt, { failure: p.fail, done: true }); if (em) em.status = 'Bounced' } continue }
         if (x.status === 'Sent' && p.deliverAt && p.deliverAt <= t) { set('Delivered', p.deliverAt); if (em) em.status = 'Delivered' }
         if (['Sent', 'Delivered'].includes(x.status) && p.openAt && p.openAt <= t) { set('Opened', p.openAt); if (em) em.status = 'Opened' }
-        if (p.unsubAt && p.unsubAt <= t && !x.unsubscribed) { x.unsubscribed = true; x.at.unsubscribed = p.unsubAt; changed++; unsubscribe(x) }
-        if ((!p.unsubAt || x.unsubscribed) && (x.status === 'Opened' || (!p.openAt && x.status === 'Delivered'))) x.done = true
+        if (x.status === 'Opened' || (!p.openAt && x.status === 'Delivered')) x.done = true
         continue
       }
       const wa = db().wa.find((w) => w.id === x.waId)
@@ -586,7 +648,7 @@ export function createBroadcasts(d) {
   }
   /**
    * A client's WhatsApp reply to a broadcast (simulator here; the provider's webhook in production). It lands on the
-   * client's WhatsApp tab and goes to their IS, like any message; STOP turns broadcasts off for the person.
+   * client's WhatsApp tab and goes to their IS, like any message.
    */
   function receiveReply(x, text, at = now()) {
     const { c, m } = personOf(x.clientId, x.memberKey); if (!c) return
@@ -600,41 +662,12 @@ export function createBroadcasts(d) {
       sentBy: c.assignedTo, ownerId: c.assignedTo, memberKey: x.memberKey, broadcastId: x.requestId, broadcastList: r?.listName || '', broadcastMessageId: x.id })
     c.replyWindowUntil = at + 24 * HOUR // a client's message opens the 24-hour reply window, as any incoming WhatsApp
     const link = { path: `/record/${c.id}`, query: { tab: 'whatsapp' } }
-    if (isStopReply(x.reply, settings().stopWords)) {
-      optOut(c.id, x.memberKey, { source: 'STOP reply', reason: `Replied "${x.reply}" to the broadcast "${r?.listName || ''}"`, system: true })
-      d.notify(c.assignedTo, 'N-BC-STOP', `${m ? d.fullName(m) : 'A client'} replied ${x.reply.toUpperCase()} and won't get broadcasts any more.`, link)
-      return
-    }
     // one notification per IS per broadcast per hour, counting the replies (DECISION-BC-10, default, confirm)
     const key = `${x.requestId}:${c.assignedTo}:${Math.floor(at / HOUR)}`
     const n = db().notifications.find((y) => y.code === 'N-BC-REPLY' && y.groupKey === key && !y.read)
     if (n) { n.count = (n.count || 1) + 1; n.text = `${n.count} clients replied on WhatsApp to the broadcast "${r?.listName || ''}". The latest: ${m ? d.fullName(m) : 'a client'}.`; n.at = at; n.link = link; n.filterIds = null }
     else d.notify(c.assignedTo, 'N-BC-REPLY', `${m ? d.fullName(m) : 'A client'} replied on WhatsApp to the broadcast "${r?.listName || ''}".`, link, null, { groupKey: key, count: 1 })
   }
-  /** The person clicked Unsubscribe in a broadcast email: broadcasts off on both channels, and their IS is told. */
-  function unsubscribe(x) {
-    const { c, m } = personOf(x.clientId, x.memberKey); if (!c || !m) return
-    const r = requestById(x.requestId)
-    optOut(c.id, x.memberKey, { source: 'Email unsubscribe', reason: `Unsubscribed from the broadcast email "${r?.listName || ''}"`, system: true })
-    d.notify(c.assignedTo, 'N-BC-STOP', `${d.fullName(m)} unsubscribed from broadcast emails and won't get broadcasts any more.`, { path: `/record/${c.id}`, query: { tab: 'data', person: m.key } })
-  }
-
-  // ---------------------------------------------------------------- opt-out (§6; V2: both channels)
-  /**
-   * Opted out of broadcasts: only by the person, replying STOP on WhatsApp or clicking Unsubscribe in a broadcast email
-   * (15 Dec 2026: nobody is put on it by hand, so there is no switch in Data and a manual call is refused).
-   * Opting back in is not possible yet (DECISION-BC-V2-09, default, confirm: a START reply, or Admin clearing it).
-   */
-  function optOut(clientId, memberKey, { source = 'STOP reply', reason = '', system = false } = {}) {
-    if (!system) fail('People opt out themselves, by replying STOP or unsubscribing from a broadcast email.')
-    const { c, m } = personOf(clientId, memberKey); if (!m) fail('This person was not found.')
-    if (m.noBroadcast) return m.noBroadcast
-    m.noBroadcast = { by: system ? null : meId(), at: now(), source, reason: String(reason || '').trim() }
-    const how = source === 'STOP reply' ? ' (replied STOP)' : source === 'Email unsubscribe' ? ' (unsubscribed from an email)' : ''
-    db().addActivity(c.id, 'data', `${d.fullName(m)} opted out of broadcast messages${how}`, system ? { actor: null } : {})
-    return m.noBroadcast
-  }
-
   // ---------------------------------------------------------------- report (§9; V2: per channel, no replies, no calls)
   const messagesOf = (rid) => db().broadcastMessages.filter((x) => x.requestId === rid)
   const WA_OK = ['Delivered', 'Read', 'Replied']; const EMAIL_OK = ['Delivered', 'Opened']
@@ -647,24 +680,24 @@ export function createBroadcasts(d) {
       if (!by.has(k)) {
         const { c, m, index } = personOf(x.clientId, x.memberKey)
         by.set(k, { id: k, clientId: x.clientId, memberKey: x.memberKey, name: m ? d.fullName(m) : 'Removed person', relation: relationOf(m, index), clientCode: m?.clientId || x.clientId,
-          owner: x.ownerId, ownerName: nameOf(x.ownerId), stage: c?.stage || '', wa: null, email: null, optedOut: false, optedOutVia: '' })
+          owner: x.ownerId, ownerName: nameOf(x.ownerId), stage: c?.stage || '', wa: [], email: [] })
       }
       const row = by.get(k)
-      if (isEmailMsg(x)) {
-        row.email = { status: x.status, failure: x.failure || '', address: x.email, at: x.at }
-        if (x.unsubscribed) { row.optedOut = true; row.optedOutVia = 'Unsubscribed' }
-      } else {
-        row.wa = { status: x.status === 'Replied' ? 'Read' : x.status, failure: x.failure || '', number: x.number, at: x.at }
-        if (x.reply && isStopReply(x.reply, settings().stopWords)) { row.optedOut = true; row.optedOutVia = 'Replied STOP' }
-      }
+      if (isEmailMsg(x)) row.email.push({ status: x.status, failure: x.failure || '', address: x.email, at: x.at })
+      else row.wa.push({ status: x.status === 'Replied' ? 'Read' : x.status, failure: x.failure || '', number: x.number, at: x.at })
     }
     return [...by.values()]
   }
+  /** The figures: messages (a person may get it on two numbers); failed: WhatsApp failed and emails bounced. */
   function reportCounts(rows) {
-    const n = (f) => rows.filter(f).length
-    const wa = { sent: n((x) => x.wa), delivered: n((x) => WA_OK.includes(x.wa?.status)), read: n((x) => x.wa?.status === 'Read'), failed: n((x) => x.wa?.status === 'Failed') }
-    const email = { sent: n((x) => x.email), delivered: n((x) => EMAIL_OK.includes(x.email?.status)), opened: n((x) => x.email?.status === 'Opened'), bounced: n((x) => x.email?.status === 'Bounced') }
-    return { people: rows.length, wa, email, failed: n((x) => x.wa?.status === 'Failed' || x.email?.status === 'Bounced'), optedOut: n((x) => x.optedOut) }
+    const wa = rows.flatMap((x) => x.wa); const em = rows.flatMap((x) => x.email)
+    const n = (list, f) => list.filter(f).length
+    return {
+      people: rows.length,
+      wa: { sent: wa.length, delivered: n(wa, (m) => WA_OK.includes(m.status)), read: n(wa, (m) => m.status === 'Read'), failed: n(wa, (m) => m.status === 'Failed') },
+      email: { sent: em.length, delivered: n(em, (m) => EMAIL_OK.includes(m.status)), opened: n(em, (m) => m.status === 'Opened'), bounced: n(em, (m) => m.status === 'Bounced') },
+      failed: n(wa, (m) => m.status === 'Failed') + n(em, (m) => m.status === 'Bounced'),
+    }
   }
   /** Broadcasts sent (or being sent) that the viewer may see: Admin all; others those that reached their clients. */
   const sentRequests = (uid = meId()) => {
@@ -719,7 +752,7 @@ export function createBroadcasts(d) {
     return changed
   }
   const addDue = (r, t) => { const s = currentStep(r); if (!s) return false; const top = r.chain.indexOf(s) === r.chain.length - 1; return (!canApprove(s.userId) && !top) || (waitingDays(r, t) >= 2 && !r.reminded?.d2) || (waitingDays(r, t) >= 3 && !r.reminded?.d3) }
-  const msgDue = (x, t) => { const p = x.plan || {}; return [p.failAt, p.deliverAt, p.readAt, p.replyAt, p.openAt, p.unsubAt].some((v) => v && v <= t) }
+  const msgDue = (x, t) => { const p = x.plan || {}; return [p.failAt, p.deliverAt, p.readAt, p.replyAt, p.openAt].some((v) => v && v <= t) }
   /** Only take the save lock when something is due. */
   const hasWork = (t = now()) => db().broadcastRequests.some((r) => r.status === 'Scheduled' && r.scheduledAt <= t)
     || db().broadcastMessages.some((x) => !x.done && msgDue(x, t))
@@ -755,14 +788,14 @@ export function createBroadcasts(d) {
   }
 
   return {
-    settings, saveSettings, setFailNext, scopeOf, waNumberOf, emailOf, personOf, facts, leaveReason,
+    settings, saveSettings, setFailNext, scopeOf, waNumberOf, emailOf, waNumbersOf, emailsOf, contactChoices, personOf, facts, leaveReason,
     listById, visibleLists, canSeeList, canAddToList, canManageList, canCreateList, canSend, activeMembers, liveMembers,
     createList, editList, renameList, describeList, setAddMode, duplicateList, deleteList,
-    addPeople, removeMembers, removeFamily, canRemoveRow, listRows, listSummary, familyLists, familyChoices, previewAdd, canAddFromRecord, needsApproval, firstApprover,
+    addPeople, removeMembers, removeFamily, canRemoveRow, changeMemberTo, memberChoices, listRows, listSummary, familyLists, familyChoices, previewAdd, canAddFromRecord, needsApproval, firstApprover,
     addRequestById, addRequestsFor, addRequestPeople, approveAdd, rejectAdd, cancelAdd, isMyAddTurn, currentStep, waitingForMe,
     templates, templateById, pickableTemplates, saveTemplate, deleteTemplate,
     requestById, scheduledOf, sendPlan, sendBroadcast, cancelBroadcast, dailyUse, scheduledBroadcasts,
-    sendDue, advanceMessages, receiveReply, optOut, messagesOf, reportRows, reportCounts, sentRequests, followUpAdds, cleanMembers, runJobs,
+    sendDue, advanceMessages, receiveReply, messagesOf, reportRows, reportCounts, sentRequests, followUpAdds, cleanMembers, runJobs,
     REASONS,
   }
 }

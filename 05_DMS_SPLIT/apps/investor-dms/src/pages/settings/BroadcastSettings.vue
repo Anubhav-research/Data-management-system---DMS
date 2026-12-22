@@ -1,6 +1,6 @@
 <script setup>
 // Settings → Broadcasts (Admin, PROMPT_BROADCAST.md §8.4): send window (IST), most people per broadcast, the provider's
-// daily WhatsApp limit, stop words; and, in the demo only, the WhatsApp and email simulator. BROADCAST V2: only Admin
+// daily WhatsApp limit; and, in the demo only, the WhatsApp and email simulator. BROADCAST V2: only Admin
 // sends, so "Approval for TL and above" is gone. Each website keeps its own values. Defaults: packages/core-ui/src/broadcast/rules.js.
 import { ref, computed } from 'vue'
 import { Button, TextInput, toast } from 'frappe-ui'
@@ -9,17 +9,15 @@ import { BC_DEFAULTS } from '@mh/core-ui/broadcast/rules.js'
 import { DEMO } from '@/services/demoClock'
 import SettingsShell from '@/components/settings/SettingsShell.vue'
 
-const pick = (s) => ({ windowFrom: s.windowFrom, windowTo: s.windowTo, maxList: Number(s.maxList), dailyLimit: Number(s.dailyLimit), stopWords: s.stopWords.join(', ') })
+const pick = (s) => ({ windowFrom: s.windowFrom, windowTo: s.windowTo, maxList: Number(s.maxList), dailyLimit: Number(s.dailyLimit) })
 const saved = computed(() => pick(settings()))
 const draft = ref({ ...saved.value })
 const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(saved.value))
 const isDefault = computed(() => JSON.stringify(draft.value) === JSON.stringify(pick(BC_DEFAULTS)))
-const words = (t) => String(t || '').split(',').map((w) => w.trim().toUpperCase()).filter(Boolean)
 const error = ref('')
 function save() {
   error.value = ''
-  if (!words(draft.value.stopWords).length) { error.value = 'Keep at least one stop word.'; return }
-  try { saveSettings({ ...draft.value, maxList: Number(draft.value.maxList), dailyLimit: Number(draft.value.dailyLimit), stopWords: words(draft.value.stopWords) }); draft.value = { ...saved.value }; toast.success('Broadcast settings saved') } catch (e) { error.value = e.message }
+  try { saveSettings({ ...draft.value, maxList: Number(draft.value.maxList), dailyLimit: Number(draft.value.dailyLimit) }); draft.value = { ...saved.value }; toast.success('Broadcast settings saved') } catch (e) { error.value = e.message }
 }
 function restore() { draft.value = pick(BC_DEFAULTS) }
 // demo simulator (§12)
@@ -46,15 +44,11 @@ function setFail(n) { try { setFailNext(n); toast.success(n ? `The next ${n} mes
         <div class="min-w-0 flex-1"><div class="font-medium text-ink-gray-7">Daily WhatsApp limit</div><div class="text-p-sm text-ink-gray-6">From the WhatsApp provider. Admin is warned before a broadcast would cross it.</div></div>
         <label class="flex items-center gap-2"><TextInput v-model="draft.dailyLimit" type="number" class="w-28 text-right" data-testid="bc-set-daily" /><span class="w-16 text-sm text-ink-gray-6">a day</span></label>
       </div>
-      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-outline-gray-1 py-3">
-        <div class="min-w-0 flex-1"><div class="font-medium text-ink-gray-7">Stop words</div><div class="text-p-sm text-ink-gray-6">A WhatsApp reply that is exactly one of these opts the person out of broadcasts (WhatsApp and email). Separate them with commas.</div></div>
-        <TextInput v-model="draft.stopWords" class="w-full sm:w-72" data-testid="bc-set-stop" />
-      </div>
       <p v-if="error" class="mt-3 rounded-4 bg-surface-red-1 px-3 py-2 text-sm text-ink-red-7" role="alert" data-testid="bc-settings-error">{{ error }}</p>
 
       <section v-if="DEMO" class="mt-6" data-testid="bc-sim">
         <div class="text-p-base font-semibold text-ink-gray-8">WhatsApp and email simulator (demo only)</div>
-        <div class="text-p-sm text-ink-gray-6">Messages move from sent to delivered to read (or opened) within seconds. WhatsApp: a number ending in 0 is not on WhatsApp; one ending in 9 replies STOP; some others reply. Email: an address with "bounce" bounces; one with "unsub" clicks Unsubscribe.</div>
+        <div class="text-p-sm text-ink-gray-6">Messages move from sent to delivered to read (or opened) within seconds. WhatsApp: a number ending in 0 is not on WhatsApp; one ending in 9 always replies; some others reply. Email: an address with "bounce" bounces.</div>
         <div class="mt-3 flex flex-wrap items-center gap-2">
           <span class="text-ink-gray-7">Fail the next</span><TextInput v-model="failN" type="number" class="w-20 text-right" data-testid="bc-sim-n" /><span class="text-ink-gray-7">messages</span>
           <Button label="Set" data-testid="bc-sim-set" @click="setFail(Number(failN))" />

@@ -1,7 +1,7 @@
 <script setup>
 // Broadcasts → Sent (PROMPT_BROADCAST.md §9; BROADCAST V2). Scheduled broadcasts first (Admin may cancel one), then one
 // row per broadcast sent: List · Sent by · Sent at · People · WhatsApp (sent · delivered · read) · Email (sent ·
-// delivered · opened) · Failed · Opted out. Each IS sees every broadcast that reached their clients, with the figures of
+// delivered · opened) · Failed (messages). Each IS sees every broadcast that reached their clients, with the figures of
 // their own clients only (seniors: their team; Admin: all), the same as the report, so every number opens the report on
 // exactly those people. No ranking: newest first.
 import { computed } from 'vue'
@@ -31,7 +31,7 @@ const EM = [{ key: 'sent', label: 'sent', f: 'email' }, { key: 'delivered', labe
 const columns = [
   { key: 'listName', label: 'List', width: '220px' }, { key: 'from', label: 'Sent by' }, { key: 'at', label: 'Sent at' }, { key: 'people', label: 'People', align: 'right' },
   { key: 'wa', label: 'WhatsApp · sent · delivered · read' }, { key: 'email', label: 'Email · sent · delivered · opened' },
-  { key: 'failed', label: 'Failed', align: 'right' }, { key: 'optedOut', label: 'Opted out', align: 'right' },
+  { key: 'failed', label: 'Failed', align: 'right' },
 ]
 const open = (row, f = '') => router.push({ path: `/broadcasts/report/${row.id}`, query: f ? { f } : {} })
 const num = (v) => (v ? 'text-ink-gray-9' : 'text-ink-gray-4')
@@ -55,7 +55,7 @@ const num = (v) => (v ? 'text-ink-gray-9' : 'text-ink-gray-4')
         <div class="text-sm text-ink-gray-6">{{ fmtDateTime(x.at) }} · {{ x.people }} people</div>
         <div class="mt-1 flex flex-wrap gap-x-2 text-sm text-ink-gray-7"><span class="icon-whatsapp mt-0.5 size-3.5" /><button v-for="f in WA" :key="f.key" type="button" class="hover:underline" @click.stop="open(x, f.f)"><b class="tabular font-medium" :class="num(x.wa[f.key])">{{ x.wa[f.key] }}</b> {{ f.label }}</button></div>
         <div class="flex flex-wrap gap-x-2 text-sm text-ink-gray-7"><span class="lucide-mail mt-0.5 size-3.5" /><button v-for="f in EM" :key="f.key" type="button" class="hover:underline" @click.stop="open(x, f.f)"><b class="tabular font-medium" :class="num(x.email[f.key])">{{ x.email[f.key] }}</b> {{ f.label }}</button></div>
-        <div v-if="x.failed || x.optedOut" class="flex gap-x-3 text-sm"><button v-if="x.failed" type="button" class="text-ink-red-7" @click.stop="open(x, 'failed')">{{ x.failed }} failed</button><button v-if="x.optedOut" type="button" class="text-ink-gray-7" @click.stop="open(x, 'opted_out')">{{ x.optedOut }} opted out</button></div>
+        <button v-if="x.failed" type="button" class="text-sm text-ink-red-7" @click.stop="open(x, 'failed')">{{ x.failed }} failed</button>
       </li>
       <li v-if="!rows.length" class="px-4 py-10 text-center text-sm text-ink-gray-6">No broadcasts sent yet.</li>
     </ul>
@@ -75,7 +75,6 @@ const num = (v) => (v ? 'text-ink-gray-9' : 'text-ink-gray-4')
         </span>
       </template>
       <template #cell-failed="{ row }"><button type="button" class="tabular hover:underline" :class="row.failed ? 'text-ink-red-7' : 'text-ink-gray-4'" data-testid="bc-sent-failed" @click.stop="open(row, 'failed')">{{ row.failed }}</button></template>
-      <template #cell-optedOut="{ row }"><button type="button" class="tabular hover:underline" :class="num(row.optedOut)" data-testid="bc-sent-optedOut" @click.stop="open(row, 'opted_out')">{{ row.optedOut }}</button></template>
     </DataTable>
   </div>
 </template>

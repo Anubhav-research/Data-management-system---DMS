@@ -16,13 +16,13 @@ const bc = createBroadcasts({
 })
 
 export const {
-  settings, saveSettings, setFailNext, scopeOf, waNumberOf, emailOf, personOf, facts, leaveReason,
+  settings, saveSettings, setFailNext, scopeOf, waNumberOf, emailOf, waNumbersOf, emailsOf, contactChoices, personOf, facts, leaveReason,
   listById, visibleLists, canSeeList, canAddToList, canManageList, canCreateList, canSend, activeMembers, liveMembers,
   createList, editList, renameList, describeList, setAddMode, duplicateList, deleteList,
-  addPeople, removeMembers, removeFamily, canRemoveRow, listRows, listSummary, familyLists, familyChoices, previewAdd, canAddFromRecord, needsApproval, firstApprover,
+  addPeople, removeMembers, removeFamily, canRemoveRow, changeMemberTo, memberChoices, listRows, listSummary, familyLists, familyChoices, previewAdd, canAddFromRecord, needsApproval, firstApprover,
   addRequestById, addRequestsFor, addRequestPeople, approveAdd, rejectAdd, cancelAdd, isMyAddTurn, currentStep, waitingForMe,
   templates, templateById, pickableTemplates, saveTemplate, deleteTemplate,
   requestById, scheduledOf, sendPlan, sendBroadcast, cancelBroadcast, dailyUse, scheduledBroadcasts,
-  sendDue, advanceMessages, receiveReply, optOut, messagesOf, reportRows, reportCounts, sentRequests, followUpAdds, cleanMembers, runJobs,
+  sendDue, advanceMessages, receiveReply, messagesOf, reportRows, reportCounts, sentRequests, followUpAdds, cleanMembers, runJobs,
   REASONS,
 } = bc

@@ -5,13 +5,14 @@ import { ref, computed } from 'vue'
 import { REASONS } from '@mh/core-ui/broadcast/rules.js'
 import { maskPhoneX, maskEmail } from '@mh/core-ui/format.js'
 
-const props = defineProps({ rows: { type: Array, default: () => [] } }) // planRecipients(): { name, relation, clientCode, number, email, viaWa, viaEmail, reason }
+const props = defineProps({ rows: { type: Array, default: () => [] } }) // planRecipients(): { name, relation, clientCode, numbers, emails, waTo, emailTo, reason }
 const keyOf = (r) => `${r.clientId}:${r.memberKey}`
 const label = Object.fromEntries(REASONS.map((r) => [r.key, r.label]))
 const show = ref('ok')
 const going = computed(() => props.rows.filter((r) => !r.reason))
 const out = computed(() => props.rows.filter((r) => r.reason))
 const shown = computed(() => (show.value === 'ok' ? going.value : out.value))
+const where = (r) => (r.reason ? [...r.numbers.map((x) => maskPhoneX(x.number)), ...r.emails.map((x) => maskEmail(x.email))] : [...r.waTo.map(maskPhoneX), ...r.emailTo.map(maskEmail)]).join(' · ') || 'No WhatsApp number or email'
 const chip = (on) => (on ? 'border-outline-gray-5 bg-surface-gray-3 text-ink-gray-9' : 'border-outline-gray-2 text-ink-gray-7 hover:bg-surface-gray-2')
 </script>
 <template>
@@ -24,7 +25,7 @@ const chip = (on) => (on ? 'border-outline-gray-5 bg-surface-gray-3 text-ink-gra
       <li v-for="r in shown" :key="keyOf(r)" class="flex items-center gap-3 px-3 py-2" :class="r.reason && 'bg-surface-amber-1'" :data-person="keyOf(r)" :data-reason="r.reason || ''">
         <span class="min-w-0 flex-1">
           <span class="block truncate text-base text-ink-gray-9">{{ r.name }} <span class="text-ink-gray-5">· {{ r.relation }}</span></span>
-          <span class="block truncate text-sm text-ink-gray-5"><span class="tabular">{{ r.clientCode }}</span> · <span class="tabular">{{ r.number ? maskPhoneX(r.number) : 'No WhatsApp' }}</span> · {{ r.email ? maskEmail(r.email) : 'No email' }}</span>
+          <span class="block truncate text-sm text-ink-gray-5"><span class="tabular">{{ r.clientCode }}</span> · <span class="tabular">{{ where(r) }}</span></span>
         </span>
         <span v-if="r.reason" class="shrink-0 rounded-full bg-surface-amber-2 px-2 py-0.5 text-xs text-ink-amber-8">{{ label[r.reason] || r.reason }}</span>
         <span v-else class="flex shrink-0 gap-1">

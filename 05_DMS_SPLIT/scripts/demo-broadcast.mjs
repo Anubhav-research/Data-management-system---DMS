@@ -1,16 +1,17 @@
 // npm run demo:broadcast - fills both websites with broadcast data that shows every state of BROADCAST V2
 // (docs/BROADCAST_V2.md; demo guide: docs/BROADCAST_DEMO_GUIDE.md):
 //   Prospect DMS (lists made by Admin, James Wilson)
-//     "Interested in NCD" (Directly): John Smith's 18 people: WhatsApp, email only, one with neither, a number shared in a
-//                          family, one who opted out
-//     "RBI Bond – Jan" (Directly): 9 people; a broadcast sent 3 days ago on "WhatsApp, and email to people without
-//                          WhatsApp": delivered, read, a reply, a STOP, not on WhatsApp; emails delivered, opened, one
-//                          bounced, one Unsubscribe
+//     "Interested in NCD" (Directly): John Smith's people: WhatsApp, email only, a number shared in a family
+//     "RBI Bond – Jan" (Directly): 9 people, one getting it on two WhatsApp numbers; a broadcast sent 3 days ago on
+//                          "WhatsApp, and email to people without WhatsApp": delivered, read, replies, not on WhatsApp;
+//                          emails delivered, opened, one bounced
 //     "Senior citizens – FD" (With approval): ~30 people of David Miller's team, each added through the hierarchy
 //                          (TL → VP → President → Admin); Admin's broadcast scheduled tomorrow 11:00 am IST
 //     "Tax-free bonds" (With approval): Emily Davis's request waiting 4 days at David Miller (red) · one rejected
 //     "Gold bond enquiries" (With approval): John Smith's request waiting 2 days (amber); Mark Taylor's at the VP
-//     a family of 3: one person with WhatsApp, one with email only, one already in a list
+//     a family of 3: the primary with two WhatsApp numbers (the second used last in a chat) and an email, one with email
+//                          only, one already in a list
+//     a Prospect with no WhatsApp number or email: shown in "Add to broadcast list" with "Add in Data", not added
 //   Investor DMS
 //     "SIP top-up – Dec" (Directly) and a broadcast sent yesterday on WhatsApp and email to everyone
 //
@@ -92,7 +93,7 @@ function undo(s) {
     const m = byId.get(u.clientId)?.members.find((x) => x.key === u.key); if (!m) continue
     m.contacts = u.contacts
     if (u.emails) m.emails = u.emails
-    if (u.noBroadcast === undefined) delete m.noBroadcast; else m.noBroadcast = u.noBroadcast
+    delete m.noBroadcast // there is no opt-out any more (22 Dec 2026)
   }
   for (const u of demo.clients || []) { const c = byId.get(u.clientId); if (c) c.replyWindowUntil = u.replyWindowUntil }
   delete s.broadcastDemo
@@ -131,15 +132,15 @@ function serviceFor(site) {
   const seen = new Set()
   const remember = (c, m) => {
     const k = `${c.id}:${m.key}`; if (seen.has(k)) return; seen.add(k)
-    demo.people.push({ clientId: c.id, key: m.key, contacts: JSON.parse(JSON.stringify(m.contacts || [])), emails: JSON.parse(JSON.stringify(m.emails || [])), noBroadcast: m.noBroadcast === undefined ? undefined : JSON.parse(JSON.stringify(m.noBroadcast)) })
+    demo.people.push({ clientId: c.id, key: m.key, contacts: JSON.parse(JSON.stringify(m.contacts || [])), emails: JSON.parse(JSON.stringify(m.emails || [])) })
     if (!demo.clients.some((x) => x.clientId === c.id)) demo.clients.push({ clientId: c.id, replyWindowUntil: c.replyWindowUntil ?? null })
   }
-  // the people a user may add: their own records in this website's stages, not opted out, not investors (Prospect DMS)
+  // the people a user may add: their own records in this website's stages, with a WhatsApp number or an email, not investors (Prospect DMS)
   const peopleOf = (uid) => s.clients
     .filter((c) => SITES[site].stages.includes(c.stage) && c.assignedTo === uid && !c.ownershipPending && c.members.some((m) => !SITES[site].isInvestor(m)))
-    .flatMap((c) => c.members.filter((m) => !SITES[site].isInvestor(m) && !m.noBroadcast).map((m) => ({ c, m, clientId: c.id, memberKey: m.key, primary: c.members[0] === m })))
+    .flatMap((c) => c.members.filter((m) => !SITES[site].isInvestor(m) && (waOf(m) || emailOf(m))).map((m) => ({ c, m, clientId: c.id, memberKey: m.key, primary: c.members[0] === m })))
   const tpl = (name) => s.broadcastTemplates.find((t) => t.name === name && !t.deletedAt)
-  const pick = (ppl) => ppl.map(({ clientId, memberKey }) => ({ clientId, memberKey }))
+  const pick = (ppl) => ppl.map(({ clientId, memberKey, to }) => ({ clientId, memberKey, ...(to ? { to } : {}) }))
   const rememberAll = (ppl) => ppl.forEach((p) => { const c = clients.get(p.clientId); remember(c, c.members.find((m) => m.key === p.memberKey)) })
   return { s, bc, as, demo, remember, rememberAll, peopleOf, tpl, users, clients, pick }
 }
@@ -154,7 +155,6 @@ function playOut(x, rid, sentAt, waOutcomes, emailOutcomes, until) {
       const o = emailOutcomes[e++] || (e % 3 === 0 ? 'delivered' : 'opened')
       m.plan = o === 'bounced' ? { failAt: step(1), fail: 'Bounced' }
         : o === 'delivered' ? { deliverAt: step(1) }
-        : o === 'unsub' ? { deliverAt: step(1), openAt: step(25), unsubAt: step(27) }
         : { deliverAt: step(1), openAt: step(30 + i * 5) }
       return
     }
@@ -162,7 +162,7 @@ function playOut(x, rid, sentAt, waOutcomes, emailOutcomes, until) {
     m.plan = o === 'failed' ? { failAt: step(1), fail: 'Not on WhatsApp' }
       : o === 'delivered' ? { deliverAt: step(1) }
       : o === 'read' ? { deliverAt: step(1), readAt: step(20 + i * 9) }
-      : { deliverAt: step(1), readAt: step(15 + i * 4), replyAt: step(40 + i * 11), replyText: o === 'stop' ? 'STOP' : o }
+      : { deliverAt: step(1), readAt: step(15 + i * 4), replyAt: step(40 + i * 11), replyText: o }
   })
   setClock(until); x.bc.advanceMessages(until)
 }
@@ -186,14 +186,19 @@ const ADMIN = 'u_admin', PRES = 'u_pres', VP = 'u_vp', DAVID = 'u_tl1', JOHN = '
   if (!ncdT || !rbiT) { console.error('Prospect DMS: the broadcast templates ncd_new_issue and rbi_bond_update are missing.'); process.exit(1) }
   const used = new Set() // clients set aside for one purpose
 
-  // a family of 3: the primary with WhatsApp, the second with email only, the third already in a list
+  // a family of 3: the primary with two WhatsApp numbers (a chat on the second, so it is picked first) and an email, the
+  // second with email only, the third already in a list
   const famC = s.clients.find((c) => c.id === 'CRM-LEAD-2026-00014' && c.assignedTo === JOHN && c.members.length >= 3)
     || s.clients.find((c) => c.assignedTo === JOHN && ['Prospect', 'Lead'].includes(c.stage) && c.members.length >= 3)
   let fam = null
   if (famC) {
     const [a, b, c3] = famC.members
-    for (const m of [a, b, c3]) { remember(famC, m); delete m.noBroadcast }
+    for (const m of [a, b, c3]) remember(famC, m)
     if (!waOf(a)) { if (!a.contacts.length) a.contacts.push({ id: `c-bd-${famC.id}-a`, type: 'Residence', mobile: '9876500011', is_whatsapp: true }); a.contacts[0].is_whatsapp = true }
+    if (a.contacts.filter((k) => k.is_whatsapp && k.mobile).length < 2) a.contacts.push({ id: `c-bd-${famC.id}-a2`, type: 'Office', mobile: '9876500021', is_whatsapp: true })
+    if (!emailOf(a)) a.emails = [...(a.emails || []), { id: `e-bd-${famC.id}-a`, type: 'Personal', email: `${(a.first_name || 'client').toLowerCase()}.${(a.last_name || 'family').toLowerCase()}@examplemail.in` }]
+    const second = a.contacts.filter((k) => k.is_whatsapp && k.mobile)[1].mobile
+    s.wa.push({ id: 'WA-BD0', clientId: famC.id, stage: famC.stage, mobile: second, at: T - DAY, direction: 'Received', type: 'Free Text', status: 'Received', body: 'Please send me the details on this number.', sentBy: JOHN, ownerId: JOHN, memberKey: a.key })
     b.contacts.forEach((k) => { k.is_whatsapp = false })
     if (!emailOf(b)) b.emails = [{ id: `e-bd-${famC.id}-b`, email: `${(b.first_name || 'member').toLowerCase()}.family@examplemail.in` }]
     if (!waOf(c3)) { if (!c3.contacts.length) c3.contacts.push({ id: `c-bd-${famC.id}-c`, type: 'Residence', mobile: '9876500013', is_whatsapp: true }); c3.contacts[0].is_whatsapp = true }
@@ -201,7 +206,7 @@ const ADMIN = 'u_admin', PRES = 'u_pres', VP = 'u_vp', DAVID = 'u_tl1', JOHN = '
     demo.names.family = { clientId: famC.id, withWa: fullName(a), emailOnly: fullName(b), inList: fullName(c3) }
   }
 
-  // three Prospects for "add from the list page": one primary email only, one with neither (the amber row), one with WhatsApp
+  // three Prospects for "add from the list page": one primary with neither (can't be added: "Add in Data"), one email only, one with WhatsApp
   const prospects = s.clients.filter((c) => c.stage === 'Prospect' && c.assignedTo === JOHN && !used.has(c.id) && c.members.length === 1)
   const asNone = prospects.find((c) => !waOf(c.members[0]) && !emailOf(c.members[0])) || prospects.find((c) => !used.has(c.id))
   if (asNone) { remember(asNone, asNone.members[0]); asNone.members[0].contacts.forEach((k) => { k.is_whatsapp = false }); asNone.members[0].emails = []; used.add(asNone.id) }
@@ -232,15 +237,14 @@ const ADMIN = 'u_admin', PRES = 'u_pres', VP = 'u_vp', DAVID = 'u_tl1', JOHN = '
   setClock(istAt(-14, 10, 20))
   const gold = as(ADMIN, () => bc.createList({ name: 'Gold bond enquiries', description: 'Clients who asked about Sovereign Gold Bonds.', addMode: 'approval' }))
 
-  // ---- Interested in NCD (Directly): John's 18 people
+  // ---- Interested in NCD (Directly): 15 of John's people (some are left for the approval lists below)
   const john = peopleOf(JOHN).filter((p) => !used.has(p.clientId))
   const withWa = john.filter((p) => waOf(p.m)); const emailOnly = john.filter((p) => !waOf(p.m) && emailOf(p.m))
   const ncdPeople = [
     ...(shareC ? shareC.members.slice(0, 2).map((m) => ({ clientId: shareC.id, memberKey: m.key })) : []),
-    ...(asNone ? [{ clientId: asNone.id, memberKey: asNone.members[0].key }] : []),
     ...take(emailOnly, 3),
   ]
-  ncdPeople.push(...take(withWa.filter((p) => !ncdPeople.some((q) => q.clientId === p.clientId)), 18 - ncdPeople.length))
+  ncdPeople.push(...take(withWa.filter((p) => !ncdPeople.some((q) => q.clientId === p.clientId)), 15 - ncdPeople.length))
   rememberAll(ncdPeople)
   setClock(istAt(-12, 10, 20)); as(JOHN, () => bc.addPeople(ncd.id, pick(ncdPeople)))
 
@@ -252,6 +256,12 @@ const ADMIN = 'u_admin', PRES = 'u_pres', VP = 'u_vp', DAVID = 'u_tl1', JOHN = '
   ]
   rbiPeople.push(...take(withWa.filter((p) => !inNcd.has(`${p.clientId}:${p.memberKey}`) && !rbiPeople.some((q) => q.clientId === p.clientId)), 9 - rbiPeople.length))
   rememberAll(rbiPeople)
+  // one of them gets it on two WhatsApp numbers (both picked when added)
+  const two = rbiPeople.find((p) => p.m && waOf(p.m))
+  if (two) {
+    if (two.m.contacts.filter((k) => k.is_whatsapp && k.mobile).length < 2) two.m.contacts.push({ id: `c-bd-${two.clientId}-2`, type: 'Office', mobile: '9876500031', is_whatsapp: true })
+    two.to = { wa: two.m.contacts.filter((k) => k.is_whatsapp && k.mobile).slice(0, 2).map((k) => k.mobile), email: [] }
+  }
   setClock(istAt(-10, 15, 5)); as(JOHN, () => bc.addPeople(rbi.id, pick(rbiPeople)))
   // and 4 of Emily Davis's clients who have email but no WhatsApp (the list is shared: John sees only his own people)
   const emilyMail = peopleOf(EMILY).filter((p) => emailOf(p.m) && p.primary)
@@ -279,7 +289,7 @@ const ADMIN = 'u_admin', PRES = 'u_pres', VP = 'u_vp', DAVID = 'u_tl1', JOHN = '
   const emily = peopleOf(EMILY).filter((p) => !used.has(p.clientId) && !taken.has(`${p.clientId}:${p.memberKey}`) && !pools[EMILY].slice(0, 8).includes(p))
   const rejPeople = take(emily, 3); rememberAll(rejPeople)
   setClock(istAt(-6, 10, 0)); const rej = as(EMILY, () => bc.addPeople(tax.id, pick(rejPeople))).request
-  setClock(istAt(-6, 16, 30)); as(DAVID, () => bc.rejectAdd(rej.id, 'These clients are not in the 30% slab. Please check their income first.'))
+  setClock(istAt(-6, 16, 30)); if (rej) as(DAVID, () => bc.rejectAdd(rej.id, 'These clients are not in the 30% slab. Please check their income first.'))
   const redPeople = take(emily.slice(3), 4); rememberAll(redPeople)
   setClock(T - 4 * DAY - 2 * H); const red = as(EMILY, () => bc.addPeople(tax.id, pick(redPeople))).request
 
@@ -290,17 +300,17 @@ const ADMIN = 'u_admin', PRES = 'u_pres', VP = 'u_vp', DAVID = 'u_tl1', JOHN = '
   const markLeft = peopleOf(MARK).filter((p) => !taken.has(`${p.clientId}:${p.memberKey}`) && !pools[MARK].slice(0, 8).includes(p))
   const vpPeople = take(markLeft, 2); rememberAll(vpPeople)
   setClock(istAt(-1, 10, 0)); const atVp = as(MARK, () => bc.addPeople(gold.id, pick(vpPeople))).request
-  climb(x, atVp, [istAt(-1, 14, 30)])
+  if (atVp) climb(x, atVp, [istAt(-1, 14, 30)])
 
   // ---- RBI Bond – Jan: Admin sent it 3 days ago (WhatsApp, and email to people without WhatsApp)
   setClock(istAt(-3, 10, 55))
   const sent = as(ADMIN, () => bc.sendBroadcast({ listId: rbi.id, templateId: rbiT.id, values: { rate: '8.05%' }, channels: 'fallback', when: 'now' }))
   setClock(istAt(-3, 11, 0)); bc.sendDue(sent.id)
-  playOut(x, sent.id, istAt(-3, 11, 0), ['read', 'stop', 'YES', 'failed', 'read', 'delivered', 'What is the rate?'], ['opened', 'bounced', 'unsub', 'delivered', 'opened'], istAt(-3, 19, 0))
+  playOut(x, sent.id, istAt(-3, 11, 0), ['read', 'read', 'YES', 'failed', 'read', 'delivered', 'What is the rate?'], ['opened', 'bounced', 'opened', 'delivered', 'opened'], istAt(-3, 19, 0))
 
   // reminders for the waiting requests, as the job sends them
   setClock(T); bc.followUpAdds(T)
-  out.prospect = { lists: [ncd, rbi, fd, tax, gold].map((l) => `${l.name} (${bc.liveMembers(l.id).length})`), sent: sent.id, scheduled: sched.id, red: red.id, amber: amber.id, atVp: atVp.id, rejected: rej.id }
+  out.prospect = { lists: [ncd, rbi, fd, tax, gold].map((l) => `${l.name} (${bc.liveMembers(l.id).length})`), sent: sent.id, scheduled: sched.id, red: red?.id, amber: amber?.id, atVp: atVp?.id, rejected: rej?.id }
 }
 
 // ---------------------------------------------------------------- 2. Investor DMS
@@ -334,5 +344,5 @@ for (const site of Object.keys(SITES)) {
 }
 const names = st.prospect.s.broadcastDemo.names
 if (names.addFromList?.length) console.log(`Add from Prospects (as John Smith): ${names.addFromList.map((p) => `${p.name} (${p.reach})`).join(', ')}`)
-if (names.family) console.log(`Family of 3 (${names.family.clientId}): ${names.family.withWa} has WhatsApp, ${names.family.emailOnly} has email only, ${names.family.inList} is in "RBI Bond – Jan"`)
+if (names.family) console.log(`Family of 3 (${names.family.clientId}): ${names.family.withWa} has two WhatsApp numbers and an email, ${names.family.emailOnly} has email only, ${names.family.inList} is in "RBI Bond – Jan"`)
 console.log('Done. Reload both websites. Demo guide: docs/BROADCAST_DEMO_GUIDE.md')

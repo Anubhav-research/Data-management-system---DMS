@@ -9,14 +9,13 @@ export const BC_DEFAULTS = {
   windowFrom: '09:00', windowTo: '20:00', // send window, IST
   maxList: 1000, // DECISION-BC-04 (default, confirm): most people in one broadcast
   dailyLimit: 1000, // the provider's daily WhatsApp limit: Admin is warned before crossing it
-  stopWords: ['STOP', 'UNSUBSCRIBE', 'NO MORE'],
   sim: { failNext: 0 }, // demo simulator: fail the next n messages
 }
 export function bcSettingsOf(s) {
-  const { approvalForSeniors, ...rest } = s || {} // V2: only Admin sends, so there is no send approval to switch on
+  // V2: only Admin sends, so there is no send approval; 22 Dec 2026: no opt-out, so no stop words
+  const { approvalForSeniors, stopWords, ...rest } = s || {}
   const x = { ...BC_DEFAULTS, ...rest }
   x.sim = { ...BC_DEFAULTS.sim, ...(s?.sim || {}) }
-  x.stopWords = Array.isArray(x.stopWords) && x.stopWords.length ? x.stopWords : [...BC_DEFAULTS.stopWords]
   return x
 }
 
@@ -43,25 +42,15 @@ export const channelModeOf = (k) => CHANNEL_MODES.find((x) => x.key === k) || CH
 export const usesEmail = (mode) => mode !== 'wa'
 export const usesWa = (mode) => mode !== 'email'
 
-/** What the list page shows for a person (before a broadcast picks its channels). */
-export const CATEGORIES = [
-  { key: 'wa', label: 'WhatsApp' },
-  { key: 'email_only', label: 'Email only' },
-  { key: 'unreachable', label: "Can't be reached" },
-  { key: 'opted_out', label: 'Opted out' },
-  { key: 'pending', label: 'Waiting for approval' },
-]
-export const categoryLabel = (key) => CATEGORIES.find((r) => r.key === key)?.label || key
-/** Why the WhatsApp number or the email of one person is not used. */
-export const WA_NOTES = { none: 'No WhatsApp number', wrong: 'Wrong number', failed: 'Not on WhatsApp (failed before)', duplicate: 'Same number as another person' }
-export const EMAIL_NOTES = { none: 'No email', bounced: 'Bounced before', duplicate: 'Same email as another person' }
+/** Why one WhatsApp number or one email of a person is not used. */
+export const WA_NOTES = { wrong: 'Wrong number', failed: 'Not on WhatsApp (failed before)', duplicate: 'Same number as another person' }
+export const EMAIL_NOTES = { bounced: 'Bounced before', duplicate: 'Same email as another person' }
 
 /**
  * Why a person gets nothing from a broadcast. A client who leaves (Pool, Junk, Unassigned, now an investor) is taken out
  * of every list, and an owner change keeps them in, so V1's "Not your client any more" and "Junk" reasons are gone.
  */
 export const REASONS = [
-  { key: 'opted_out', label: 'Opted out' },
   { key: 'unreachable', label: 'No WhatsApp or email' },
   { key: 'no_wa', label: 'No WhatsApp (WhatsApp-only broadcast)' },
   { key: 'no_email', label: 'No email (email-only broadcast)' },
@@ -70,48 +59,39 @@ export const REASONS = [
 export const reasonLabel = (key) => REASONS.find((r) => r.key === key)?.label || key
 export const FAILED_BEFORE_COUNT = 2 // DECISION-BC-01 (default, confirm): after 2 "Not on WhatsApp" failures in a row
 
-/** The list page category of one person: { pending, optedOut, waState, emailState } → wa | email_only | unreachable | opted_out | pending. */
-export function categoryOf(p) {
-  if (p.pending) return 'pending'
-  if (p.optedOut) return 'opted_out'
-  if (p.waState === 'ok') return 'wa'
-  if (p.emailState === 'ok') return 'email_only'
-  return 'unreachable'
-}
 /**
- * Who gets what (BROADCAST V2). `people`: [{ optedOut, number, waState, email, emailState, primary, familyIndex, addedAt }],
- * waState / emailState: 'ok' or a key of WA_NOTES / EMAIL_NOTES. People are taken primary first, then in family order,
- * then in the order they were added; a number or an email already used is not used again (per channel). With "fallback",
- * someone whose WhatsApp can't be used (none, wrong, failed, or a number already used) gets the email instead
- * (DECISION-BC-V2-03, default, confirm). Each row gets viaWa, viaEmail, waNote, emailNote and reason (null: they get one).
+ * Who gets what (BROADCAST V2; 22 Dec 2026: each person in a list has the WhatsApp numbers and emails picked when they
+ * were added, one of each by default, and gets the broadcast on every one of them that can be used).
+ * `people`: [{ numbers: [{ number, state }], emails: [{ email, state }], primary, familyIndex, addedAt }]; state is 'ok' or
+ * a key of WA_NOTES / EMAIL_NOTES. People are taken primary first, then in family order, then in the order they were
+ * added; a number or an email already used is not used again (per channel). With "fallback", someone none of whose
+ * numbers can be used gets the email instead (DECISION-BC-V2-03, default, confirm).
+ * Each row gets numbers / emails with a note each ('' when used), waTo, emailTo, viaWa, viaEmail and reason (null: they get one).
  */
 export function planRecipients(people, mode = 'fallback') {
   const order = [...people].sort((a, b) => (a.primary === b.primary ? 0 : a.primary ? -1 : 1) || (a.familyIndex ?? 0) - (b.familyIndex ?? 0) || (a.addedAt ?? 0) - (b.addedAt ?? 0))
-  const numbers = new Set(); const emails = new Set()
+  const seenN = new Set(); const seenE = new Set()
   return order.map((p) => {
-    let waNote = p.waState === 'ok' ? '' : p.waState || 'none'
-    let emailNote = p.emailState === 'ok' ? '' : p.emailState || 'none'
-    if (p.optedOut) return { ...p, viaWa: false, viaEmail: false, waNote, emailNote, reason: 'opted_out' }
-    let viaWa = false; let viaEmail = false
-    if (usesWa(mode) && p.waState === 'ok') {
-      const n = normNumber(p.number); if (numbers.has(n)) waNote = 'duplicate'; else { numbers.add(n); viaWa = true }
-    }
-    const wantEmail = mode === 'email' || mode === 'both' || (mode === 'fallback' && !viaWa)
-    if (wantEmail && p.emailState === 'ok') {
-      const e = normEmail(p.email); if (emails.has(e)) emailNote = 'duplicate'; else { emails.add(e); viaEmail = true }
-    }
+    const numbers = (p.numbers || []).map((x) => ({ ...x, note: x.state === 'ok' ? '' : x.state }))
+    const emails = (p.emails || []).map((x) => ({ ...x, note: x.state === 'ok' ? '' : x.state }))
+    const waTo = []; const emailTo = []
+    if (usesWa(mode)) for (const x of numbers) if (!x.note) { const n = normNumber(x.number); if (seenN.has(n)) x.note = 'duplicate'; else { seenN.add(n); waTo.push(x.number) } }
+    const wantEmail = mode === 'email' || mode === 'both' || (mode === 'fallback' && !waTo.length)
+    if (wantEmail) for (const x of emails) if (!x.note) { const e = normEmail(x.email); if (seenE.has(e)) x.note = 'duplicate'; else { seenE.add(e); emailTo.push(x.email) } }
     let reason = null
-    if (!viaWa && !viaEmail) {
-      const dup = (usesWa(mode) && waNote === 'duplicate') || (usesEmail(mode) && emailNote === 'duplicate')
+    if (!waTo.length && !emailTo.length) {
+      const dup = (usesWa(mode) && numbers.some((x) => x.note === 'duplicate')) || (usesEmail(mode) && emails.some((x) => x.note === 'duplicate'))
       reason = dup ? 'duplicate' : mode === 'wa' ? 'no_wa' : mode === 'email' ? 'no_email' : 'unreachable'
     }
-    return { ...p, viaWa, viaEmail, waNote, emailNote, reason }
+    return { ...p, numbers, emails, waTo, emailTo, viaWa: waTo.length > 0, viaEmail: emailTo.length > 0, reason }
   })
 }
 export function countPlan(rows) {
   const by = Object.fromEntries(REASONS.map((r) => [r.key, 0]))
   for (const r of rows) if (r.reason) by[r.reason]++
-  return { total: rows.length, ok: rows.filter((r) => !r.reason).length, wa: rows.filter((r) => r.viaWa).length, email: rows.filter((r) => r.viaEmail).length, by }
+  const sum = (k) => rows.reduce((n, r) => n + (r[k]?.length || 0), 0)
+  // wa / email: people; waMsgs / emailMsgs: messages (a person may get it on two numbers)
+  return { total: rows.length, ok: rows.filter((r) => !r.reason).length, wa: rows.filter((r) => r.viaWa).length, email: rows.filter((r) => r.viaEmail).length, waMsgs: sum('waTo'), emailMsgs: sum('emailTo'), by }
 }
 export const normNumber = (n) => String(n || '').replace(/\D/g, '').slice(-10)
 export const normEmail = (e) => String(e || '').trim().toLowerCase()
@@ -135,9 +115,8 @@ export function fillTemplate(body, values = {}, person = {}) {
     return v || all
   })
 }
-/** Every broadcast email ends with this line; clicking Unsubscribe turns broadcasts off for the person (§6, V2). */
-export const EMAIL_FOOTER = "You get this email because you are a client of Money Honey. Don't want these emails? Unsubscribe."
-export const hasStopLine = (body) => /reply\s+stop\b/i.test(String(body || ''))
+/** Every broadcast email ends with this line. */
+export const EMAIL_FOOTER = 'You get this email because you are a client of Money Honey.'
 /** A template the picker may offer: Meta approved and compliance approved (DECISION-BC-02, default, confirm). */
 export const pickable = (t) => !!t && !t.deletedAt && t.category === 'Broadcast' && t.metaStatus === 'Approved' && !!t.compliance?.approved
 export function valuesProblem(t, values = {}) {
@@ -147,12 +126,6 @@ export function valuesProblem(t, values = {}) {
     if (v.length > f.max) return `${f.label} can be at most ${f.max} characters.`
   }
   return ''
-}
-
-// ---------------------------------------------------------------- stop words (§6)
-export function isStopReply(text, words = BC_DEFAULTS.stopWords) {
-  const t = String(text || '').trim().toUpperCase().replace(/[.!\s]+$/g, '').replace(/\s+/g, ' ')
-  return words.some((w) => t === String(w).trim().toUpperCase())
 }
 
 // ---------------------------------------------------------------- send window, IST (§8.4)
@@ -182,7 +155,7 @@ export const waitingDays = (req, at = Date.now()) => Math.floor((at - (req.reach
 /**
  * What happens to one WhatsApp message, decided when it is sent, so every open tab moves it the same way (a real provider
  * sends status webhooks instead). A number ending in 0 is not on WhatsApp (as the existing gateway); "fail next" fails it;
- * otherwise delivered after 2 s, read after 6 s for about 3 in 4, about 1 in 5 replies, a number ending in 9 replies STOP.
+ * otherwise delivered after 2 s, read after 6 s for about 3 in 4, about 1 in 5 replies, a number ending in 9 always replies.
  */
 export function simPlan(number, seq, sentAt, { fail = false } = {}) {
   const n = normNumber(number)
@@ -190,21 +163,20 @@ export function simPlan(number, seq, sentAt, { fail = false } = {}) {
   if (n.endsWith('0')) return { failAt: sentAt + 1500, fail: 'Not on WhatsApp' }
   const h = [...n].reduce((a, d) => a + Number(d), 0) + seq
   const plan = { deliverAt: sentAt + 2000 }
-  if (n.endsWith('9')) return { ...plan, readAt: sentAt + 6000, replyAt: sentAt + 9000, replyText: 'STOP' }
+  if (n.endsWith('9')) return { ...plan, readAt: sentAt + 6000, replyAt: sentAt + 9000, replyText: 'Please call me.' }
   if (h % 4 !== 0) plan.readAt = sentAt + 6000
   if (plan.readAt && h % 5 === 0) { plan.replyAt = sentAt + 12000; plan.replyText = h % 2 ? 'What is the rate?' : 'YES' }
   return plan
 }
 /**
  * The same for one email: an address whose name part has "bounce" or "invalid" bounces; "fail next" bounces it; otherwise
- * delivered after 2 s and opened after 8 s for about 3 in 5; an address with "unsub" clicks Unsubscribe after 10 s.
+ * delivered after 2 s and opened after 8 s for about 3 in 5.
  */
 export function emailPlan(address, seq, sentAt, { fail = false } = {}) {
   const a = normEmail(address); const local = a.split('@')[0]
   if (fail || /bounce|invalid/.test(local)) return { failAt: sentAt + 1500, fail: 'Bounced' }
   const h = [...a].reduce((x, ch) => x + ch.charCodeAt(0), 0) + seq
   const plan = { deliverAt: sentAt + 2000 }
-  if (/unsub/.test(local)) return { ...plan, openAt: sentAt + 6000, unsubAt: sentAt + 10000 }
   if (h % 5 < 3) plan.openAt = sentAt + 8000
   return plan
 }

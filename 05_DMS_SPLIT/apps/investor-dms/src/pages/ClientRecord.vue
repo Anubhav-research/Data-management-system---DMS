@@ -80,7 +80,7 @@ const bcCan = computed(() => canAddFromRecord(client.value?.id))
 const bcOpen = ref(false); const bcMember = ref('')
 function openBroadcast(memberKey = '') { bcMember.value = memberKey || ''; bcOpen.value = true }
 const moreMenu = computed(() => [{ label: 'Add to broadcast list…', icon: 'lucide-megaphone', onClick: () => openBroadcast() }])
-function bcAdded(r) { addedToast(r, router) } // V2: added, or sent for approval; email-only and unreachable notes
+function bcAdded(r) { addedToast(r, router) } // V2: added, or sent for approval
 </script>
 <template>
   <Invalid v-if="!client || !visible" />

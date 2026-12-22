@@ -1,5 +1,5 @@
 // List pages, "Add to broadcast list" (PROMPT_BROADCAST.md §3; BROADCAST V2): the selection bar's "⋯" opens the dialog
-// with the picked rows; after adding, a toast with View list / Show in list. Rows whose primary can't be reached (no
+// with the picked rows; after adding, a toast with View list, or Show in list when someone could not be added. Rows whose primary could not be added (no
 // WhatsApp number and no email) stay highlighted until the filter changes or the page is left; the highlight goes as
 // soon as a WhatsApp number or an email is added in Data. On a list "With approval" the toast says who decides.
 import { ref, computed, watch } from 'vue'
@@ -12,11 +12,8 @@ const people = (n) => `${n} ${n === 1 ? 'person' : 'people'}`
 
 /** The toast after adding (list pages and the record page share it). */
 export function addedToast(r, router, extra = {}) {
-  const nE = r.emailOnly.length; const nU = r.unreachable.length
-  const notes = [
-    nE ? `${nE} ${nE === 1 ? 'has' : 'have'} no WhatsApp and will get the email.` : '',
-    nU ? `${nU} ${nU === 1 ? 'has' : 'have'} no WhatsApp or email and can't be reached until one is added in Data.` : '',
-  ].filter(Boolean).join(' ')
+  const nU = r.noContact.length
+  const notes = nU ? `${nU} not added: no WhatsApp number or email in Data.` : ''
   const head = r.pending
     ? `Sent ${people(r.pending)} to ${r.approverName || 'your senior'} for approval to join ${r.list.name}.`
     : r.added ? `Added ${people(r.added)} to ${r.list.name}.` : `Nobody new to add to ${r.list.name}.`
@@ -49,8 +46,8 @@ export function useBroadcastAdd(selection, L) {
 
   function added(r) {
     selection.value = []
-    flagged.value = r.unreachable.map((x) => x.clientId)
-    addedToast(r, router, flagged.value.length ? { cancel: { label: 'Show in list', onClick: showInList } } : {})
+    flagged.value = r.noContact.map((x) => x.clientId)
+    addedToast(r, router, flagged.value.length ? { action: { label: 'Show in list', onClick: showInList } } : {}) // one button: two wrap in the toast
   }
   return { open, ids, start, added, isFlagged, anyFlagged, rowClass, openData }
 }

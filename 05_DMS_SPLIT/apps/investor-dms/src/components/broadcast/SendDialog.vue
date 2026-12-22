@@ -1,11 +1,11 @@
 <script setup>
 // "Send broadcast" (BROADCAST V2: Admin only, no approval). No free text: an approved Broadcast template (Meta and
-// compliance, DECISION-BC-02) with its WhatsApp message and email, its values, the channels and when.
+// compliance, DECISION-BC-02; picked from a searchable dropdown) with its WhatsApp message and email, its values, the channels and when.
 // Channels (DECISION-BC-V2-02, default, confirm): WhatsApp, and email to people without WhatsApp · WhatsApp and email
 // to everyone · WhatsApp only · Email only. Right side: the WhatsApp and email previews and who will receive it, on
 // which channel, and who is left out and why. The list is read again at the moment it is sent.
-import { ref, computed, watch } from 'vue'
-import { Dialog, Button, FormControl, toast } from 'frappe-ui'
+import { ref, computed, watch, nextTick } from 'vue'
+import { Dialog, Button, FormControl, Popover, toast } from 'frappe-ui'
 import { pickableTemplates, templateById, listById, sendPlan, sendBroadcast, settings, dailyUse } from '@/services/broadcasts'
 import { valueFields, fillTemplate, REASONS, CHANNEL_MODES, hasEmail, usesWa, usesEmail, windowText, inWindow } from '@mh/core-ui/broadcast/rules.js'
 import { toIstInput, fromIstInput, istLong } from '@mh/core-ui/broadcast/time.js'
@@ -30,6 +30,11 @@ watch(open, (o) => {
 const list = computed(() => listById(props.listId))
 const templates = computed(() => pickableTemplates())
 const tpl = computed(() => templateById(f.value.templateId))
+// the template: a searchable dropdown, as there can be many (22 Dec 2026)
+const tq = ref(''); const tbox = ref(null)
+const shownTemplates = computed(() => { const q = tq.value.trim().toLowerCase(); return q ? templates.value.filter((t) => `${t.name} ${t.body}`.toLowerCase().includes(q)) : templates.value })
+function onTplOpen(o) { if (o) { tq.value = ''; nextTick(() => tbox.value?.focus()) } }
+function pickTpl(id, close) { f.value.templateId = id; close() }
 const noEmail = computed(() => !!tpl.value && !hasEmail(tpl.value))
 // a template without an email can only go on WhatsApp
 watch(noEmail, (n) => { if (n) f.value.channels = 'wa' })
@@ -52,7 +57,7 @@ const atProblem = computed(() => {
   if (!inWindow(atMs.value, s.value)) return `Pick a time inside the send window (${windowText(s.value)}).`
   return ''
 })
-const daily = computed(() => dailyUse(plan.value?.counts.wa || 0))
+const daily = computed(() => dailyUse(plan.value?.counts.waMsgs || 0))
 const ready = computed(() => !!tpl.value && fields.value.every((x) => String(f.value.values[x.key] || '').trim()) && !atProblem.value && (plan.value?.counts.ok || 0) > 0 && !(noEmail.value && usesEmail(f.value.channels)))
 
 async function submit() {
@@ -76,17 +81,37 @@ async function submit() {
         <!-- template -->
         <div>
           <div class="mb-1.5 text-xs text-ink-gray-5">Template <span class="text-ink-red-5">*</span></div>
-          <div class="space-y-1.5" role="radiogroup" aria-label="Template">
-            <label v-for="t in templates" :key="t.id" class="flex cursor-pointer items-start gap-2.5 rounded-6 border px-3 py-2" :class="f.templateId === t.id ? 'border-outline-gray-4 bg-surface-gray-1' : 'border-outline-gray-2 hover:bg-surface-gray-1'" :data-testid="`bc-send-tpl-${t.name}`">
-              <input v-model="f.templateId" type="radio" :value="t.id" class="mt-1" />
-              <span class="min-w-0 flex-1">
-                <span class="flex flex-wrap items-center gap-1.5"><span class="truncate font-mono text-sm text-ink-gray-9">{{ t.name }}</span><span class="shrink-0 rounded-full bg-surface-green-2 px-1.5 text-2xs text-ink-green-7">Approved</span>
-                  <span class="shrink-0 rounded-full px-1.5 text-2xs" :class="hasEmail(t) ? 'bg-surface-blue-1 text-ink-blue-7' : 'bg-surface-gray-2 text-ink-gray-6'">{{ hasEmail(t) ? 'WhatsApp + email' : 'WhatsApp only' }}</span></span>
-                <span class="line-clamp-2 text-sm text-ink-gray-6">{{ t.body }}</span>
-              </span>
-            </label>
-            <p v-if="!templates.length" class="rounded-6 bg-surface-gray-1 px-3 py-2 text-sm text-ink-gray-6">No approved broadcast template yet. Add one in Settings → Templates → Broadcast.</p>
-          </div>
+          <Popover v-if="templates.length" class="w-full" @update:open="onTplOpen">
+            <template #trigger>
+              <button type="button" class="flex min-h-9 w-full items-center justify-between gap-2 rounded border border-outline-gray-2 bg-surface-gray-2 px-2.5 py-1.5 text-left hover:border-outline-gray-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-outline-gray-3" data-testid="bc-send-tpl">
+                <span v-if="tpl" class="min-w-0">
+                  <span class="flex flex-wrap items-center gap-1.5"><span class="truncate font-mono text-sm text-ink-gray-9">{{ tpl.name }}</span><span class="shrink-0 rounded-full px-1.5 text-2xs" :class="hasEmail(tpl) ? 'bg-surface-blue-1 text-ink-blue-7' : 'bg-surface-gray-3 text-ink-gray-6'">{{ hasEmail(tpl) ? 'WhatsApp + email' : 'WhatsApp only' }}</span></span>
+                  <span class="line-clamp-1 text-sm text-ink-gray-6">{{ tpl.body }}</span>
+                </span>
+                <span v-else class="text-base text-ink-gray-4">Pick a template</span>
+                <span class="lucide-chevron-down size-4 shrink-0 text-ink-gray-5" />
+              </button>
+            </template>
+            <template #default="{ close }">
+              <div class="w-[min(34rem,calc(100vw-2rem))] p-1">
+                <div class="mb-1 flex items-center gap-1.5 rounded-4 bg-surface-gray-2 px-2">
+                  <span class="lucide-search size-3.5 shrink-0 text-ink-gray-5" />
+                  <input ref="tbox" v-model="tq" placeholder="Search templates" class="w-full border-0 bg-transparent px-0 py-1.5 text-sm placeholder:text-ink-gray-4 focus:ring-0" data-testid="bc-send-tpl-search" @keydown.stop />
+                </div>
+                <div class="dms-scroll max-h-72 overflow-y-auto">
+                  <button v-for="t in shownTemplates" :key="t.id" type="button" class="flex w-full items-start gap-2 rounded-4 px-2 py-1.5 text-left hover:bg-surface-gray-2" :data-testid="`bc-send-tpl-${t.name}`" @click="pickTpl(t.id, close)">
+                    <span class="lucide-check mt-1 size-3.5 shrink-0" :class="t.id === f.templateId ? 'text-ink-gray-8' : 'invisible'" />
+                    <span class="min-w-0 flex-1">
+                      <span class="flex flex-wrap items-center gap-1.5"><span class="truncate font-mono text-sm text-ink-gray-9">{{ t.name }}</span><span class="shrink-0 rounded-full px-1.5 text-2xs" :class="hasEmail(t) ? 'bg-surface-blue-1 text-ink-blue-7' : 'bg-surface-gray-2 text-ink-gray-6'">{{ hasEmail(t) ? 'WhatsApp + email' : 'WhatsApp only' }}</span></span>
+                      <span class="line-clamp-2 text-sm text-ink-gray-6">{{ t.body }}</span>
+                    </span>
+                  </button>
+                  <p v-if="!shownTemplates.length" class="px-2 py-2 text-sm text-ink-gray-5">No template matches.</p>
+                </div>
+              </div>
+            </template>
+          </Popover>
+          <p v-else class="rounded-6 bg-surface-gray-1 px-3 py-2 text-sm text-ink-gray-6">No approved broadcast template yet. Add one in Settings → Templates → Broadcast.</p>
         </div>
         <!-- values -->
         <div v-if="fields.length" class="grid gap-3 sm:grid-cols-2">
@@ -129,7 +154,7 @@ async function submit() {
           <div v-if="plan.counts.ok > s.maxList" class="mt-1 text-ink-red-7">At most {{ s.maxList }} people per broadcast.</div>
           <button type="button" class="mt-1 font-medium text-ink-gray-8 underline" data-testid="bc-send-seewho" @click="seeWho = !seeWho">{{ seeWho ? 'Hide' : 'See who' }}</button>
         </div>
-        <p v-if="daily.over" class="rounded-6 bg-surface-amber-1 px-3 py-2 text-sm text-ink-amber-8" data-testid="bc-send-daily">Sending this crosses today's WhatsApp limit: {{ daily.today }} of {{ daily.limit }} used, this adds {{ plan?.counts.wa }}. Messages over the limit may fail.</p>
+        <p v-if="daily.over" class="rounded-6 bg-surface-amber-1 px-3 py-2 text-sm text-ink-amber-8" data-testid="bc-send-daily">Sending this crosses today's WhatsApp limit: {{ daily.today }} of {{ daily.limit }} used, this adds {{ plan?.counts.waMsgs }}. Messages over the limit may fail.</p>
         <WaPreview v-if="usesWa(f.channels)" :text="waText" :template="tpl?.name" :who="sampleWa?.firstName" />
         <EmailPreview v-if="usesEmail(f.channels)" :subject="emailSubject" :text="emailText" :from="COMPANY_SENDER.email" :who="sampleEmail?.firstName" :missing="noEmail" />
       </div>

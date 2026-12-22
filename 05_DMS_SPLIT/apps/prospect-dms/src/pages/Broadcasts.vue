@@ -2,21 +2,20 @@
 // Broadcasts (PROMPT_BROADCAST.md §2, §5.1, §8, §9; BROADCAST V2). Tabs: Lists · Requests (count badge: add requests
 // waiting for me) · Sent.
 // Lists tab: every list of this website (V2: only Admin makes them; everyone adds their own clients). Each line counts
-// only the viewer's people (IS: own clients; seniors: their team; Admin: all): People · Can receive (WhatsApp n · email n)
-// · Can't be reached · Waiting for approval · Last broadcast. Every number opens the list filtered to those people.
-// Admin: + New list (with "Adding people": Directly or With approval) and Send broadcast.
+// only the viewer's people (IS: own clients; seniors: their team; Admin: all): People (and how many wait for approval) ·
+// Can receive (WhatsApp n · email n) · Last broadcast. A row opens the list.
+// Admin: + New list (with "Adding people": Directly or With approval). Send broadcast is inside a list only (22 Dec 2026).
 import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Button, Dialog, FormControl, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
-import { visibleLists, listSummary, createList, canCreateList, canSend, waitingForMe } from '@/services/broadcasts'
+import { visibleLists, listSummary, createList, canCreateList, waitingForMe } from '@/services/broadcasts'
 import { ADD_MODES, addModeOf } from '@mh/core-ui/broadcast/rules.js'
 import { istLong } from '@mh/core-ui/broadcast/time.js'
 import { fmtDate } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import DataTable from '@/components/DataTable.vue'
 import RequestsTab from '@/components/broadcast/RequestsTab.vue'
-import SendDialog from '@/components/broadcast/SendDialog.vue'
 import SentTab from '@/components/broadcast/SentTab.vue'
 
 const db = useDb(); const route = useRoute(); const router = useRouter()
@@ -24,7 +23,6 @@ const TABS = [{ key: 'lists', label: 'Lists' }, { key: 'requests', label: 'Reque
 const tab = computed({ get: () => (TABS.some((t) => t.key === route.query.tab) ? route.query.tab : 'lists'), set: (v) => router.replace({ query: { tab: v === 'lists' ? undefined : v } }) })
 const waiting = computed(() => waitingForMe())
 const admin = computed(() => canCreateList())
-const sender = computed(() => canSend())
 const showMode = computed(() => db.me?.role !== 'IS') // an IS is not shown how people get in (21 Dec 2026)
 const scopeWord = computed(() => (db.me?.role === 'IS' ? 'your own clients' : "your team's clients"))
 
@@ -41,11 +39,9 @@ const rows = computed(() => {
 const columns = computed(() => [
   { key: 'name', label: 'List', width: '220px' }, { key: 'description', label: 'Description', width: '240px' }, ...(showMode.value ? [{ key: 'adding', label: 'Adding' }] : []),
   { key: 'people', label: admin.value ? 'People' : 'Your people', align: 'right' }, { key: 'canReceive', label: 'Can receive' },
-  { key: 'last', label: 'Last broadcast' }, ...(sender.value ? [{ key: 'action', label: '' }] : []),
+  { key: 'last', label: 'Last broadcast' },
 ])
-const sendOpen = ref(false); const sendList = ref('')
-function send(r) { sendList.value = r.id; sendOpen.value = true }
-const open = (r, filter) => router.push({ path: `/broadcasts/list/${r.id}`, query: filter ? { filter } : {} })
+const open = (r) => router.push(`/broadcasts/list/${r.id}`)
 
 // ---- New list (Admin)
 const newOpen = ref(false)
@@ -87,11 +83,9 @@ function create() {
         <div v-if="r.description" class="truncate text-sm text-ink-gray-6">{{ r.description }}</div>
         <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-gray-7">
           <span>{{ r.people }} people</span><span>WhatsApp {{ r.wa }} · email {{ r.email }}</span>
-          <span v-if="r.unreachable" class="rounded-full bg-surface-amber-2 px-2 text-xs text-ink-amber-8" @click.stop="open(r, 'unreachable')">{{ r.unreachable }} can't be reached</span>
-          <span v-if="r.pending" class="rounded-full bg-surface-gray-2 px-2 text-xs text-ink-gray-7" @click.stop="open(r, 'pending')">{{ r.pending }} waiting</span>
+          <span v-if="r.pending" class="rounded-full bg-surface-gray-2 px-2 text-xs text-ink-gray-7">{{ r.pending }} waiting</span>
         </div>
         <div v-if="r.next" class="mt-1 text-sm text-ink-violet-7">Scheduled {{ istLong(r.next.scheduledAt) }}</div>
-        <button v-else-if="sender && r.canReceive" type="button" class="mt-1.5 rounded bg-surface-gray-2 px-2 py-1 text-sm text-ink-gray-8" @click.stop="send(r)">Send broadcast</button>
       </li>
       <li v-if="!rows.length" class="px-4 py-10 text-center text-sm text-ink-gray-6">{{ q ? 'No list matches.' : admin ? 'No broadcast lists yet. Use + New list.' : 'No broadcast lists yet. Admin makes them.' }}</li>
     </ul>
@@ -101,16 +95,15 @@ function create() {
       <template #cell-adding="{ row }"><span class="whitespace-nowrap rounded-full px-2 py-0.5 text-xs" :class="row.approval ? 'bg-surface-violet-2 text-ink-violet-7' : 'bg-surface-gray-2 text-ink-gray-7'" data-testid="bc-lists-mode">{{ row.approval ? 'With approval' : 'Directly' }}</span></template>
       <template #cell-people="{ row }">
         <span class="flex items-center justify-end gap-2 whitespace-nowrap">
-          <button v-if="row.pending" type="button" class="rounded-full bg-surface-gray-2 px-2 py-0.5 text-xs text-ink-gray-7 hover:bg-surface-gray-3" data-testid="bc-lists-pending" @click.stop="open(row, 'pending')">{{ row.pending }} waiting</button>
-          <button type="button" class="tabular hover:underline" data-testid="bc-lists-people" @click.stop="open(row)">{{ row.people }}</button>
+          <span v-if="row.pending" class="rounded-full bg-surface-gray-2 px-2 py-0.5 text-xs text-ink-gray-7" data-testid="bc-lists-pending">{{ row.pending }} waiting</span>
+          <span class="tabular" data-testid="bc-lists-people">{{ row.people }}</span>
         </span>
       </template>
       <template #cell-canReceive="{ row }">
         <span class="flex items-center gap-2 whitespace-nowrap text-ink-gray-8">
-          <button type="button" class="hover:underline" title="WhatsApp" data-testid="bc-lists-wa" @click.stop="open(row, 'wa')"><span class="icon-whatsapp mr-0.5 inline-block size-3.5 align-[-2px]" /><span class="tabular">{{ row.wa }}</span></button>
+          <span title="People who get it on WhatsApp" data-testid="bc-lists-wa"><span class="icon-whatsapp mr-0.5 inline-block size-3.5 align-[-2px]" /><span class="tabular">{{ row.wa }}</span></span>
           <span class="text-ink-gray-4">·</span>
-          <button type="button" class="hover:underline" title="Email" data-testid="bc-lists-email" @click.stop="open(row, 'email_only')"><span class="lucide-mail mr-0.5 inline-block size-3.5 align-[-2px]" /><span class="tabular">{{ row.email }}</span></button>
-          <button v-if="row.unreachable" type="button" class="rounded-full bg-surface-amber-2 px-2 py-0.5 text-xs text-ink-amber-8 hover:bg-surface-amber-3" data-testid="bc-lists-unreach" @click.stop="open(row, 'unreachable')">{{ row.unreachable }} can't be reached</button>
+          <span title="People who get it by email (no WhatsApp)" data-testid="bc-lists-email"><span class="lucide-mail mr-0.5 inline-block size-3.5 align-[-2px]" /><span class="tabular">{{ row.email }}</span></span>
         </span>
       </template>
       <template #cell-last="{ row }">
@@ -118,12 +111,8 @@ function create() {
         <button v-else-if="row.last" type="button" class="whitespace-nowrap text-sm text-ink-gray-8 hover:underline" @click.stop="router.push(`/broadcasts/report/${row.last.requestId}`)">{{ fmtDate(row.last.at) }}</button>
         <span v-else class="text-ink-gray-5">Never</span>
       </template>
-      <template #cell-action="{ row }">
-        <Button v-if="!row.next" size="sm" label="Send broadcast" :disabled="!row.canReceive" data-testid="bc-lists-send" @click.stop="send(row)" />
-      </template>
     </DataTable>
     </template>
-    <SendDialog v-if="sender" v-model:open="sendOpen" :list-id="sendList" />
 
     <Dialog v-model:open="newOpen" size="md" data-testid="bc-new-dialog">
       <template #title><h3 class="text-xl font-semibold text-ink-gray-9">New broadcast list</h3></template>

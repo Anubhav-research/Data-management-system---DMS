@@ -2,16 +2,19 @@
 // One broadcast list (PROMPT_BROADCAST.md §5.2; BROADCAST V2). Header: name, description, how people get in (Directly /
 // With approval), who made it and when. Admin: Send broadcast, and "⋯" with Edit list · Duplicate · Delete list (Delete
 // only with no broadcast scheduled; a soft delete, logged).
-// People: only the viewer's clients (IS: own; seniors: their team; Admin: all). Chips with counts: All · WhatsApp ·
-// Email only · Can't be reached · Opted out · Waiting for approval. Each row shows the WhatsApp number and the email
-// (masked) and why one can't be used; "Add in Data" opens that person's Contact. A client who leaves (Pool, Junk,
-// Unassigned, an investor now) is taken out of every list by itself, so there is no "not your client" or "junk" row.
-// Remove: Admin, or whoever works with the client.
+// People: only the viewer's clients (IS: own; seniors: their team; Admin: all), found by name, Client ID or mobile
+// number; TL and above also by client owner (22 Dec 2026: no filter chips, no request banner and no link to the request:
+// requests are in Broadcasts → Requests). Each row shows the WhatsApp numbers and emails the person gets broadcasts on
+// (masked, picked when they were added) and why one can't be used; people waiting for approval say so and who has the
+// request; once it is approved they are an ordinary row, once rejected they are gone. A client who leaves (Pool, Junk,
+// Unassigned, an investor now) is taken out of every list by itself.
+// Tick people (Admin, or whoever works with the client; not people waiting for approval) and use the bar: one ticked:
+// Update (which numbers and emails, no approval) and Remove; more than one: Remove. Send broadcast is only here.
 import { ref, computed, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { Button, Dialog, Dropdown, FormControl, dialog, toast } from 'frappe-ui'
+import { useRouter } from 'vue-router'
+import { Button, Checkbox, Dialog, Dropdown, FormControl, dialog, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
-import { listById, canSeeList, canManageList, canSend, canRemoveRow, listRows, editList, duplicateList, deleteList, removeMembers, scheduledOf, activeMembers, addRequestsFor, isMyAddTurn } from '@/services/broadcasts'
+import { listById, canSeeList, canManageList, canSend, canRemoveRow, changeMemberTo, memberChoices, listRows, editList, duplicateList, deleteList, removeMembers, scheduledOf, activeMembers } from '@/services/broadcasts'
 import { ADD_MODES, addModeOf, WA_NOTES, EMAIL_NOTES } from '@mh/core-ui/broadcast/rules.js'
 import { istLong } from '@mh/core-ui/broadcast/time.js'
 import { fmtDate, maskPhoneX } from '@/utils/format'
@@ -20,9 +23,11 @@ import PageHeader from '@/components/PageHeader.vue'
 import DataTable from '@/components/DataTable.vue'
 import Invalid from './Invalid.vue'
 import SendDialog from '@/components/broadcast/SendDialog.vue'
+import ContactChips from '@/components/broadcast/ContactChips.vue'
+import PersonSelect from '@mh/core-ui/components/PersonSelect.vue'
 
 const props = defineProps({ id: String })
-const db = useDb(); const route = useRoute(); const router = useRouter()
+const db = useDb(); const router = useRouter()
 const showMode = computed(() => db.me?.role !== 'IS') // an IS is not shown how people get in (21 Dec 2026)
 const list = computed(() => listById(props.id))
 const visible = computed(() => !!list.value && canSeeList(list.value))
@@ -32,45 +37,34 @@ const approval = computed(() => addModeOf(list.value) === 'approval')
 const userOf = (id) => db.userById(id)
 const withId = (id) => (userOf(id) ? `${userOf(id).name} (${userOf(id).mhf_id})` : 'Someone')
 
-// ---- people and chips
+// ---- people
 const all = computed(() => (visible.value ? listRows(list.value.id) : []))
-const CHIPS = [
-  { key: '', label: 'All', test: (r) => !r.pending },
-  { key: 'wa', label: 'WhatsApp', test: (r) => r.category === 'wa' },
-  { key: 'email_only', label: 'Email only', test: (r) => r.category === 'email_only' },
-  { key: 'unreachable', label: "Can't be reached", test: (r) => r.category === 'unreachable' },
-  { key: 'opted_out', label: 'Opted out', test: (r) => r.category === 'opted_out' },
-  { key: 'pending', label: 'Waiting for approval', test: (r) => r.pending, optional: true },
-]
-const filter = computed({ get: () => (CHIPS.some((c) => c.key === route.query.filter) ? route.query.filter : ''), set: (v) => router.replace({ query: { ...route.query, filter: v || undefined } }) })
-const counts = computed(() => Object.fromEntries(CHIPS.map((c) => [c.key, all.value.filter(c.test).length])))
-const chips = computed(() => CHIPS.filter((c) => !c.optional || counts.value[c.key] || filter.value === c.key || approval.value))
 const q = ref('')
+const digits = (t) => t.replace(/\D/g, '')
+// TL and above: the client owner, searchable by name or employee ID and grouped by team
+const sup = computed(() => db.me?.role !== 'IS')
+const owners = computed(() => [...new Map(all.value.filter((r) => r.owner).map((r) => [r.owner, r.ownerName])).entries()].map(([id, name]) => db.userById(id) || { id, name }).sort((a, b) => a.name.localeCompare(b.name)))
+const owner = ref('')
+const ofOwner = computed(() => all.value.filter((r) => !owner.value || r.owner === owner.value))
+const shownWaiting = computed(() => ofOwner.value.filter((r) => r.pending).length) // the count line follows the owner picked
+const shownIn = computed(() => ofOwner.value.length - shownWaiting.value)
 const rows = computed(() => {
-  const c = CHIPS.find((x) => x.key === filter.value); const t = q.value.trim().toLowerCase()
-  return all.value.filter(c.test).filter((r) => !t || `${r.name} ${r.clientCode} ${r.number} ${r.email}`.toLowerCase().includes(t)).map((r) => ({ ...r, id: r.rowId }))
+  const t = q.value.trim().toLowerCase(); const d = digits(t)
+  return ofOwner.value.filter((r) => !t || `${r.name} ${r.clientCode}`.toLowerCase().includes(t) || (d.length >= 3 && r.numbers.some((x) => digits(x.number).includes(d))))
+    .map((r) => ({ ...r, id: r.rowId }))
 })
 const scopeNote = computed(() => (manage.value ? '' : db.me?.role === 'IS' ? 'Only your own clients are shown.' : "Only your team's clients are shown."))
-const amber = (r) => ['unreachable'].includes(r.category)
-const rowClass = (r) => (amber(r) ? 'bg-surface-amber-1 [&>td:first-child]:border-l-[3px] [&>td:first-child]:border-l-outline-amber-3' : r.pending ? 'text-ink-gray-6' : '')
-const CAT = {
-  wa: { text: 'WhatsApp', cls: 'bg-surface-green-1 text-ink-green-7' },
-  email_only: { text: 'Email only', cls: 'bg-surface-blue-1 text-ink-blue-7' },
-  unreachable: { text: "Can't be reached", cls: 'bg-surface-amber-2 text-ink-amber-8' },
-  opted_out: { text: 'Opted out', cls: 'bg-surface-gray-2 text-ink-gray-7' },
-  pending: { text: 'Waiting for approval', cls: 'bg-surface-gray-2 text-ink-gray-7' },
-}
 const columns = [
-  { key: 'name', label: 'Name', width: '220px' }, { key: 'owner', label: 'Client owner' }, { key: 'status', label: 'Gets broadcasts by' },
-  { key: 'wa', label: 'WhatsApp', width: '200px' }, { key: 'email', label: 'Email', width: '220px' }, { key: 'addedBy', label: 'Added by' }, { key: 'remove', label: '' },
+  { key: 'name', label: 'Name', width: '240px' }, { key: 'owner', label: 'Client owner' },
+  { key: 'wa', label: 'WhatsApp', width: '210px' }, { key: 'email', label: 'Email', width: '230px' }, { key: 'addedBy', label: 'Added by' },
 ]
-function openData(r) { router.push({ path: `/record/${r.clientId}`, query: { tab: 'data', person: r.memberKey, section: 'contact' } }) }
-const optText = (r) => (r.optedOutSource === 'STOP reply' ? 'Replied STOP' : r.optedOutSource === 'Email unsubscribe' ? 'Unsubscribed by email' : 'Asked not to get them')
-
-// ---- remove
+const noteCls = (note) => (note === 'duplicate' ? 'text-ink-gray-5' : 'text-ink-amber-8')
+// ---- the people ticked: Update (one) and Remove
 const removable = (r) => !r.pending && canRemoveRow({ clientId: r.clientId, memberKey: r.memberKey })
 const selection = ref([])
-watch(filter, () => { selection.value = [] })
+watch([q, owner], () => { selection.value = [] })
+const picked = computed(() => all.value.filter((r) => selection.value.includes(r.rowId)))
+const tick = (r) => { selection.value = selection.value.includes(r.rowId) ? selection.value.filter((x) => x !== r.rowId) : [...selection.value, r.rowId] }
 function remove(ids, done) {
   const n = ids.length
   dialog.confirm({
@@ -85,16 +79,22 @@ function removeSelected() {
   remove(ok, () => { selection.value = [] })
 }
 
+// ---- update where a person gets broadcasts
+const chg = ref({ open: false, row: null, options: null, to: null, was: '', error: '' })
+function startUpdate() {
+  const r = picked.value[0]; if (picked.value.length !== 1 || !r) return
+  const c = memberChoices(list.value.id, r.rowId); if (!c) return
+  chg.value = { open: true, row: r, options: c, to: { wa: [...c.picked.wa], email: [...c.picked.email] }, was: JSON.stringify(c.picked), error: '' }
+}
+const changed = computed(() => !!chg.value.to && JSON.stringify(chg.value.to) !== chg.value.was)
+function saveChange() {
+  try { changeMemberTo(list.value.id, chg.value.row.rowId, chg.value.to); chg.value.open = false; selection.value = []; toast.success(`Updated where ${chg.value.row.name} gets broadcasts`) } catch (e) { chg.value.error = e.message }
+}
+
 // ---- header actions (Admin)
 const edit = ref({ open: false, name: '', description: '', addMode: 'direct', error: '' })
 function startEdit() { edit.value = { open: true, name: list.value.name, description: list.value.description || '', addMode: addModeOf(list.value), error: '' } }
-const waitingNow = computed(() => counts.value.pending)
-// Requests to add people to this list: the ones waiting for me (to review) and my own (to follow), opened in the
-// Requests tab's drawer, where the approver approves or rejects (the list page only shows who is waiting)
-const forMe = computed(() => addRequestsFor('approve').filter((r) => r.listId === list.value?.id))
-const mineWaiting = computed(() => addRequestsFor('mine').filter((r) => r.listId === list.value?.id && r.status === 'Pending' && !isMyAddTurn(r)))
-const openRequest = (rid) => router.push({ path: '/broadcasts', query: { tab: 'requests', request: rid } })
-const myTurn = (r) => forMe.value.some((x) => x.id === r.requestId)
+const waitingNow = computed(() => all.value.filter((r) => r.pending).length)
 function saveEdit() {
   try { editList(list.value.id, { name: edit.value.name, description: edit.value.description, addMode: edit.value.addMode }); edit.value.open = false; toast.success('Saved') } catch (e) { edit.value.error = e.message }
 }
@@ -135,73 +135,81 @@ const everyone = computed(() => (visible.value ? activeMembers(list.value.id).le
       <p class="mt-0.5 text-sm text-ink-gray-5">Made by {{ withId(list.ownerId) }} on {{ fmtDate(list.createdAt) }}<template v-if="showMode"> · {{ ADD_MODES.find((m) => m.key === addModeOf(list)).hint }}</template></p>
       <p v-if="next" class="mt-1 text-sm text-ink-violet-7" data-testid="bc-list-scheduled">A broadcast to this list goes on {{ istLong(next.scheduledAt) }}.</p>
     </div>
-    <div v-if="forMe.length || mineWaiting.length" class="space-y-1.5 border-b bg-surface-amber-1 px-5 py-2.5" data-testid="bc-list-requests">
-      <div v-for="r in forMe" :key="r.id" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-base text-ink-gray-8">
-        <span class="lucide-user-check size-4 text-ink-amber-8" />
-        <span><b class="font-medium">{{ userOf(r.requestedBy)?.name }}</b> asks to add {{ r.people.length }} {{ r.people.length === 1 ? 'person' : 'people' }} to this list. It's waiting for you.</span>
-        <Button size="sm" variant="solid" label="Review" data-testid="bc-list-review" @click="openRequest(r.id)" />
-      </div>
-      <div v-for="r in mineWaiting" :key="r.id" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-base text-ink-gray-8">
-        <span class="lucide-hourglass size-4 text-ink-gray-6" />
-        <span>Your request to add {{ r.people.length }} {{ r.people.length === 1 ? 'person' : 'people' }} is with <b class="font-medium">{{ userOf(r.approverId)?.name || 'your senior' }}</b>.</span>
-        <Button size="sm" label="View request" data-testid="bc-list-myrequest" @click="openRequest(r.id)" />
-      </div>
-    </div>
-    <div class="flex flex-wrap items-center gap-2 px-5 pt-3" role="group" aria-label="Show">
-      <button v-for="c in chips" :key="c.key" type="button" class="rounded-full border px-2.5 py-0.5 text-sm"
-        :class="filter === c.key ? 'border-outline-gray-5 bg-surface-gray-3 text-ink-gray-9' : 'border-outline-gray-2 text-ink-gray-7 hover:bg-surface-gray-2'"
-        :aria-pressed="filter === c.key" :data-testid="`bc-chip-${c.key || 'all'}`" @click="filter = c.key">{{ c.label }} <span class="tabular text-ink-gray-5">{{ counts[c.key] }}</span></button>
-      <span v-if="scopeNote" class="text-sm text-ink-gray-5" data-testid="bc-list-scope">{{ scopeNote }}</span>
-      <div class="ml-auto flex h-7 w-full items-center gap-1.5 rounded bg-surface-gray-2 px-2 sm:w-60">
+    <div class="flex flex-wrap items-center gap-3 px-5 pt-3">
+      <div class="flex h-7 w-full items-center gap-1.5 rounded bg-surface-gray-2 px-2 sm:w-80">
         <span class="lucide-search size-3.5 shrink-0 text-ink-gray-5" />
-        <input v-model="q" placeholder="Search name or Client ID" class="w-full border-0 bg-transparent px-0 text-base placeholder:text-ink-gray-4 focus:ring-0" />
+        <input v-model="q" placeholder="Search name, Client ID or mobile number" class="w-full border-0 bg-transparent px-0 text-base placeholder:text-ink-gray-4 focus:ring-0" data-testid="bc-people-search" />
       </div>
+      <div v-if="sup && owners.length > 1" class="w-full sm:w-56"><PersonSelect v-model="owner" :people="owners" :users="db.users" :all-label="manage ? 'Every client owner' : 'Everyone in my team'" :me-id="db.sessionUserId" aria-label="Client owner" data-testid="bc-people-owner" /></div>
+      <span class="text-sm text-ink-gray-5" data-testid="bc-list-count">{{ shownIn }} {{ shownIn === 1 ? 'person' : 'people' }}<template v-if="shownWaiting"> · {{ shownWaiting }} waiting for approval</template></span>
+      <span v-if="scopeNote" class="text-sm text-ink-gray-5 sm:ml-auto" data-testid="bc-list-scope">{{ scopeNote }}</span>
     </div>
 
     <!-- phone: cards -->
     <ul class="mt-3 divide-y divide-outline-gray-1 border-t sm:hidden" data-testid="bc-people-cards">
-      <li v-for="r in rows" :key="r.id" class="flex items-start gap-3 px-4 py-3" :class="amber(r) && 'border-l-[3px] border-l-outline-amber-3 bg-surface-amber-1'" @click="router.push(`/record/${r.clientId}`)">
+      <li v-for="r in rows" :key="r.id" class="flex items-start gap-3 px-4 py-3" @click="router.push(`/record/${r.clientId}`)">
+        <span class="w-4 shrink-0 pt-0.5" @click.stop><Checkbox v-if="removable(r)" :model-value="selection.includes(r.rowId)" :aria-label="`Tick ${r.name}`" @update:model-value="tick(r)" /></span>
         <div class="min-w-0 flex-1">
-          <div class="flex items-center justify-between gap-2"><span class="truncate text-base text-ink-gray-9">{{ r.name }} <span class="text-ink-gray-5">· {{ r.relation }}</span></span><span class="shrink-0 rounded-full px-2 py-0.5 text-xs" :class="CAT[r.category].cls">{{ CAT[r.category].text }}</span></div>
+          <div class="flex items-center justify-between gap-2"><span class="truncate text-base text-ink-gray-9">{{ r.name }} <span class="text-ink-gray-5">· {{ r.relation }}</span></span><span v-if="r.pending" class="shrink-0 rounded-full bg-surface-amber-2 px-2 py-0.5 text-xs text-ink-amber-8">Waiting for approval</span></div>
           <div class="text-sm text-ink-gray-6"><span class="tabular">{{ r.clientCode }}</span> · {{ r.ownerName }}</div>
-          <div class="truncate text-sm tabular text-ink-gray-6">{{ r.number ? maskPhoneX(r.number) : 'No WhatsApp' }} · {{ r.email ? maskEmail(r.email) : 'No email' }}</div>
-          <div v-if="r.pending" class="mt-0.5 text-sm text-ink-gray-6">With {{ userOf(r.approverId)?.name || '-' }} for approval · <button type="button" class="font-medium text-ink-gray-8 underline" @click.stop="openRequest(r.requestId)">{{ myTurn(r) ? 'Review' : 'View request' }}</button></div>
-          <button v-if="amber(r)" type="button" class="mt-1 text-sm font-medium text-ink-amber-8 underline" @click.stop="openData(r)">Add in Data</button>
+          <div class="truncate text-sm tabular text-ink-gray-6">{{ [...r.numbers.map((x) => maskPhoneX(x.number)), ...r.emails.map((x) => maskEmail(x.email))].join(' · ') || 'No WhatsApp number or email' }}</div>
+          <div v-if="r.pending" class="mt-0.5 text-sm text-ink-gray-6">With {{ userOf(r.approverId)?.name || '-' }}</div>
         </div>
-        <button v-if="removable(r)" type="button" class="shrink-0 text-sm text-ink-red-6" @click.stop="remove([r.rowId])">Remove</button>
       </li>
-      <li v-if="!rows.length" class="px-4 py-10 text-center text-sm text-ink-gray-6">Nobody here.</li>
+      <li v-if="!rows.length" class="px-4 py-10 text-center text-sm text-ink-gray-6">{{ q || owner ? 'Nobody matches.' : 'Nobody here.' }}</li>
     </ul>
-    <DataTable v-model:selection="selection" class="mt-3 hidden sm:flex" :columns="columns" :rows="rows" :selectable="rows.some(removable)" :row-class="rowClass"
-      :empty-text="filter ? 'Nobody here.' : 'Nobody in this list yet. Pick clients on a client list and use ⋯ → Add to broadcast list.'" data-testid="bc-people-table" @row-click="(r) => router.push(`/record/${r.clientId}`)">
-      <template #cell-name="{ row }"><span class="block leading-tight"><span class="block truncate text-ink-gray-9">{{ row.name }}</span><span class="block text-xs text-ink-gray-5">{{ row.relation }} · <span class="tabular">{{ row.clientCode }}</span></span></span></template>
-      <template #cell-owner="{ row }"><span class="block leading-tight"><span class="block text-ink-gray-8">{{ row.ownerName }}</span><span class="block text-xs tabular text-ink-gray-5">{{ userOf(row.owner)?.mhf_id }}</span></span></template>
-      <template #cell-status="{ row }">
-        <span class="block leading-tight" :data-category="row.category" data-testid="bc-person-cat">
-          <span class="whitespace-nowrap rounded-full px-2 py-0.5 text-xs" :class="CAT[row.category].cls">{{ CAT[row.category].text }}</span>
-          <span v-if="row.pending" class="mt-0.5 block text-xs text-ink-gray-5">With {{ userOf(row.approverId)?.name || '-' }} · <button type="button" class="font-medium text-ink-gray-8 underline" data-testid="bc-person-review" @click.stop="openRequest(row.requestId)">{{ myTurn(row) ? 'Review' : 'View request' }}</button></span>
-          <span v-else-if="row.category === 'opted_out'" class="mt-0.5 block text-xs text-ink-gray-5">{{ optText(row) }}</span>
+    <!-- phone: the bar for the people ticked -->
+    <div v-if="selection.length" class="fixed inset-x-3 bottom-3 z-20 flex items-center gap-2 rounded-6 bg-surface-elevation-2 px-3 py-2 shadow-2xl sm:hidden" data-testid="bc-people-bar">
+      <span class="flex-1 text-base text-ink-gray-9">{{ selection.length }} selected</span>
+      <Button v-if="selection.length === 1" icon-left="lucide-pencil" label="Update" @click="startUpdate" />
+      <Button variant="solid" theme="red" icon-left="lucide-user-minus" label="Remove" @click="removeSelected" />
+      <Button variant="ghost" icon="lucide-x" aria-label="Clear selection" @click="selection = []" />
+    </div>
+    <DataTable v-model:selection="selection" class="mt-3 hidden sm:flex" :columns="columns" :rows="rows" :selectable="rows.some(removable)" :can-select="removable" :row-class="(r) => (r.pending ? 'text-ink-gray-6' : '')"
+      :empty-text="q || owner ? 'Nobody matches.' : 'Nobody in this list yet. Pick clients on a client list and use ⋯ → Add to broadcast list.'" data-testid="bc-people-table" @row-click="(r) => router.push(`/record/${r.clientId}`)">
+      <template #cell-name="{ row }">
+        <span class="block leading-tight">
+          <span class="flex items-center gap-1.5"><span class="truncate text-ink-gray-9">{{ row.name }}</span><span v-if="row.pending" class="shrink-0 rounded-full bg-surface-amber-2 px-1.5 text-2xs text-ink-amber-8" data-testid="bc-person-waiting">Waiting for approval</span></span>
+          <span class="block text-xs text-ink-gray-5">{{ row.relation }} · <span class="tabular">{{ row.clientCode }}</span></span>
         </span>
       </template>
+      <template #cell-owner="{ row }"><span class="block leading-tight"><span class="block text-ink-gray-8">{{ row.ownerName }}</span><span class="block text-xs tabular text-ink-gray-5">{{ userOf(row.owner)?.mhf_id }}</span></span></template>
       <template #cell-wa="{ row }">
-        <span class="block leading-tight" data-testid="bc-person-wa">
-          <span v-if="row.number" class="block tabular text-ink-gray-7">{{ maskPhoneX(row.number) }}</span>
-          <span v-if="row.waNote" class="block text-xs" :class="row.waNote === 'duplicate' ? 'text-ink-gray-5' : 'text-ink-amber-8'">{{ WA_NOTES[row.waNote] }}</span>
+        <span class="block space-y-0.5 leading-tight" data-testid="bc-person-wa">
+          <span v-for="x in row.numbers" :key="x.number" class="block"><span class="tabular text-ink-gray-7">{{ maskPhoneX(x.number) }}</span><span v-if="x.note" class="block text-xs" :class="noteCls(x.note)">{{ WA_NOTES[x.note] }}</span></span>
+          <span v-if="!row.numbers.length" class="text-ink-gray-4">-</span>
         </span>
       </template>
       <template #cell-email="{ row }">
-        <span class="block leading-tight" data-testid="bc-person-email">
-          <span v-if="row.email" class="block truncate text-ink-gray-7">{{ maskEmail(row.email) }}</span>
-          <span v-if="row.emailNote" class="block text-xs" :class="row.emailNote === 'duplicate' ? 'text-ink-gray-5' : row.category === 'unreachable' ? 'text-ink-amber-8' : 'text-ink-gray-5'">{{ EMAIL_NOTES[row.emailNote] }}</span>
-          <button v-if="amber(row)" type="button" class="text-xs font-medium text-ink-amber-8 underline" @click.stop="openData(row)">Add in Data</button>
+        <span class="block space-y-0.5 leading-tight" data-testid="bc-person-email">
+          <span v-for="x in row.emails" :key="x.email" class="block"><span class="block truncate text-ink-gray-7">{{ maskEmail(x.email) }}</span><span v-if="x.note" class="block text-xs" :class="noteCls(x.note)">{{ EMAIL_NOTES[x.note] }}</span></span>
+          <span v-if="!row.emails.length" class="text-ink-gray-4">-</span>
         </span>
       </template>
-      <template #cell-addedBy="{ row }"><span class="block leading-tight"><span class="block text-ink-gray-8">{{ userOf(row.addedBy)?.name || '-' }}</span><span class="block text-xs text-ink-gray-5">{{ fmtDate(row.addedAt) }}</span></span></template>
-      <template #cell-remove="{ row }"><span><button v-if="removable(row)" type="button" class="rounded-4 px-1.5 py-0.5 text-sm text-ink-red-6 hover:bg-surface-red-1" :aria-label="`Remove ${row.name}`" data-testid="bc-person-remove" @click.stop="remove([row.rowId])">Remove</button></span></template>
-      <template #bulk><Button variant="solid" theme="red" icon-left="lucide-user-minus" label="Remove selected" data-testid="bc-remove-selected" @click="removeSelected" /></template>
+      <template #cell-addedBy="{ row }">
+        <span class="block leading-tight"><span class="block text-ink-gray-8">{{ userOf(row.addedBy)?.name || '-' }}</span>
+          <span v-if="row.pending" class="block text-xs text-ink-gray-5" data-testid="bc-person-with">With {{ userOf(row.approverId)?.name || '-' }}</span>
+          <span v-else class="block text-xs text-ink-gray-5">{{ fmtDate(row.addedAt) }}</span></span>
+      </template>
+      <template #bulk>
+        <Button v-if="selection.length === 1" icon-left="lucide-pencil" label="Update" data-testid="bc-update-selected" @click="startUpdate" />
+        <Button variant="solid" theme="red" icon-left="lucide-user-minus" label="Remove" data-testid="bc-remove-selected" @click="removeSelected" />
+      </template>
     </DataTable>
 
     <SendDialog v-if="sender" v-model:open="sendOpen" :list-id="list.id" />
+    <Dialog v-model:open="chg.open" size="md" data-testid="bc-change-dialog">
+      <template #title>
+        <h3 class="text-xl font-semibold text-ink-gray-9">Update where {{ chg.row?.name }} gets broadcasts</h3>
+        <p class="mt-0.5 text-base text-ink-gray-6">In the list <b class="font-medium text-ink-gray-8">{{ list.name }}</b></p>
+      </template>
+      <div class="space-y-3">
+        <ContactChips v-if="chg.options" v-model="chg.to" :options="chg.options" :name="chg.row?.name" />
+        <p class="text-sm text-ink-gray-6">Tap a number or an email to pick it. Every broadcast to this list goes to each one picked. To add a number or an email, add it in Data first.</p>
+        <p v-if="chg.error" class="text-sm text-ink-red-7" data-testid="bc-change-error">{{ chg.error }}</p>
+      </div>
+      <template #actions><div class="flex justify-end gap-2"><Button label="Cancel" @click="chg.open = false" /><Button variant="solid" label="Save" :disabled="!changed" data-testid="bc-change-save" @click="saveChange" /></div></template>
+    </Dialog>
     <Dialog v-model:open="edit.open" size="md" data-testid="bc-edit-dialog">
       <template #title><h3 class="text-xl font-semibold text-ink-gray-9">Edit list</h3></template>
       <div class="space-y-3">
