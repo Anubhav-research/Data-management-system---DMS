@@ -3,7 +3,7 @@
 // The websites reach it only through their own /meet proxy, which adds the website's key. The real integration replaces
 // this service behind the same routes; neither website changes.
 //
-// Data separation (compliance split, PROMPT_MEETINGS_V2 §16): a bulk meet itself (type, topic, date, links, audience, who
+// Data separation (compliance split, docs/MEETINGS_V3_REPORT.md): a bulk meet itself (type, topic, date, links, audience, who
 // can invite, its messages and schedule) and the company settings are company data that both websites read. The employee
 // directory holds employees only. Registrations and 1-1 meetings are tagged with the website whose key created them, and
 // each website only ever gets its own back. Stats are counts only, never names. Console page: http://localhost:4106/
@@ -34,7 +34,7 @@ let db = migrate(readJson(FILE, null) || fresh())
 const save = () => writeJson(FILE, db)
 save()
 
-// ---- the demo clock (PROMPT_MEETINGS_V3 §13.2, DECISION-MEET-23): one shared offset, DEMO_MODE only. Both websites read it
+// ---- the demo clock (docs/MEETINGS_V3_REPORT.md, DECISION-MEET-23): one shared offset, DEMO_MODE only. Both websites read it
 // and shift their own browser clock; this service shifts its own, so registration closing, "live" and attendance agree.
 const DEMO = String(env.DEMO_MODE || '').toLowerCase() === 'true'
 const RealDate = Date
@@ -45,7 +45,7 @@ globalThis.Date = class extends RealDate {
   static now() { return realNow() + offset() }
 }
 
-/** V1 ("monthly meet") data → V2 bulk meets (PROMPT_MEETINGS_V2 §17). Runs once; safe to run again. */
+/** V1 ("monthly meet") data → V2 bulk meets (docs/MEETINGS_V3_REPORT.md). Runs once; safe to run again. */
 function migrate(d) {
   if (d.version === 2) return d
   for (const m of d.meets || []) {
@@ -203,7 +203,7 @@ function createBulkMeet(req, b) {
     meetId: nextId('BM'), meetingNumber, passcode: passcodeOf(digits(6)), type: str(b.type, 30), topic: str(b.topic, 160), start, duration,
     hostedBy: str(b.hostedBy, 120), speakers: str(b.speakers, 300), agenda: String(b.agenda ?? '').slice(0, 1500), audience: b.audience,
     whoCanInvite: cleanWho(b.whoCanInvite), registrationClosesAt: closes, status: 'scheduled', cancelReason: null,
-    allowCommonLink: !!b.allowCommonLink, // PROMPT_MEETINGS_V3 §8.2, DECISION-MEET-22 (default off, confirm)
+    allowCommonLink: !!b.allowCommonLink, // docs/MEETINGS_V3_REPORT.md, DECISION-MEET-22 (default off, confirm)
     messages: cleanMessages(b.messages), schedule: cleanSchedule(b.schedule || []),
     hostStartLink: `https://zoom.example/s/${meetingNumber}?zak=${token(20)}`, commonJoinLink: `https://zoom.example/j/${meetingNumber}`,
     createdBy: str(b.createdBy || req.headers['x-actor'], 120), createdSite: req.site, createdAt: Date.now(), updatedAt: Date.now(),
@@ -586,7 +586,7 @@ serve({
     ['PUT', /^\/meet\/settings$/, api(async (req) => putSettings(req, await readBody(req)))],
     ['PUT', /^\/meet\/directory$/, api(async (req) => putDirectory(req, await readBody(req)))],
     ['GET', /^\/meet\/directory$/, api(async (req) => getDirectory(req))],
-    // ---- contract: free/busy of company calendars (PROMPT_MEETINGS_V3 §6.2, §12; optional) ----
+    // ---- contract: free/busy of company calendars (docs/MEETINGS_V3_REPORT.md; optional) ----
     ['POST', /^\/meet\/free-busy$/, api(async (req) => { const b = await readBody(req); const from = num(b.from); const to = num(b.to); const out = {}; for (const e of [].concat(b.emails || [])) out[e] = ((db.freeBusy || {})[String(e).toLowerCase()] || []).filter((x) => x.from < to && x.to > from).map(({ from: f, to: t }) => ({ from: f, to: t })); return { busy: out } })],
     // ---- V3 §13.2: the demo clock and its meet shortcuts (DEMO_MODE only; Admin of either website) ----
     ['GET', /^\/meet\/clock$/, api(async () => ({ demo: DEMO, offsetMs: offset(), now: Date.now(), realNow: realNow(), setBy: db.clock?.setBy || null }))],

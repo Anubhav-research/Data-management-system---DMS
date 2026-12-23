@@ -1,4 +1,4 @@
-// Reference ID, Social links, Find any client, Family tags (PROMPT_SEARCH_TAGS_DATA.md). Phase by phase:
+// Reference ID, Social links, Find any client, Family tags (docs/SEARCH_TAGS_DATA.md). Phase by phase:
 //   ST-REF-xx  Phase 1, Referred by (Client ID)
 //   ST-SOC-xx  Phase 2, Social and website links
 //   ST-SRCH-xx Phase 3, Find any client

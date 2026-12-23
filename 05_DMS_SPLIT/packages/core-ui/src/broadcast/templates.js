@@ -1,4 +1,4 @@
-// The Broadcast templates each website starts with (PROMPT_BROADCAST.md §12). Admin keeps them in Settings → Templates →
+// The Broadcast templates each website starts with (docs/BROADCAST_V2.md). Admin keeps them in Settings → Templates →
 // WhatsApp → Broadcast afterwards. Only Meta-approved and compliance-approved ones can be picked (DECISION-BC-02).
 // BROADCAST V2: each template also has an email (subject and body) for people reached by email; same variables.
 const T0 = Date.UTC(2026, 11, 1, 5, 30) // 1 Dec 2026, 11:00 am IST

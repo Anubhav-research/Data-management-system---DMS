@@ -1,5 +1,5 @@
 <script setup>
-// Find a client: the results list (PROMPT_SEARCH_TAGS_DATA.md §4), used by both websites' search field.
+// Find a client: the results list (docs/SEARCH_TAGS_DATA.md), used by both websites' search field.
 // Only draws what it is given: the options (recent searches, or result rows grouped by section with "Show all n in …").
 import { Badge } from 'frappe-ui'
 import { markParts } from '../clients/search.js'

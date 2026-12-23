@@ -37,7 +37,7 @@ const allNumbers = computed(() => book.value.flatMap((b) => b.numbers.map((n) =>
 function callClick(open) { if (allNumbers.value.length === 1) dial(allNumbers.value[0].n, allNumbers.value[0].name) } // single number dials directly (D04 §2.1)
 const tagClass = (t) => (t === 'PRIMARY' ? 'border-outline-blue-3 bg-surface-blue-1 text-ink-blue-7' : 'border-outline-gray-2 bg-surface-gray-1 text-ink-gray-6')
 
-// Group member rows (PROMPT_BROADCAST.md §4.4; V2): the name and a
+// Group member rows (docs/BROADCAST_V2.md; V2): the name and a
 // "⋯" (on hover; always shown on touch screens) with Add {name} to broadcast list… · Call · Send WhatsApp. Call and
 // Send WhatsApp keep their existing rules.
 const canBroadcast = computed(() => canAddFromRecord(c.value.id))

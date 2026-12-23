@@ -1,4 +1,4 @@
-// Meetings tests MT-01 … MT-25 (PROMPT_MEETINGS §16), BM-01 … BM-34 (PROMPT_MEETINGS_V2 §19, Addendum D), V3-01 … (PROMPT_MEETINGS_V3 §19),
+// Meetings tests MT-01 … MT-25 (docs/MEETINGS_V3_REPORT.md), BM-01 … BM-34 (docs/MEETINGS_V3_REPORT.md), V3-01 … (docs/MEETINGS_V3_REPORT.md),
 // plus MP-xx plumbing checks.
 // Needs `npm run dev:all`. Starts from a full reset. Tests for phases not built yet are not run (see PHASE below).
 // Website services are called through the dev-only window.__qa hook; the meeting service through each website's own
@@ -268,7 +268,7 @@ if (PHASE >= 2) {
   })
   const [kA, kB, kC, kD] = fam.keys
 
-  // (MP-07 "date to be announced" was V1 only: V2 marks interest on an event, PROMPT_MEETINGS_V2 §6.1)
+  // (MP-07 "date to be announced" was V1 only: V2 marks interest on an event, docs/MEETINGS_V3_REPORT.md)
   const meet2 = await call(pA, 'meetings', 'createBulkMeet', bm('QA December meet', Date.now() + 10 * DAY, 60))
 
   // ---- MT-03 (V2) interest on an event, then the Register dialog: 3 of 4 people (2 with email, 1 "No email")
@@ -1181,7 +1181,7 @@ if (PHASE >= 5) {
   }
 }
 
-// ================================================================ V3 Phase 1 (PROMPT_MEETINGS_V3 §19: V3-01 … V3-05)
+// ================================================================ V3 Phase 1 (docs/MEETINGS_V3_REPORT.md: V3-01 … V3-05)
 if (PHASE >= 2) {
   const H = 3600000
   const SAMPLES_V3 = path.join(QA_DIR, '..', 'services', 'meet-sim', 'samples')
@@ -1272,7 +1272,7 @@ if (PHASE >= 2) {
   await pOther.context().close()
 }
 
-// ================================================================ V3 Phase 2 (PROMPT_MEETINGS_V3 §19: V3-06 … V3-10, and the §5.6 migration)
+// ================================================================ V3 Phase 2 (docs/MEETINGS_V3_REPORT.md: V3-06 … V3-10, and the §5.6 migration)
 if (PHASE >= 2) {
   const H = 3600000
   const tidy = async () => { for (const m of (await api(SIM, 'GET', '/console/state')).data.meets.filter((x) => x.status === 'scheduled')) await sim(`/console/meets/${m.meetId}/cancel`, { reason: 'QA tidy-up', notice: { send: false } }) }
@@ -1489,7 +1489,7 @@ if (PHASE >= 2) {
     `V1 monthly event becomes the Bulk Meet event ${mig.v1}; a V1 copy beside one is closed as merged ${mig.merged}; event tick → Bulk Meet event ${mig.e1}; right-panel tick → ${mig.e2}; registration moved ${mig.moved} (attendance kept: ${mig.attendance}); the follow-up is plain again ${mig.oldClean}; old interest list gone ${mig.interestsGone}; second run changes nothing ${mig.again}`)
 }
 
-// ================================================================ V3 Phase 3 (PROMPT_MEETINGS_V3 §19: V3-11 … V3-14)
+// ================================================================ V3 Phase 3 (docs/MEETINGS_V3_REPORT.md: V3-11 … V3-14)
 if (PHASE >= 2) {
   const H = 3600000
   const pTL = await openAs(browser, P, 'MHF500004', problems, 'P-TL-v3')
@@ -1608,7 +1608,7 @@ if (PHASE >= 2) {
   await pTL.context().close()
 }
 
-// ================================================================ V3 Phase 4 (PROMPT_MEETINGS_V3 §19: V3-15 … V3-17)
+// ================================================================ V3 Phase 4 (docs/MEETINGS_V3_REPORT.md: V3-15 … V3-17)
 if (PHASE >= 2) {
   const H = 3600000
   const closeP4 = async (page) => { const x = page.locator('[data-testid=notifications-close]'); if (await x.isVisible().catch(() => false)) { await x.click(); await sleep(300) } }
@@ -1723,7 +1723,7 @@ if (PHASE >= 2) {
     `IS: event cell ${r17.cell}, no "ready" notice before Admin files it; Admin told "${(adminNote[0] || '').slice(0, 80)}"; added as "${name17}" (${doc17?.name}); John told: "${(told17[0]?.text || '').slice(0, 90)}", TL told ${toldTL}; dashboard "${watch.trim()}"; it plays in the Document Repository ${plays17 === 1}; the meet page opens for the IS ${isPage}; recording blocks in the client's event ${evRec}`)
 }
 
-// ================================================================ V3 Phase 5 (PROMPT_MEETINGS_V3 §19: V3-18, V3-19)
+// ================================================================ V3 Phase 5 (docs/MEETINGS_V3_REPORT.md: V3-18, V3-19)
 if (PHASE >= 2) {
   // ---- V3-18 wording: no "[wording TBD]" on any meetings screen; the new text is listed in docs/COPY_FOR_APPROVAL.md
   const TBD = /wording TBD|\bTBD\b|\[draft/i

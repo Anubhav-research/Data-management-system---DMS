@@ -1,5 +1,5 @@
 <script setup>
-// Referred by (PROMPT_SEARCH_TAGS_DATA.md §2): one Client ID per person. Empty: an input; Enter adds it, and so does the
+// Referred by (docs/SEARCH_TAGS_DATA.md): one Client ID per person. Empty: an input; Enter adds it, and so does the
 // Data tab's Save (the typed text is the Data tab's v-model:typed), as does the small Add beside it (23 Dec 2026). Filled:
 // a read-only chip "ID · name" (the name links to the referrer's record, only if the signed-in user may open it;
 // otherwise "Not one of your clients"). To change it, × first, confirm, then add another; no inline edit.
@@ -17,7 +17,7 @@ const error = ref('')
 watch(() => props.member?.key, () => { error.value = '' })
 const shownError = computed(() => error.value || props.saveError || '')
 
-// Junk is read-only for everyone, Admin too (PROMPT_SEARCH_TAGS_DATA.md §0.2)
+// Junk is read-only for everyone, Admin too (docs/SEARCH_TAGS_DATA.md)
 const locked = computed(() => props.disabled || props.client?.stage === 'Junk')
 const saved = computed(() => props.member?.referredBy || null)
 const view = computed(() => (saved.value ? lookupReference(saved.value.clientId) : null))

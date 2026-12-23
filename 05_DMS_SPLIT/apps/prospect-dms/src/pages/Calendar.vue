@@ -71,7 +71,7 @@ const entries = computed(() => {
     .filter((e) => e.end >= now || (e.allDay && e.start >= today)) // upcoming only (EVT-004)
     .filter((e) => { const c = e.clientId ? db.clientById(e.clientId) : null; return e.createdBy === u || e.attendees?.includes(u) || c?.assignedTo === u })
     .map((e) => ({ id: e.id, kind: 'event', e, title: e.title || e.type, type: e.type, color: EVENT_COLOR[e.type] || 'gray', start: e.start, end: e.end, allDay: e.allDay, clientId: e.clientId }))
-  // the company's bulk meet: one read-only block on the calendar of everyone in its "Who can invite" (PROMPT_MEETINGS_V2 §6.6)
+  // the company's bulk meet: one read-only block on the calendar of everyone in its "Who can invite" (docs/MEETINGS_V3_REPORT.md)
   const meets = visibleMeets().filter((m) => (m.status === 'scheduled' || m.status === 'live') && m.start + m.duration * 60000 >= now)
     .map((m) => {
       // DECISION-MEET-25 (default, confirm): this person's Bulk Meet events for the meet, grouped into the meet's one block

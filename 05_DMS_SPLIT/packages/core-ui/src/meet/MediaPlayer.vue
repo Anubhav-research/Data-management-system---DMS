@@ -1,5 +1,5 @@
 <script setup>
-// Meeting recording player (PROMPT_MEETINGS §8.4): the call player's controls (play/pause, seek, speed, time) for audio,
+// Meeting recording player (docs/MEETINGS_V3_REPORT.md): the call player's controls (play/pause, seek, speed, time) for audio,
 // the same controls in a video frame with full screen for video. The short-lived playback link is asked for on the first
 // play (`load`), so the website checks access and logs the play first. Download only when `canDownload` (Admin, MEET-02).
 import { ref, computed, onBeforeUnmount } from 'vue'

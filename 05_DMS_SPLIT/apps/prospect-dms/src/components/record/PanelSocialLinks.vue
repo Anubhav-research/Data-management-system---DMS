@@ -1,5 +1,5 @@
 <script setup>
-// Right panel (PROMPT_SEARCH_TAGS_DATA.md §3): one small icon per link the person has, each opening it in a new tab;
+// Right panel (docs/SEARCH_TAGS_DATA.md): one small icon per link the person has, each opening it in a new tab;
 // hovering shows the handle. Nothing at all when the person has no link. A dt/dd pair, for the panel's <dl> grids.
 import { computed } from 'vue'
 import { Tooltip } from 'frappe-ui'

@@ -1,5 +1,5 @@
 <script setup>
-// Settings → Broadcasts (Admin, PROMPT_BROADCAST.md §8.4): send window (IST), most people per broadcast, the provider's
+// Settings → Broadcasts (Admin, docs/BROADCAST_V2.md): send window (IST), most people per broadcast, the provider's
 // daily WhatsApp limit; and, in the demo only, the WhatsApp and email simulator. BROADCAST V2: only Admin
 // sends, so "Approval for TL and above" is gone. Each website keeps its own values. Defaults: packages/core-ui/src/broadcast/rules.js.
 // V3 §4: the company number that {advisor_phone} fills in (DECISION-BC-V3-04); the simulator shows Admin's test inbox

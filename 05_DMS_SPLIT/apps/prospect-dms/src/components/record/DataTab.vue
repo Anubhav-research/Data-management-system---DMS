@@ -54,7 +54,7 @@ function resetDraft() {
 }
 watch([personIdx, () => c.value.id], () => { panResult.value = ''; resetDraft(); openFilled() }, { immediate: true })
 
-// ---------- deep link (PROMPT_BROADCAST.md §3 "Open Data" / "Add in Data"): ?person=<key>&section=contact picks the
+// ---------- deep link (docs/BROADCAST_V2.md "Open Data" / "Add in Data"): ?person=<key>&section=contact picks the
 // person, opens that section and scrolls to it, then the two query keys are dropped (the tab stays)
 const route = useRoute(); const router = useRouter()
 function openFromQuery() {
@@ -133,7 +133,7 @@ function save() {
   const o = member.value, d = draft.value
   const ch = sensitiveChanges()
   // 1) apply non-sensitive changes immediately (DT-006)
-  // links: one clean URL each; logged one by one, without the URL (PROMPT_SEARCH_TAGS_DATA.md §3)
+  // links: one clean URL each; logged one by one, without the URL (docs/SEARCH_TAGS_DATA.md)
   for (const s of SOCIAL) if (d.extra?.[s.field] != null) d.extra[s.field] = cleanSocial(s.key, d.extra[s.field]).url || ''
   const noLinks = (m) => JSON.stringify({ ...m, extra: Object.fromEntries(Object.entries(m.extra || {}).filter(([k]) => !SOCIAL_FIELDS.includes(k))) })
   const linksBefore = Object.fromEntries(SOCIAL.map((s) => [s.field, o.extra?.[s.field] || '']))

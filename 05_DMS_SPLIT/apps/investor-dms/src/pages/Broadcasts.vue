@@ -1,5 +1,5 @@
 <script setup>
-// Broadcasts (PROMPT_BROADCAST.md §2, §5.1, §8, §9; BROADCAST V2). Tabs: Lists · Requests (count badge: add requests
+// Broadcasts (docs/BROADCAST_V2.md; BROADCAST V2). Tabs: Lists · Requests (count badge: add requests
 // waiting for me) · Sent.
 // Lists tab: every list of this website (V2: only Admin makes them; everyone adds their own clients). Each line counts
 // only the viewer's people (IS: own clients; seniors: their team; Admin: all): People (and how many wait for approval) ·

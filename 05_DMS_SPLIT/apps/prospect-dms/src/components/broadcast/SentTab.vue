@@ -1,5 +1,5 @@
 <script setup>
-// Broadcasts → Sent (PROMPT_BROADCAST.md §9; BROADCAST V2). Scheduled broadcasts first (Admin may cancel one), then one
+// Broadcasts → Sent (docs/BROADCAST_V2.md; BROADCAST V2). Scheduled broadcasts first (Admin may cancel one), then one
 // row per broadcast sent: List · Sent by · Sent at · People · WhatsApp (sent · delivered · read) · Email (sent ·
 // delivered · opened) · Failed (messages). Each IS sees every broadcast that reached their clients, with the figures of
 // their own clients only (seniors: their team; Admin: all), the same as the report, so every number opens the report on

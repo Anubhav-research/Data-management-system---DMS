@@ -75,7 +75,7 @@ const entries = computed(() => {
   const deals = db.deals
     .filter((d) => d.status === 'Scheduled' && d.end >= now && db.clientById(d.clientId)?.assignedTo === u)
     .map((d) => ({ id: d.id, kind: 'deal', d, title: `Deal: ${inr(d.total)} · ${clientName(db.clientById(d.clientId))}`, color: 'deal', start: d.start, end: d.end, allDay: d.allDay, clientId: d.clientId }))
-  // the company's bulk meet: one read-only block on the calendar of everyone in its "Who can invite" (PROMPT_MEETINGS_V2 §6.6)
+  // the company's bulk meet: one read-only block on the calendar of everyone in its "Who can invite" (docs/MEETINGS_V3_REPORT.md)
   const meets = visibleMeets().filter((m) => (m.status === 'scheduled' || m.status === 'live') && m.start + m.duration * 60000 >= now)
     .map((m) => {
       // DECISION-MEET-25 (default, confirm): this person's Bulk Meet events for the meet, grouped into the meet's one block

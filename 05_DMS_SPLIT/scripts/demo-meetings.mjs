@@ -1,4 +1,4 @@
-// npm run demo:meetings - fills both websites with meetings data that shows every state of PROMPT_MEETINGS_V3 §13.1:
+// npm run demo:meetings - fills both websites with meetings data that shows every state of docs/MEETINGS_V3_REPORT.md:
 //   meets: "Year Ahead 2027: Where to Invest" (upcoming, common link off, full schedule) · "Tax Planning 2026" (2 Dec, ended,
 //          with recording) · a cancelled meet
 //   Bulk Meet events for the upcoming meet (12 groups, 4 IS in 2 teams): not registered · partly registered · registered with

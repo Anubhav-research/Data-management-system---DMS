@@ -1,4 +1,4 @@
-// The monthly meet funnel (PROMPT_MEETINGS §9.2, §9.3) - pure rules shared by both websites (code only, no data).
+// The monthly meet funnel (docs/MEETINGS_V3_REPORT.md) - pure rules shared by both websites (code only, no data).
 // Each website builds the "facts" of every invited person from its own store (src/services/meetings.js meetFacts) and
 // these functions count them. Every count carries the invitation ids behind it, so every number opens exactly them.
 import { isConnected, startOfDay } from '../dash/rules.js'

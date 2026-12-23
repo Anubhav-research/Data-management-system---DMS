@@ -1,5 +1,5 @@
 <script setup>
-// Settings → Meetings (Admin, PROMPT_MEETINGS §2.3, V2 §10): the recording upload limit and the missing-recording reminder.
+// Settings → Meetings (Admin, docs/MEETINGS_V3_REPORT.md, V2 §10): the recording upload limit and the missing-recording reminder.
 // Each website keeps its own values. Defaults and bounds: packages/core-ui/src/meet/settings.js (DECISION-MEET-V1-03…09).
 import { ref, computed } from 'vue'
 import { Button, TextInput, toast } from 'frappe-ui'
@@ -16,7 +16,7 @@ const dirty = computed(() => JSON.stringify(asNumbers(draft.value)) !== JSON.str
 const isDefault = computed(() => JSON.stringify(asNumbers(draft.value)) === JSON.stringify(asNumbers(MEET_DEFAULTS)))
 const problems = computed(() => meetSettingsProblems(draft.value))
 
-// Bulk meet reminders, attendance levels and windows moved to Settings → Bulk Meets → Defaults (PROMPT_MEETINGS_V2 §14):
+// Bulk meet reminders, attendance levels and windows moved to Settings → Bulk Meets → Defaults (docs/MEETINGS_V3_REPORT.md):
 // company settings kept by the meeting service, the same in both websites. This page keeps 1-1 meetings and recordings.
 const GROUPS = [
   { title: 'Recordings', rows: [

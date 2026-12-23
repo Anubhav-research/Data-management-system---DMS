@@ -27,8 +27,8 @@ const SUITES = [
   ['dashboard-v2', 'Dashboard V2 design checks'],
   ['meetings', 'Meetings: 1-1, internal, in-person, bulk meets, live board, recordings'],
   ['broadcast', 'Broadcasts: lists, adding people, requests, approval, sending, replies, opt-out, report'],
-  ['search-tags', 'Referred by, social links, Find any client, family tags (PROMPT_SEARCH_TAGS_DATA.md)'],
-  // run only when named: screenshots of every meeting screen (Meetings V4 §7) into docs/design/after-v4 (or SHOTS_DIR)
+  ['search-tags', 'Referred by, social links, Find any client, family tags (docs/SEARCH_TAGS_DATA.md)'],
+  // run only when named: screenshots of every meeting screen (Meetings V4 §7) into qa/shots/meet/after (or SHOTS_DIR)
   ['meet-shots', 'Meeting screens at 1440 px and 390 px: screenshots and no sideways scrolling on a phone', { optional: true }],
 ]
 const wanted = process.argv.slice(2)

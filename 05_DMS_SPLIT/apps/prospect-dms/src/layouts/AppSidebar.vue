@@ -56,7 +56,7 @@ const userMenu = computed(() => [
     { label: 'Settings', icon: 'lucide-settings', onClick: () => openSettings('profile') },
   ] },
   { group: 'Demo only', options: [
-    ...(DEMO && db.me?.role === 'Admin' ? [{ label: 'Demo clock', icon: 'lucide-clock', onClick: () => { demoOpen.value = true } }] : []), // PROMPT_MEETINGS_V3 §13.2
+    ...(DEMO && db.me?.role === 'Admin' ? [{ label: 'Demo clock', icon: 'lucide-clock', onClick: () => { demoOpen.value = true } }] : []), // docs/MEETINGS_V3_REPORT.md
     { label: 'Switch demo user', icon: 'lucide-users', submenu: db.users.filter((u) => u.active).map((u) => ({ label: `${u.name} · ${u.role}`, icon: u.id === db.sessionUserId ? 'lucide-check' : 'lucide-user', onClick: () => switchTo(u) })) },
     { label: 'Reset demo data', icon: 'lucide-rotate-ccw', onClick: () => dialog.confirm({ title: 'Reset demo data?', message: `All changes in ${SITE.name} are discarded for everyone and the fictional data is restored. (npm run reset:all resets both websites, the bridge and the simulator.)`, confirmLabel: 'Reset', onConfirm: () => db.resetDemo() }) },
   ] },
@@ -81,7 +81,7 @@ const userMenu = computed(() => [
         </button>
       </template>
     </Dropdown>
-    <!-- Find a client (PROMPT_SEARCH_TAGS_DATA.md §4): every section in one search -->
+    <!-- Find a client (docs/SEARCH_TAGS_DATA.md): every section in one search -->
     <FindClient :collapsed="collapsed" />
     <nav class="dms-scroll flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
       <template v-for="n in items" :key="n.key">

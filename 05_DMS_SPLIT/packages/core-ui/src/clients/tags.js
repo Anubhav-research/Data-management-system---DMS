@@ -1,4 +1,4 @@
-// Family tags (PROMPT_SEARCH_TAGS_DATA.md §5): the rules both websites share. Pure: the services
+// Family tags (docs/SEARCH_TAGS_DATA.md): the rules both websites share. Pure: the services
 // (apps/*/src/services/tags.js) add the database, who may see what, the Activity log and the screens.
 //
 // Tags are personal (product owner, 23 Dec 2026, DECISION-ST-04): each person makes their own tags, per section, and

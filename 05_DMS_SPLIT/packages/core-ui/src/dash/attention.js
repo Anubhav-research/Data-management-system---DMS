@@ -1,4 +1,4 @@
-// Needs attention and Recent activity (PROMPT_DASHBOARD_UPGRADE.md §6.3, §6.8). Pure rules on existing data only:
+// Needs attention and Recent activity (docs/DASHBOARD_SPEC.md). Pure rules on existing data only:
 // each website's services/dashboard.js passes its own to-do figures, requests and records; nothing new is tracked.
 // Never called "AI".
 

@@ -125,10 +125,10 @@ function hideBanner(name, list) { hiddenBanners.value = { ...hiddenBanners.value
 
 // Admin bulk actions (X04 BULK_ACTIONS, D06 §6.2.1)
 const selection = ref([])
-// family tags (PROMPT_SEARCH_TAGS_DATA.md §5): each row carries the signed-in person's own tags; Tag… in the selection bar
+// family tags (docs/SEARCH_TAGS_DATA.md): each row carries the signed-in person's own tags; Tag… in the selection bar
 const tagOpen = ref(false)
 const tagItem = () => (isTagSection(props.stage) ? [{ label: 'Tag…', icon: 'lucide-tag', onClick: () => (tagOpen.value = true) }] : [])
-// Broadcasts (PROMPT_BROADCAST.md §3; V2): everyone picks Investor rows to add their primaries to a broadcast list, from
+// Broadcasts (docs/BROADCAST_V2.md; V2): everyone picks Investor rows to add their primaries to a broadcast list, from
 // the selection bar's "⋯" (first item); Admin's "Assign to" follows it in the same menu
 const bc = useBroadcastAdd(selection, L)
 const pickOpen = ref(false)

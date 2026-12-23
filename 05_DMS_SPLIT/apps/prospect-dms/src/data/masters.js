@@ -102,7 +102,7 @@ export const EVENT_TYPES = [
   { value: 'Call Follow-up', color: 'blue' },
   { value: 'Video Conference', color: 'violet' },
   { value: 'In-Person Meeting', color: 'green' },
-  { value: 'Bulk Meet', color: 'teal' }, // PROMPT_MEETINGS_V3 §5: offered only while a meet is open for the client (services/meetings.js)
+  { value: 'Bulk Meet', color: 'teal' }, // docs/MEETINGS_V3_REPORT.md: offered only while a meet is open for the client (services/meetings.js)
   { value: 'Internal Meeting', color: 'orange' },
   { value: 'Other', color: 'gray' },
 ]
@@ -132,16 +132,16 @@ export const WA_TEMPLATES = [
   { name: 'followup_intro_v1', body: 'Hello {name}, thank you for speaking with Money Honey today. Your Investment Specialist will share the details discussed.' },
   { name: 'portfolio_rebalance_v2', body: 'Dear {name}, as discussed, here is a summary of the portfolio review options. Reply to this message for any queries.' },
   { name: 'sip_reminder_alert', body: 'Hi {name}, a gentle reminder about the SIP discussion we had. Your specialist is available for any questions.' },
-  // 1-1 meeting link (PROMPT_MEETINGS §4.3). Text listed in docs/COPY_FOR_APPROVAL.md; real WhatsApp templates need Meta approval. Filled
+  // 1-1 meeting link (docs/MEETINGS_V3_REPORT.md). Text listed in docs/COPY_FOR_APPROVAL.md; real WhatsApp templates need Meta approval. Filled
   // with ONE person's own link and can go only to that person (services/meetings.js).
-  // Bulk meet (PROMPT_MEETINGS_V2 §5.1, Appendix A) [draft – for approval]: Meta-approved fixed text, DMS fills the variables
+  // Bulk meet (docs/MEETINGS_V3_REPORT.md) [draft – for approval]: Meta-approved fixed text, DMS fills the variables
   ...BULK_TEMPLATES.map((t) => ({ name: t.name, meeting: 'bulk', category: 'Bulk meet', approved: true, body: t.wa })),
   { name: 'instant_meeting', meeting: 'one', body: 'Dear {client_name}, {is_name} has set up a video meeting with you on {meeting_date} at {meeting_time}. Join here: {meeting_link}' },
 ]
 export const EMAIL_TEMPLATES = [
   { name: 'q3_portfolio_statement', subject: 'Your Portfolio Summary', body: 'Dear {name},\n\nPlease find the summary of our discussion attached.\n\nRegards,\nMoney Honey Financial Services' },
-  // Meeting links (PROMPT_MEETINGS §4.3), text listed in docs/COPY_FOR_APPROVAL.md
-  // Bulk meet (PROMPT_MEETINGS_V2 §5.1, Appendix A) [draft – for approval]; the invitation's subject, opening and agenda are set per meet
+  // Meeting links (docs/MEETINGS_V3_REPORT.md), text listed in docs/COPY_FOR_APPROVAL.md
+  // Bulk meet (docs/MEETINGS_V3_REPORT.md) [draft – for approval]; the invitation's subject, opening and agenda are set per meet
   ...BULK_TEMPLATES.map((t) => ({ name: t.name, meeting: 'bulk', category: 'Bulk meet', subject: t.subject, body: t.email })),
   { name: 'instant_meeting', meeting: 'one', subject: 'Video meeting with Money Honey, {meeting_date}', body: 'Dear {client_name},\n\n{is_name} has set up a video meeting with you on {meeting_date} at {meeting_time}.\n\nJoin here: {meeting_link}\n\nRegards,\nMoney Honey Financial Services' },
   { name: 'meeting_followup', subject: 'Follow-up on our call', body: 'Dear {name},\n\nThank you for your time today. As discussed, we will connect again at the scheduled time.\n\nRegards,\nMoney Honey Financial Services' },
@@ -156,7 +156,7 @@ export const USER_SWITCHES = [
   { key: 'email_custom', label: 'Email: Send Custom Message', desc: 'Authorizes composing customized raw emails to customers.' },
   { key: 'create_prospect', label: 'Create Prospect', desc: 'Ability to add new prospects.' },
   { key: 'play_recordings', label: 'Play Call Recordings', desc: 'Access and stream recorded audit and support calls.' },
-  // Meetings (PROMPT_MEETINGS §2.1). "Create monthly meet" is Admin only in this release: shown, locked for other roles.
+  // Meetings (docs/MEETINGS_V3_REPORT.md). "Create monthly meet" is Admin only in this release: shown, locked for other roles.
   { key: 'create_meeting_link', label: 'Create 1-1 Meeting Link', desc: 'Create Google Meet links for 1-1 meetings with clients.' },
 ]
 export const DEFAULT_SWITCHES = {

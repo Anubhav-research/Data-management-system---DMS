@@ -1,5 +1,5 @@
 <script setup>
-// One broadcast list (PROMPT_BROADCAST.md §5.2; BROADCAST V2). Header: name, description, how people get in (Directly /
+// One broadcast list (docs/BROADCAST_V2.md; BROADCAST V2). Header: name, description, how people get in (Directly /
 // With approval), who made it and when. Admin: Send broadcast, and "⋯" with Edit list · Duplicate · Delete list (Delete
 // only with no broadcast scheduled; a soft delete, logged).
 // People: only the viewer's clients (IS: own; seniors: their team; Admin: all), found by name, Client ID or mobile

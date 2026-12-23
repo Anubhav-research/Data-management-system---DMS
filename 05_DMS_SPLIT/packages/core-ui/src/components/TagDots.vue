@@ -1,5 +1,5 @@
 <script setup>
-// A family's tags in a row (PROMPT_SEARCH_TAGS_DATA.md §6): only the colours, one ring per tag, right after the name
+// A family's tags in a row (docs/SEARCH_TAGS_DATA.md): only the colours, one ring per tag, right after the name
 // (product owner, 23 Dec 2026: "just show the colour"). Hovering the rings lists the tag names; screen readers hear
 // "Tags: a, b". Used in list rows (computer and phone alike, the rings are small) and in Find a client results.
 // The names show on the family's record and in the Tags menu and filter.

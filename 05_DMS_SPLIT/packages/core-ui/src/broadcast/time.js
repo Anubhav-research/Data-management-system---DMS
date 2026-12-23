@@ -1,4 +1,4 @@
-// Date-and-time fields of the broadcast screens, always in IST whatever the computer's time zone (PROMPT_BROADCAST.md).
+// Date-and-time fields of the broadcast screens, always in IST whatever the computer's time zone (docs/BROADCAST_V2.md).
 const IST = 330 * 60000
 
 /** A moment → the value of an <input type="datetime-local">, in IST ("2026-12-16T11:00"). */

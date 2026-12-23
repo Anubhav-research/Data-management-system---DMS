@@ -1,4 +1,4 @@
-// Meetings: this website's business rules (PROMPT_MEETINGS, reshaped by PROMPT_MEETINGS_V2: bulk meets). Screens call these functions; these call Zoom / Google Meet
+// Meetings: this website's business rules (docs/MEETINGS_V3_REPORT.md, reshaped by docs/MEETINGS_V3_REPORT.md: bulk meets). Screens call these functions; these call Zoom / Google Meet
 // only through meetingClient.js (the contract).
 //   Bulk meets (V2 Phase 1): permissions, company settings, the employee directory, the Create bulk meet wizard, edit /
 //   cancel / duplicate with Admin's message choice. The IS side below is still the V1 flow until V2 Phases 2–3.
@@ -436,7 +436,7 @@ async function syncInvites(e, c, meet, keys) {
 
 /**
  * V1 name, V3 behaviour (kept for older callers, the demo script and the QA set-up): the client's Bulk Meet event for the
- * meet (PROMPT_MEETINGS_V3 §5) and these people registered with their record emails. Without an email, or with an email
+ * meet (docs/MEETINGS_V3_REPORT.md) and these people registered with their record emails. Without an email, or with an email
  * already registered for the meet, a person gets the common link only when the meet allows it (MEET-22).
  */
 export async function createMonthlyEvent({ clientId, meetId, memberKeys, title, description = '' }) {
@@ -727,7 +727,7 @@ function once(key) {
   return true
 }
 const meetLink = (meetId, query = {}) => ({ path: `/bulk-meets/${meetId}`, query })
-/** Events → Bulk Meet view for a meet, with a quick filter (PROMPT_MEETINGS_V3 §5.4, §11). */
+/** Events → Bulk Meet view for a meet, with a quick filter (docs/MEETINGS_V3_REPORT.md). */
 export const bulkViewLink = (meetId, filter = '') => ({ path: '/events', query: { view: 'bulk', meet: meetId, ...(filter ? { filter } : {}) } })
 /** Events → Bulk Meet view showing exactly these people (invitation ids) or groups (Bulk Meet event ids), with a removable chip (V3 §9.2, §10). */
 export const bulkPeopleLink = (meetId, ids, label = '') => ({ path: '/events', query: { view: 'bulk', meet: meetId, ids: ids.join(','), ...(label ? { from: label } : {}) } })
@@ -1432,10 +1432,10 @@ export function meetingsSection(p, users, { tl = false, outcomeLabel = 'Outcome'
 }
 
 // ================================================================ V2 Phase 2: interest, registration, templates, the schedule
-// PROMPT_MEETINGS_V2 §5, §6.1–6.3, §12, Addendum A. Registrations stay in this website's `meetInvites` (one row per person,
+// docs/MEETINGS_V3_REPORT.md. Registrations stay in this website's `meetInvites` (one row per person,
 // the MeetRegistration of §13); since V3 the interest is the group's Bulk Meet event (see below).
 
-// ---------------------------------------------------------------- the Bulk Meet event = interest (PROMPT_MEETINGS_V3 §5)
+// ---------------------------------------------------------------- the Bulk Meet event = interest (docs/MEETINGS_V3_REPORT.md)
 // A client group is "Interested" in a meet when it has a live Bulk Meet event for it: one per group per meet. The event
 // carries the people's registrations (meetInvites.eventId), links, messages and attendance.
 export const BULK_MEET_TYPE = 'Bulk Meet'
@@ -1584,7 +1584,7 @@ async function saveEmailToRecord(c, m, email) {
   }
 }
 /**
- * Registers people (PROMPT_MEETINGS_V3 §5.3). rows: [{ key, mode: 'record' | 'typed' | 'common', email, save, firstName, lastName }].
+ * Registers people (docs/MEETINGS_V3_REPORT.md). rows: [{ key, mode: 'record' | 'typed' | 'common', email, save, firstName, lastName }].
  * Each person is registered separately; one failure never undoes the others. The group gets its Bulk Meet event if it had none.
  * No email → not registered (NO_EMAIL); the common link only when Admin allowed it for the meet (COMMON_NOT_ALLOWED).
  * An email already registered for this meet is refused (EMAIL_ALREADY_REGISTERED), without saying who used it.
@@ -1826,7 +1826,7 @@ export async function pushStats() {
 /** The background job: the schedule, then the counts. */
 export async function runBulkJobs() { runSchedule(); return pushStats() }
 
-// ================================================================ V3: the Events list (PROMPT_MEETINGS_V3 §3)
+// ================================================================ V3: the Events list (docs/MEETINGS_V3_REPORT.md)
 /** One label for the type and the meeting kind: "Video Conference · 1-1" (V3 §3.1). */
 export const eventTypeLabel = (e) => (isOneToOne(e?.meeting?.kind) ? 'Video Conference · 1-1' : e?.type || '')
 const isMeetingEvent = (e) => ['in_person', 'one_now', 'one_later'].includes(meetingKind(e))
@@ -1867,7 +1867,7 @@ export const clockDuration = (sec) => { if (!sec && sec !== 0) return ''; const 
 /** The Meetings view rows: VC 1-1 and in-person meetings only. */
 export const meetingEventsFilter = (e) => isMeetingEvent(e)
 
-// ================================================================ V3 Phase 2: the Bulk Meet event and the Bulk Meet view (PROMPT_MEETINGS_V3 §5.3, §5.4)
+// ================================================================ V3 Phase 2: the Bulk Meet event and the Bulk Meet view (docs/MEETINGS_V3_REPORT.md)
 /** The pill on a Bulk Meet event: Registration open · Closes today 5:00 pm · Registration closed · Live · Ended · Cancelled. */
 export function bulkMeetPill(meet, now = Date.now()) {
   if (!meet) return { text: 'Not available', tone: 'gray' }
@@ -1968,7 +1968,7 @@ export function bulkViewRows(meetId, now = Date.now()) {
   }).filter(Boolean).sort((a, b) => a.clientName.localeCompare(b.clientName))
 }
 
-// ================================================================ V3 Phase 3: 1-1 attendees, availability, the composer (PROMPT_MEETINGS_V3 §6, §7)
+// ================================================================ V3 Phase 3: 1-1 attendees, availability, the composer (docs/MEETINGS_V3_REPORT.md)
 // ---------------------------------------------------------------- who can be added (§6.1); the service refuses others
 /**
  * IS: their own team (same Team Leader) and their TL · TL: their team, their senior, Admin · VP / President: their downline,
@@ -2267,7 +2267,7 @@ export function linkStatusOf(e) {
   return parts
 }
 
-// ================================================================ V3 Phase 4: the wizard's "Send a test to me" (PROMPT_MEETINGS_V3 §8.3)
+// ================================================================ V3 Phase 4: the wizard's "Send a test to me" (docs/MEETINGS_V3_REPORT.md)
 /**
  * This exact message, as the draft would send it, to the Admin's own WhatsApp / email - into the meeting simulator's Test
  * inbox, never to a client (DECISION-MEET-28). template: a bulk meet template name; linkType: personal | common.

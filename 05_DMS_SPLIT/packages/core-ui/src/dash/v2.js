@@ -1,4 +1,4 @@
-// Dashboard V2 display rules (PROMPT_DASHBOARD_UPGRADE.md §2, §5): numbers split into value and a lighter unit, the
+// Dashboard V2 display rules (docs/DASHBOARD_SPEC.md): numbers split into value and a lighter unit, the
 // honest change line, and the colour roles. Display only: every figure still comes from the website's services.
 
 /** A number as [{ t, unit }] parts, so the unit can be one step lighter: ₹10.6 Cr · 56.5 % · 6 h 49 m. */

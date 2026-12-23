@@ -1,4 +1,4 @@
-// The demo clock (PROMPT_MEETINGS_V3 §13.2, DECISION-MEET-23 (default, confirm)). Only when DEMO_MODE=true.
+// The demo clock (docs/MEETINGS_V3_REPORT.md, DECISION-MEET-23 (default, confirm)). Only when DEMO_MODE=true.
 // One shared offset is kept by the meeting service (GET/PUT /meet/clock), so both websites and the simulator agree. Each tab
 // shifts its own browser clock by that offset (Date.now() and new Date() with no arguments): "today", the scheduler, the date
 // pickers and the dashboard periods all follow, with no change to the places that read the time. A strip on every page says

@@ -1,5 +1,5 @@
 <script setup>
-// Broadcast list picker (PROMPT_BROADCAST.md §3, §4.2; V2): searchable; for Admin only, "Create a new list" is the last
+// Broadcast list picker (docs/BROADCAST_V2.md; V2): searchable; for Admin only, "Create a new list" is the last
 // choice (the parent dialog then shows the name, description and adding fields inline, without a second dialog).
 import { ref, computed, nextTick } from 'vue'
 import { Popover } from 'frappe-ui'

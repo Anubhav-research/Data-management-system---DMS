@@ -1,5 +1,5 @@
 <script setup>
-// The demo clock (PROMPT_MEETINGS_V3 §13.2): a strip on every page while the clock is moved, and the Admin's pop-up with
+// The demo clock (docs/MEETINGS_V3_REPORT.md): a strip on every page while the clock is moved, and the Admin's pop-up with
 // shortcuts for a bulk meet - Jump to reminder day · Jump to meet day 10:00 am · Start meet · End meet and fetch attendance ·
 // Run messages due now · Run daily jobs · Back to real time. Only when DEMO_MODE=true. Rules: services/demoClock.js.
 import { computed, ref } from 'vue'

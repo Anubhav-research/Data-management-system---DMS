@@ -1,5 +1,5 @@
 <script setup>
-// The Send meeting link composer as a pop-up (PROMPT_MEETINGS_V3 §7.1: about 620 px; full screen on a phone).
+// The Send meeting link composer as a pop-up (docs/MEETINGS_V3_REPORT.md: about 620 px; full screen on a phone).
 // Bulk meet invitations. Opened directly (props), or from the address on the WhatsApp / Email tabs: ?tpl=…&person=…&invite=…
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'

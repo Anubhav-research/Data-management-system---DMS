@@ -1,5 +1,5 @@
 <script setup>
-// One family tag (PROMPT_SEARCH_TAGS_DATA.md §6): colour ring + name, small and rounded. The name is never cut: names
+// One family tag (docs/SEARCH_TAGS_DATA.md): colour ring + name, small and rounded. The name is never cut: names
 // are at most 20 characters, so a pill always shows it whole (rows of pills wrap instead), and it is on hover too.
 import { tagDot } from '../clients/tags.js'
 defineProps({ tag: { type: Object, required: true }, size: { type: String, default: 'sm' } })

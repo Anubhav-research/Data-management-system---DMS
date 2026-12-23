@@ -1,5 +1,5 @@
 <script setup>
-// Settings → Bulk Meets → Defaults (PROMPT_MEETINGS_V2 §14, Addendum A): meet types, working days and holidays, attendance
+// Settings → Bulk Meets → Defaults (docs/MEETINGS_V3_REPORT.md): meet types, working days and holidays, attendance
 // levels and windows, and the message and reminder times that pre-fill each new meet. Company data kept by the meeting
 // service: Prospect DMS Admin edits it, Investor DMS reads it (read-only).
 import { ref, computed, watch } from 'vue'

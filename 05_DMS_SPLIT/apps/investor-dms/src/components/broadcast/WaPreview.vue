@@ -1,5 +1,5 @@
 <script setup>
-// A WhatsApp message bubble for the broadcast preview (PROMPT_BROADCAST.md §8.1). Read-only: the text is the approved
+// A WhatsApp message bubble for the broadcast preview (docs/BROADCAST_V2.md). Read-only: the text is the approved
 // template with the values filled in; {client_name} becomes each person's first name.
 // V3 §3: `html` (rules.previewHtml) shows *bold*, _italic_ and ~strike~ as on a phone, and a value still empty as its
 // label in amber. The #who slot replaces "Preview for …" (the wizard steps through real people there).

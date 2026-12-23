@@ -1,5 +1,5 @@
 <script setup>
-// Platform icons for Social and website links (PROMPT_SEARCH_TAGS_DATA.md §3). The app's icon set (lucide) has no
+// Platform icons for Social and website links (docs/SEARCH_TAGS_DATA.md). The app's icon set (lucide) has no
 // brand icons, so these are drawn in the same outline style: 24 × 24, stroke 1.5, currentColor, round joins.
 defineProps({ platform: { type: String, required: true } })
 </script>

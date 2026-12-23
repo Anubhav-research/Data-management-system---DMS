@@ -54,7 +54,7 @@ const canEdit = (e) => !props.readonly && (e.createdBy === db.sessionUserId || i
 // everyone who sees the card can open it; those who can't change it see it read-only (21 Dec 2026: a click never does nothing)
 const editView = ref(false)
 function open(e) { if (props.readonly) return; editView.value = !canEdit(e); editEvent.value = e; editOpen.value = true }
-// opened from a notification or a next step: ?event=<id> (and &upload=1), or ?new=1 for a new event (PROMPT_MEETINGS §7, §8.3)
+// opened from a notification or a next step: ?event=<id> (and &upload=1), or ?new=1 for a new event (docs/MEETINGS_V3_REPORT.md)
 const route = useRoute(); const router = useRouter()
 const autoUpload = ref(false)
 const flash = ref('')
@@ -76,7 +76,7 @@ watch(editOpen, (v) => { if (!v) autoUpload.value = false })
 const border = { blue: 'border-l-[#3b82f6]', violet: 'border-l-[#8b5cf6]', green: 'border-l-[#22c55e]', orange: 'border-l-[#f97316]', gray: 'border-l-[#9ca3af]', teal: 'border-l-[#14b8a6]' }
 const dot = { blue: 'bg-surface-blue-7', violet: 'bg-surface-violet-7', green: 'bg-surface-green-7', orange: 'bg-surface-orange-7', gray: 'bg-surface-gray-7', teal: 'bg-surface-teal-7' }
 const uname = (id) => db.userById(id)?.name || ''
-/** The meeting line on a card (PROMPT_MEETINGS §10): kind · attendance, and the recording's length. */
+/** The meeting line on a card (docs/MEETINGS_V3_REPORT.md): kind · attendance, and the recording's length. */
 function meetLine(e) {
   const m = eventMeetingSummary(e); if (!m.meeting) return null
   const rec = recordingsOf({ eventId: e.id })[0]

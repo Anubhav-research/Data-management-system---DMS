@@ -1,5 +1,5 @@
 <script setup>
-// "Messages and reminders" of one bulk meet (PROMPT_MEETINGS_V2 Addendum A): one row per item with an on/off switch, when,
+// "Messages and reminders" of one bulk meet (docs/MEETINGS_V3_REPORT.md): one row per item with an on/off switch, when,
 // channels where they apply, and a preview. Items whose time has come are locked. Used in the wizard (Step 2) and on the
 // meet's Messages tab (with a status per item).
 import { computed } from 'vue'

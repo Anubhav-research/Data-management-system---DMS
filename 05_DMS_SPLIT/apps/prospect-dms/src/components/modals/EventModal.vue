@@ -17,13 +17,13 @@ import { toInputDate, toInputTime, combineDateTime } from '@/utils/format'
 import { VC_KINDS, isOneToOne, meetWhen } from '@mh/core-ui/meet/rules.js'
 import { refreshMeets, createOneToOneEvent, updateOneToOne, cancelMeetingEvent, canCancelMeeting, canCreateMeetingLink, defaultOneToOneAttendees, emailOf, meetingPeople } from '@/services/meetings'
 import { useRouter } from 'vue-router'
-// PROMPT_MEETINGS_V3 §4: compact meeting rows (link, attendance, recording) above Description, only for meetings
+// docs/MEETINGS_V3_REPORT.md: compact meeting rows (link, attendance, recording) above Description, only for meetings
 import MeetingRows from '@/components/meetings/MeetingRows.vue'
 import AvailabilityDay from '@/components/meetings/AvailabilityDay.vue'
-// PROMPT_MEETINGS_V3 §5: a client group's Bulk Meet event (interest); since 10 Dec 2026 made by a tick on any event, not a type
+// docs/MEETINGS_V3_REPORT.md: a client group's Bulk Meet event (interest); since 10 Dec 2026 made by a tick on any event, not a type
 import BulkMeetEvent from '@/components/meetings/BulkMeetEvent.vue'
 import { openMeetsFor, bulkMeetEventOf, addToBulkMeet, interestBlock } from '@/services/meetings'
-// PROMPT_MEETINGS_V3 §6–7: who can be added, Ask TL, the availability check, the Meeting ready sheet and the composer
+// docs/MEETINGS_V3_REPORT.md: who can be added, Ask TL, the availability check, the Meeting ready sheet and the composer
 import OneLinkForm from '@/components/meetings/OneLinkForm.vue'
 import { allowedAttendeeIds, canAskTlForAdmin, askTlForAdmin, availabilityFor, clashText } from '@/services/meetings'
 // product owner, 9–10 Dec 2026: internal meetings on Google Meet; after a meeting only its title and description change

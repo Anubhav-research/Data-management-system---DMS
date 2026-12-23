@@ -22,7 +22,7 @@ import { copiedDoc, docFromPaste, clearCopied, api as content, library, loadLibr
 import DocIcon from '@mh/core-ui/content/DocIcon.vue'
 import AttachMenu from '@mh/core-ui/content/AttachMenu.vue'
 import DocPreview from '@mh/core-ui/content/DocPreview.vue'
-// meeting links (PROMPT_MEETINGS §4.3): the two meeting templates carry ONE person's own link and go only to that person
+// meeting links (docs/MEETINGS_V3_REPORT.md): the two meeting templates carry ONE person's own link and go only to that person
 import SendLinkComposer from '@/components/meetings/SendLinkComposer.vue'
 import { meetingTemplateFor, memberKeyOfNumber, bulkTemplatesFor, autoSentOf } from '@/services/meetings'
 import { useRouter, useRoute } from 'vue-router'
@@ -194,7 +194,7 @@ const statusIcon = { Sent: 'lucide-check', Delivered: 'lucide-check-check', Read
       </div>
       <div v-for="m in msgs" :key="m.id" class="flex" :class="m.direction === 'Sent' ? 'justify-end' : 'justify-start'">
         <div class="max-w-[70%] rounded-6 px-3 py-2 text-sm shadow-sm" :class="m.direction === 'Sent' ? 'bg-dms-wasent text-ink-gray-8' : 'border bg-surface-base text-ink-gray-8'">
-          <!-- a broadcast (PROMPT_BROADCAST.md §8.3): tagged, and the tag opens its report -->
+          <!-- a broadcast (docs/BROADCAST_V2.md): tagged, and the tag opens its report -->
           <RouterLink v-if="m.broadcastId" :to="`/broadcasts/report/${m.broadcastId}`" class="mb-1 inline-flex items-center gap-1 rounded-full bg-surface-violet-2 px-2 py-0.5 text-2xs font-medium text-ink-violet-7 hover:underline" data-testid="wa-broadcast-tag"><span class="lucide-megaphone size-3" />{{ m.direction === 'Received' ? 'Reply to ' : '' }}Broadcast · {{ m.broadcastList }}</RouterLink>
           <div v-if="m.template" class="mb-0.5 text-2xs font-medium uppercase tracking-wide text-ink-gray-5">Template · {{ m.template }}</div>
           <button v-if="m.doc" type="button" class="mb-1 flex w-64 max-w-full items-center gap-2.5 rounded-4 bg-surface-base p-2 text-left ring-1 ring-outline-gray-2 hover:ring-outline-gray-3" data-testid="wa-doc" @click="openDoc(m.doc)">

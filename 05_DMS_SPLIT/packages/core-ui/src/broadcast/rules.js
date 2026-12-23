@@ -1,4 +1,4 @@
-// Broadcasts (PROMPT_BROADCAST.md, 15 Dec 2026; BROADCAST V2, 15 Dec 2026): the rules that need no store. Both websites
+// Broadcasts (docs/BROADCAST_V2.md, 15 Dec 2026; BROADCAST V2, 15 Dec 2026): the rules that need no store. Both websites
 // use these, so a rule can't drift between Prospect DMS and Investor DMS. The store-side service is ./service.js.
 
 const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR

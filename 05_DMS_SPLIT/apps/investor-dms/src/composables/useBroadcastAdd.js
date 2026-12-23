@@ -1,4 +1,4 @@
-// List pages, "Add to broadcast list" (PROMPT_BROADCAST.md §3; BROADCAST V2): the selection bar's "⋯" opens the dialog
+// List pages, "Add to broadcast list" (docs/BROADCAST_V2.md; BROADCAST V2): the selection bar's "⋯" opens the dialog
 // with the picked rows; after adding, a toast with View list, or Show in list when someone could not be added. Rows whose primary could not be added (no
 // WhatsApp number and no email) stay highlighted until the filter changes or the page is left; the highlight goes as
 // soon as a WhatsApp number or an email is added in Data. On a list "With approval" the toast says who decides.

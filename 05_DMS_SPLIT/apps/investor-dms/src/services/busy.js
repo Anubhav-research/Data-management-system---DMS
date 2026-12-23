@@ -46,7 +46,7 @@ export async function loadOtherBusy(userId, from = now() - 7 * DAY, to = now() +
   otherBusy.value = r.ok ? r.data.blocks : []
   return otherBusy.value
 }
-/** The other website's busy blocks of several people (PROMPT_MEETINGS_V3 §6.2 availability check): { userId: blocks[] }. */
+/** The other website's busy blocks of several people (docs/MEETINGS_V3_REPORT.md availability check): { userId: blocks[] }. */
 export async function otherBusyOf(userIds, from, to) {
   const out = {}
   if (!flowOn('F4')) return out

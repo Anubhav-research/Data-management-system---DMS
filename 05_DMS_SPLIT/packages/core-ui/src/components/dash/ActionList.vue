@@ -1,5 +1,5 @@
 <script setup>
-// "Focus today": the things to act on now (same items and links as before; design per PROMPT_DASHBOARD_UPGRADE §1
+// "Focus today": the things to act on now (same items and links as before; design per docs/DASHBOARD_SPEC.md
 // rule 9, calm lists). A row with something to do: a neutral circle with a line icon (amber / red only when time is
 // running out), what it is, a grey hint and - when both websites have some - each website's count, the number and a
 // chevron; it opens exactly those records. Rows with nothing to do fold into one quiet "All clear" line at the bottom.

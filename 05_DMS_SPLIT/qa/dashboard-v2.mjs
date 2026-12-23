@@ -1,4 +1,4 @@
-// Dashboard V2 checks (PROMPT_DASHBOARD_UPGRADE.md §10, docs/DASHBOARD_TESTS.md DV-01 … DV-13), for the design kept
+// Dashboard V2 checks (docs/DASHBOARD_SPEC.md; DV-01 … DV-13), for the design kept
 // by the product owner on 8 Dec 2026: the same page and behaviour as before (KPIs choose the trend chart, Focus today,
 // the same sections), with the new header, boxed KPIs and the calmer card design. DV-02 (every number opens a list of
 // the same count) is DB-04 in qa/dashboard.mjs. Run on the demo data.   Usage: node qa/dashboard-v2.mjs

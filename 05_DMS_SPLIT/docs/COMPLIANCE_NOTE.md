@@ -57,7 +57,7 @@ The mapping shows which Annex A areas each control supports. It does not claim c
 | 8.11 Data masking | "••••" for investor members' details in Prospect DMS; masked client in the outbox view |
 | 8.10 Information deletion | Removal of investor personal data from Prospect DMS after acceptance (mode `remove`); purge of handover content from the bridge after the answer |
 
-## Bulk meets (PROMPT_MEETINGS_V2 §16)
+## Bulk meets (docs/MEETINGS_V3_REPORT.md)
 
 | Point | How it works |
 |---|---|

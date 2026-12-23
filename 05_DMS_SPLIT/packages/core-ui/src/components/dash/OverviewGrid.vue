@@ -1,5 +1,5 @@
 <script setup>
-// The V2 card grid (PROMPT_DASHBOARD_UPGRADE.md §4.3): rows of cards on 12 columns with 16 px gaps. ≥ 1280: as given;
+// The V2 card grid (docs/DASHBOARD_SPEC.md): rows of cards on 12 columns with 16 px gaps. ≥ 1280: as given;
 // 1024: the hero full width, the rest two per row; ≤ 768: one column with Needs attention first. Used by the live
 // dashboards (DashboardShell, rows built by each website's services) and the lab (OverviewV2).
 // Card types: hero · blocks · grid · attention · activity · bulkmeet · heat · figures · team · effort · metric (an

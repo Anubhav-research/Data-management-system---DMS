@@ -1,5 +1,5 @@
 <script setup>
-// The recordings of a meeting (PROMPT_MEETINGS §8; Meetings V4 §3.2, §3.3, §4.3): reached through the event, and for a bulk
+// The recordings of a meeting (docs/MEETINGS_V3_REPORT.md; Meetings V4 §3.2, §3.3, §4.3): reached through the event, and for a bulk
 // meet also through its page. Each plays in the audio or video player when the user may play it (§2.2); otherwise it shows
 // that it exists (date and length) only. Admin can download, and hide one uploaded by mistake (with a reason, logged).
 // Before a recording comes: Processing ("usually takes up to an hour") or Not available, as the meeting service says.

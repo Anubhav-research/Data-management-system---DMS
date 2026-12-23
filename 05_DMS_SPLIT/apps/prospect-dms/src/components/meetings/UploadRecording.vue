@@ -1,5 +1,5 @@
 <script setup>
-// Upload a meeting recording from a phone or computer (PROMPT_MEETINGS §8.2). The phone's file picker opens (recorder app
+// Upload a meeting recording from a phone or computer (docs/MEETINGS_V3_REPORT.md). The phone's file picker opens (recorder app
 // or gallery); size, length and type are checked first with a clear message; progress shows while it uploads in pieces;
 // a dropped network is waited out and the upload continues; leaving the page asks first. Uploading is never required.
 import { ref, onBeforeUnmount } from 'vue'

@@ -1,5 +1,5 @@
 <script setup>
-// Settings → Templates → Broadcast (Admin, PROMPT_BROADCAST.md §8.1; BROADCAST V2; V3 §4). Each template: the WhatsApp
+// Settings → Templates → Broadcast (Admin, docs/BROADCAST_V2.md; BROADCAST V2; V3 §4). Each template: the WhatsApp
 // text and the email (subject and text; optional) with {variables}, its WhatsApp category (Marketing or Utility), its
 // Meta status, and a "Compliance approved" tick with who and when. A template without an email can only be sent on
 // WhatsApp. Only Meta-approved and compliance-approved ones can be picked for a broadcast (DECISION-BC-02).

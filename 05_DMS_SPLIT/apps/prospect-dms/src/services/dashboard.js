@@ -21,7 +21,7 @@ import { fmtTalk, inrShort } from '@mh/core-ui/format.js'
 import { teamOf } from '@mh/core-ui/dash/admin.js'
 import { investorFacts } from './dashboardInvestor'
 import { weekHeat } from '@mh/core-ui/dash/cards.js'
-import { meetingsSection, meetingTodo } from './meetings' // PROMPT_MEETINGS §13
+import { meetingsSection, meetingTodo } from './meetings' // docs/MEETINGS_V3_REPORT.md
 
 // While the dashboard is worked out it reads the plain data (fast with thousands of records); see core-ui dash/data.js
 const { db, run } = plainStore(useDb)
@@ -344,7 +344,7 @@ function todo(users, X) {
     a('near', 'lucide-user-x', 'About to go to Unassigned', 'Inactive investors, 7 days or less left', [], null, I.n('nearUnassigned'), 'amber'),
     a('window', 'lucide-message-circle', 'Can message now', 'After a Followup call, or they replied', ids(s.clients.filter((c) => mine(c) && (windowOpen(c) || replyOpen(c)))), dClients, null),
   ].filter((x) => x.site !== 'I' || X.ok)
-  // meetings (PROMPT_MEETINGS §13): this website's own rows, shown only when there is something to do
+  // meetings (docs/MEETINGS_V3_REPORT.md): this website's own rows, shown only when there is something to do
   items.push(...meetingTodo(users).map((r) => a(r.key, r.icon, r.label, r.hint, r.ids, r.open, null)))
   if (pending) items.unshift({ key: 'unsaved', icon: 'lucide-file-warning', label: 'Call log not saved', hint: 'Save the log of your last call', value: 1, drill: pending.clientId ? [{ label: 'Record', count: 1, to: { path: `/record/${pending.clientId}` } }] : null })
   const n = items.filter((x) => x.value).length

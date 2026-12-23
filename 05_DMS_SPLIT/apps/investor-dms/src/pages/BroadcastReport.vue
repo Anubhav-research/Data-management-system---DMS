@@ -1,5 +1,5 @@
 <script setup>
-// The report of one broadcast (PROMPT_BROADCAST.md §9; BROADCAST V2): who it reached, on WhatsApp and by email.
+// The report of one broadcast (docs/BROADCAST_V2.md; BROADCAST V2): who it reached, on WhatsApp and by email.
 // Header: list, template, channels, sent by, sent at (IST). Figures without boxes, by channel:
 // WhatsApp: Sent · Delivered (% of sent) · Read (% of delivered) · Failed; Email: Sent · Delivered · Opened · Bounced;
 // counted in messages (a person may get it on two numbers). Each opens the people behind it with a removable chip. The

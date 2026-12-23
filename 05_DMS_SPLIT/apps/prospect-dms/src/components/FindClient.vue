@@ -1,5 +1,5 @@
 <script setup>
-// Find a client (PROMPT_SEARCH_TAGS_DATA.md §4): one search across every section, at the top of the sidebar.
+// Find a client (docs/SEARCH_TAGS_DATA.md): one search across every section, at the top of the sidebar.
 // Same file in both websites. Open sidebar: a field with the results under it. Collapsed sidebar: an icon that opens
 // the same search in a panel. Phone: the icon opens it full screen. Ctrl K (or / when no field has focus) opens it.
 // DECISION-ST-10 (default, confirm): on phones the icon is in the collapsed sidebar, the app's phone navigation.

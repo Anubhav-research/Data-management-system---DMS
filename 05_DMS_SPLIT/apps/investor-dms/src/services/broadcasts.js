@@ -1,4 +1,4 @@
-// Broadcasts (PROMPT_BROADCAST.md, 15 Dec 2026) for this website. The rules are in @mh/core-ui/broadcast (one copy for
+// Broadcasts (docs/BROADCAST_V2.md, 15 Dec 2026) for this website. The rules are in @mh/core-ui/broadcast (one copy for
 // both websites); this file connects them to this website's own data, access rules and stages, so lists never mix the
 // two websites.
 // Investor DMS: people on Investor records only (never Unassigned or Junk).

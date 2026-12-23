@@ -1,5 +1,5 @@
 <script setup>
-// The tag list inside every tag menu (PROMPT_SEARCH_TAGS_DATA.md §5.3, §5.5). Same file in both websites.
+// The tag list inside every tag menu (docs/SEARCH_TAGS_DATA.md). Same file in both websites.
 //   mode 'toggle' (record header): a tick per tag; a click adds or removes it at once
 //   mode 'bulk' (selection bar): ticked / dash / empty for the selected families; a click cycles "add to all",
 //     "remove from all" and back; the parent applies the changes (Apply)

@@ -1,5 +1,5 @@
 // Meetings: Admin settings (Settings → Meetings) and their defaults, the same in both websites (code only, no data).
-// Each website keeps its own values in its own store (db.settings.meetings). PROMPT_MEETINGS §2.3.
+// Each website keeps its own values in its own store (db.settings.meetings). docs/MEETINGS_V3_REPORT.md
 
 export const MEET_DEFAULTS = Object.freeze({
   reminderDaysBefore: 3, // DECISION-MEET-V1-03 (default, confirm): remind the IS 3 days before ...

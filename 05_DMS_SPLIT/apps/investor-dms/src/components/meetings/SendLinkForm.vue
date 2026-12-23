@@ -1,5 +1,5 @@
 <script setup>
-// The Send meeting link composer for a bulk meet (PROMPT_MEETINGS_V3 §7): the Admin-approved invitation, read-only; the IS
+// The Send meeting link composer for a bulk meet (docs/MEETINGS_V3_REPORT.md): the Admin-approved invitation, read-only; the IS
 // only picks the channels (the person's own WhatsApp number and email). A 1-1 link is sent from the meeting (OneLinkForm).
 // Rules: services/meetings.js composerFor / sendFromComposer.
 import { computed, ref, watch } from 'vue'

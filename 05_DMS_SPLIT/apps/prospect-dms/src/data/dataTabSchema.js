@@ -21,7 +21,7 @@ export const IDENTITY_FIELDS = [
   t('language', 'Language', 'select', { options: LANGUAGES }),
   t('nationality', 'Nationality', 'select', { options: NATIONALITIES }),
   bg('blood_group', 'Blood Group'),
-  // the Client ID of the client who referred this person; saves at once (PROMPT_SEARCH_TAGS_DATA.md §2)
+  // the Client ID of the client who referred this person; saves at once (docs/SEARCH_TAGS_DATA.md)
   t('referred_by', 'Referred by', 'reference'),
 ]
 
@@ -37,7 +37,7 @@ export const DATA_SECTIONS = [
     t('passport_valid_till', 'Passport Valid Till', 'date'), t('dl_no', "Driver's License No."),
     t('dl_valid_till', 'License Valid Till', 'date'), t('voter_id_no', "Voter's ID Card No."),
   ] },
-  // Social and website links (PROMPT_SEARCH_TAGS_DATA.md §3): after Identity Documents (23 Dec 2026), closed unless the
+  // Social and website links (docs/SEARCH_TAGS_DATA.md): after Identity Documents (23 Dec 2026), closed unless the
   // person has a link; each is cleaned to one URL on Save, without approval. For information only, never for messaging.
   { key: 'social', label: 'Social and website links', kind: 'fields', openIfAny: SOCIAL_FIELDS,
     fields: SOCIAL.map((s) => t(s.field, s.label, 'url', { platform: s.key, placeholder: s.placeholder })) },

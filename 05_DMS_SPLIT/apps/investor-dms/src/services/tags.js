@@ -1,4 +1,4 @@
-// Family tags (PROMPT_SEARCH_TAGS_DATA.md §5, §7): making, renaming, colouring, deleting and putting tags on families,
+// Family tags (docs/SEARCH_TAGS_DATA.md): making, renaming, colouring, deleting and putting tags on families,
 // and taking them off when a family moves section or leaves its tagger's view. Same file in both websites; the
 // shared rules are in core-ui (clients/tags.js).
 //

@@ -1,4 +1,4 @@
-// Referred by (PROMPT_SEARCH_TAGS_DATA.md §2): the Client ID of the client who referred a person. Pure rules shared
+// Referred by (docs/SEARCH_TAGS_DATA.md): the Client ID of the client who referred a person. Pure rules shared
 // by both websites; the services (apps/*/src/services/reference.js) add the database, access and the Activity log.
 //
 // Client IDs in this system (product owner, 23 Dec 2026, clash 1):

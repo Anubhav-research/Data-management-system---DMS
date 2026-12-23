@@ -1,5 +1,5 @@
 <script setup>
-// Manage tags (PROMPT_SEARCH_TAGS_DATA.md §5.2): the signed-in person's own tags in one section, each with its colour,
+// Manage tags (docs/SEARCH_TAGS_DATA.md): the signed-in person's own tags in one section, each with its colour,
 // name and how many families have it; New tag (up to 10), Rename, Change colour and Delete (with a confirm).
 // Same file in both websites; mounted once in DesktopLayout and opened with openManageTags(section).
 import { ref, computed, watch, nextTick } from 'vue'

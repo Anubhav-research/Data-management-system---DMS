@@ -1,5 +1,5 @@
 <script setup>
-// One value Admin fills in when sending a broadcast (PROMPT_BROADCAST_V3.md §3, §4), typed by the template:
+// One value Admin fills in when sending a broadcast (docs/BROADCAST_V3.md), typed by the template:
 // Text · Date (a date picker, shown as 31 Dec 2026) · Percent (a number, shown as 9.25%) · Amount (a number, shown as
 // ₹5,000 with Indian grouping) · Link. Under it: how it will read in the message, and the length against the template's
 // most characters. v-model: the value as typed.

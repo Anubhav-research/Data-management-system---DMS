@@ -1,4 +1,4 @@
-// Dashboard QA (docs/DASHBOARD_TESTS.md): DB-01 .. DB-14 on both websites.
+// Dashboard QA (docs/DASHBOARD_SPEC.md): DB-01 .. DB-14 on both websites.
 // Read-only: it never changes the demo data (no reset). Needs `npm run dev:all` running.
 //   node qa/dashboard.mjs            all tests
 //   node qa/dashboard.mjs quick      skips DB-04 (clicking every number takes several minutes)
@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { launch, openAs, go, P, I, ROLES, SHOTS, QA_DIR, check, env } from './lib.mjs'
 import * as R from '../packages/core-ui/src/dash/rules.js'
-/** V2 header (PROMPT_DASHBOARD_UPGRADE §4.1): the period buttons sit in the period pill's menu. */
+/** V2 header (docs/DASHBOARD_SPEC.md): the period buttons sit in the period pill's menu. */
 async function pickRange(page, r) { await page.click('[data-testid=dash-period]'); await page.waitForTimeout(250); await page.click(`[data-testid="dash-range-${r}"]`) }
 
 const quick = process.argv.includes('quick')

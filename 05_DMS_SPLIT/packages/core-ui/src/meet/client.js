@@ -22,7 +22,7 @@
 export const MEET_ERROR_TEXT = {
   NO_PERMISSION: 'You do not have permission to do this.',
   ALREADY_REGISTERED: 'This person is already registered for this meet.',
-  EMAIL_ALREADY_REGISTERED: 'This email is already registered for this meet. Use a different email.', // PROMPT_MEETINGS_V3 §5.3
+  EMAIL_ALREADY_REGISTERED: 'This email is already registered for this meet. Use a different email.', // docs/MEETINGS_V3_REPORT.md
   NO_EMAIL: 'Add an email to register this person.',
   COMMON_NOT_ALLOWED: 'The common link is not allowed for this meet. Register this person with an email.',
   REGISTRATION_CLOSED: 'Registration for this meet has closed.',
@@ -59,7 +59,7 @@ export function makeMeetingClient(call) {
   const bulk = (id, rest = '') => '/meet/bulk/' + enc(id) + rest
 
   return {
-    // ---------------------------------------------------------------- bulk meet (Zoom), PROMPT_MEETINGS_V2 §15
+    // ---------------------------------------------------------------- bulk meet (Zoom), docs/MEETINGS_V3_REPORT.md
     /** Prospect DMS Admin only. m: { type, topic, start, duration, hostedBy, speakers, agenda, audience, whoCanInvite,
      *  registrationClosesAt, messages, schedule, createdBy } @returns {Promise<{ok:true, meetId, hostStartLink, commonJoinLink, meetingNumber, passcode}|MeetError>} */
     createBulkMeet: (m) => go('POST', '/meet/bulk', m),
@@ -99,7 +99,7 @@ export function makeMeetingClient(call) {
 
     // ---------------------------------------------------------------- 1-1 meeting (Google Meet)
     /** @returns {Promise<{ok:true, providerId, meetLink}|MeetError>} */
-    /** PROMPT_MEETINGS_V3 §12 (optional): busy slots in company calendars. @returns {Promise<{ok:true,busy:{[email]:{from,to}[]}}|MeetError>} */
+    /** docs/MEETINGS_V3_REPORT.md (optional): busy slots in company calendars. @returns {Promise<{ok:true,busy:{[email]:{from,to}[]}}|MeetError>} */
     getFreeBusy: ({ emails, from, to }) => go('POST', '/meet/free-busy', { emails, from, to }),
     /** V3 §13.2 demo clock: { demo, offsetMs, now }. */
     getClock: () => go('GET', '/meet/clock'),
@@ -160,7 +160,7 @@ export function makeMeetingClient(call) {
       return { ok: true, recordingId: id, mediaType: mediaTypeOf(file.name, file.type), duration: duration || null }
     },
     /**
-     * A short-lived URL for one recording. The website's service checks access (PROMPT_MEETINGS §2.2) BEFORE calling this.
+     * A short-lived URL for one recording. The website's service checks access (docs/MEETINGS_V3_REPORT.md) BEFORE calling this.
      * @param {{ recordingId: string, source: 'zoom'|'google'|'upload', download?: boolean }} o
      * @returns {Promise<{ok:true, url: string, expiresAt: number}|MeetError>}
      */

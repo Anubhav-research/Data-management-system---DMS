@@ -33,7 +33,7 @@ function save() {
   const v = f.value
   for (const [k, l] of [['name', 'Name'], ['role', 'Role']]) if (!String(v[k] || '').trim()) return (err.value = `${l} is mandatory.`)
   if (v.role !== 'Admin' && !v.reportsTo) return (err.value = 'Reports To is mandatory.')
-  // Admin-only switches (Create monthly meet, PROMPT_MEETINGS §2.1) are off for every other role
+  // Admin-only switches (Create monthly meet, docs/MEETINGS_V3_REPORT.md) are off for every other role
   for (const s of USER_SWITCHES) if (s.adminOnly && v.role !== 'Admin') v.switches[s.key] = false
   const u = db.userById(editingId.value)
   const changes = []

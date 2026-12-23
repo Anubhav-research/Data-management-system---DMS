@@ -188,7 +188,7 @@ export function sendEmail(c, to, { template, subject, body, html = '', docs = []
 }
 
 /**
- * Automatic bulk meet messages (PROMPT_MEETINGS_V2 Addendum A/B): sent from the company WhatsApp number and email and logged
+ * Automatic bulk meet messages (docs/MEETINGS_V3_REPORT.md/B): sent from the company WhatsApp number and email and logged
  * in the client's WhatsApp / Email tab as "Sent automatically · Bulk meet". They are system messages with Meta-approved
  * templates, so the IS's 12-hour-after-call template window does not apply (DECISION-MEET-10 (default, confirm): compliance
  * to confirm). They still never go to a Pool or Unassigned Family record, nor to a person with "Doesn't want meet invitations".

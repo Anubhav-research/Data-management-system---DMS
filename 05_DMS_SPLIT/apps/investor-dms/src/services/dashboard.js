@@ -22,7 +22,7 @@ import { teamOf } from '@mh/core-ui/dash/admin.js'
 import { weekHeat } from '@mh/core-ui/dash/cards.js'
 import { inrShort, fmtTalk } from '@mh/core-ui/format.js'
 import { adminOperations } from './dashboardAdmin'
-import { meetingsSection, meetingTodo } from './meetings' // PROMPT_MEETINGS §13
+import { meetingsSection, meetingTodo } from './meetings' // docs/MEETINGS_V3_REPORT.md
 
 // While the dashboard is worked out it reads the plain data (fast with thousands of records); see core-ui dash/data.js
 const { db, run } = plainStore(useDb)
@@ -240,7 +240,7 @@ function todo(users) {
     a('missed', 'lucide-phone-incoming', 'Missed calls to return', 'They called in the last 14 days', ids(notBack), dCalls),
     a('tasks', 'lucide-list-todo', 'Tasks due or overdue', 'Due today, or past due (last 60 days)', ids(tasks.filter((t) => t.due && t.due < d0 + DAY && t.due > now - 60 * DAY)), dTasks),
   ]
-  // meetings (PROMPT_MEETINGS §13): shown only when there is something to do
+  // meetings (docs/MEETINGS_V3_REPORT.md): shown only when there is something to do
   items.push(...meetingTodo(users).map((r) => a(r.key, r.icon, r.label, r.hint, r.ids, r.open)))
   if (pending) items.unshift({ key: 'unsaved', icon: 'lucide-file-warning', label: 'Call log not saved', hint: 'Save the log of your last call', value: 1, drill: pending.clientId ? [{ label: 'Record', count: 1, to: { path: `/record/${pending.clientId}` } }] : null })
   const n = items.filter((x) => x.value).length

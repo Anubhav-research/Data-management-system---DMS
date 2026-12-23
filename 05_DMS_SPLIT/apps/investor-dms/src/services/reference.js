@@ -1,4 +1,4 @@
-// Referred by (PROMPT_SEARCH_TAGS_DATA.md §2): the Client ID of the client who referred a person. One per person,
+// Referred by (docs/SEARCH_TAGS_DATA.md): the Client ID of the client who referred a person. One per person,
 // kept on the person as member.referredBy = { clientId, at, by }. It saves at once, without approval, and is logged
 // in the record's Activity. The same file is in both websites; the rules are in @mh/core-ui/clients/reference.js.
 import { useDb } from '@/stores/db'

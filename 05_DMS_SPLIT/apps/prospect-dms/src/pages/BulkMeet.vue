@@ -1,5 +1,5 @@
 <script setup>
-// One bulk meet in Settings → Bulk Meets (PROMPT_MEETINGS_V3 §9).
+// One bulk meet in Settings → Bulk Meets (docs/MEETINGS_V3_REPORT.md).
 //   Header: topic, status pill, one line of facts; the joining details in one compact card (copy on hover, "Copy joining
 //   details", the host link behind "Show host link"); Edit (primary) and a More menu (Duplicate · Send circular · Cancel meet).
 //   Tabs: Overview · Messages · Recording. Per-client details live in Events → Bulk Meet: every number opens it, filtered.

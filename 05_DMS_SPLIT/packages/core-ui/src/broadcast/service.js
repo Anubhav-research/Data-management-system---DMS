@@ -1,4 +1,4 @@
-// Broadcasts (PROMPT_BROADCAST.md, 15 Dec 2026; BROADCAST V2, 15 Dec 2026): lists of people, adding (directly or with
+// Broadcasts (docs/BROADCAST_V2.md, 15 Dec 2026; BROADCAST V2, 15 Dec 2026): lists of people, adding (directly or with
 // approval up the hierarchy), Admin sending on WhatsApp and email, statuses, replies and the report.
 // One implementation for both websites: each website's services/broadcasts.js builds it with its own store, access rules
 // and allowed stages, so the two websites never share data and never drift apart. Every check is made here, not in screens.
@@ -14,7 +14,7 @@
 //   is no opt-out (no STOP word, no Unsubscribe).
 // - A client who leaves (Pool, Junk, Unassigned, an investor now) is taken out of every list; an owner change keeps them in.
 // - After sending, each IS whose clients got it is told, and sees the per-channel status of their clients in the report.
-// V3 Phase 1 (PROMPT_BROADCAST_V3.md §3, §4): typed values, {advisor_name} / {advisor_phone}, a test to the Admin before
+// V3 Phase 1 (docs/BROADCAST_V3.md): typed values, {advisor_name} / {advisor_phone}, a test to the Admin before
 // every new template + values (DECISION-BC-V3-01), typing the number before a big Send now (DECISION-BC-V3-03), 15 s to
 // undo a Send now, drafts (status Draft, Admin only), template versions and usage.
 import {

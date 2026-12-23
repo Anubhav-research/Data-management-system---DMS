@@ -1,7 +1,7 @@
 <script setup>
 // Shows when a list was opened showing only some records: from a notification (X07 NOTIFICATION_BEHAVIOUR), from
 // a number, bar or row of the Dashboard (21 Nov 2026), which also says what was clicked (?from=...), or from
-// Find a client (?from=Search&q=..., PROMPT_SEARCH_TAGS_DATA.md §4).
+// Find a client (?from=Search&q=..., docs/SEARCH_TAGS_DATA.md).
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 defineProps({ count: Number })

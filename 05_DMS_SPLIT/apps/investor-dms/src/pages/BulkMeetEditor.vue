@@ -1,5 +1,5 @@
 <script setup>
-// Create / edit / duplicate a bulk meet: a full-page wizard (PROMPT_MEETINGS_V3 §8). Settings → Bulk Meets → New (and /edit,
+// Create / edit / duplicate a bulk meet: a full-page wizard (docs/MEETINGS_V3_REPORT.md). Settings → Bulk Meets → New (and /edit,
 // /duplicate). Steps: Details · Messages & reminders · Review, with a sticky footer (Back · Save draft · Next / Create meet).
 // The draft saves itself as Admin works (create / duplicate); leaving an edit with changes asks first. Rules live in
 // services/meetings.js and packages/core-ui/src/meet/bulk.js; this page only shows and collects.

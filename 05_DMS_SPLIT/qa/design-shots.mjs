@@ -1,16 +1,16 @@
-// Dashboard design screenshots (PROMPT_DASHBOARD_REDESIGN.md §2.2 / §11): both websites × 4 roles × 4 widths, dark at
+// Dashboard design screenshots (docs/DASHBOARD_SPEC.md): both websites × 4 roles × 4 widths, dark at
 // 1440, plus the person picker, Compare with 3 people, the drill menu and the requests pop-up.
-// Usage: node qa/design-shots.mjs before|after   → docs/design/<set>/
+// Usage: node qa/design-shots.mjs before|after   → qa/shots/design/<set>/ (not committed)
 import fs from 'node:fs'
 import path from 'node:path'
 import { launch, P, I, ROLES, QA_DIR } from './lib.mjs'
 
 const SET = process.argv[2] || 'before'
-const OUT = path.join(QA_DIR, '..', 'docs', 'design', SET); fs.mkdirSync(OUT, { recursive: true })
+const OUT = path.join(QA_DIR, 'shots', 'design', SET); fs.mkdirSync(OUT, { recursive: true })
 const SITES = [['prospect', P], ['investor', I]]
 const USERS = ['Admin', 'President', 'TL', 'IS']
 const WIDTHS = (process.env.WIDTHS || '1440,1280,1024,390').split(',').map(Number)
-const DARK = (process.env.DARK_WIDTHS || '1440').split(',').map(Number) // PROMPT_DASHBOARD_UPGRADE §8: dark at 1440 and 390
+const DARK = (process.env.DARK_WIDTHS || '1440').split(',').map(Number) // docs/DASHBOARD_SPEC.md: dark at 1440 and 390
 const log = (...a) => console.log(...a)
 
 /** The dashboard scrolls inside its own panel: let it grow so a full-page screenshot holds all of it. */

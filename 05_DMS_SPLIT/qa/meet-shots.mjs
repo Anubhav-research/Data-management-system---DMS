@@ -1,13 +1,13 @@
 // Meetings V4 §7: screenshots of every meeting screen at 1440 px and 390 px, on the private QA copy filled with the demo
 // meeting data (npm run demo:meetings + demo:live). Also checks that no screen scrolls sideways on a phone (V4 §8.11).
-//   npm run qa:all -- meet-shots                       -> docs/design/after-v4/
-//   SHOTS_DIR=before-v4 npm run qa:all -- meet-shots   -> docs/design/before-v4/
+//   npm run qa:all -- meet-shots                       -> qa/shots/meet/after/
+//   SHOTS_DIR=before npm run qa:all -- meet-shots      -> qa/shots/meet/before/
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { launch, login, P, check, QA_DIR } from './lib.mjs'
 
-const OUT = path.join(QA_DIR, '..', 'docs', 'design', process.env.SHOTS_DIR || 'after-v4')
+const OUT = path.join(QA_DIR, 'shots', 'meet', process.env.SHOTS_DIR || 'after')
 fs.mkdirSync(OUT, { recursive: true })
 const results = []; const problems = []
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))

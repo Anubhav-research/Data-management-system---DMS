@@ -28,7 +28,7 @@ const props = defineProps({
   // sentences the services write from the numbers ({ key, icon, tone: good | warn | bad | info, title, text, drill })
   accent: { type: String, default: 'p' },
   insights: { type: Array, default: null },
-  // V2 header (PROMPT_DASHBOARD_UPGRADE §4.1): + New choices [{ key, label, icon }] and the unread notifications count
+  // V2 header (docs/DASHBOARD_SPEC.md): + New choices [{ key, label, icon }] and the unread notifications count
   newItems: { type: Array, default: () => [] },
 })
 const emit = defineEmits(['change', 'new'])
@@ -200,7 +200,7 @@ function scopeTo(uid) { set({ scope: `user:${uid}` }); document.querySelector('[
 </script>
 <template>
   <div ref="scroller" class="dash-root dms-scroll flex-1 overflow-y-auto" style="background: var(--dv-page)" :data-accent="accent" data-testid="dash-scroll" @pointerdown="menu.open = false">
-    <!-- the header (PROMPT_DASHBOARD_UPGRADE §4.1): greeting, one useful sentence, the period pill, the person picker,
+    <!-- the header (docs/DASHBOARD_SPEC.md): greeting, one useful sentence, the period pill, the person picker,
          the bell with the requests count, + New; underline tabs under it -->
     <DashHeader :name="name" :sentence="sentence" :period="{ text: periodDates, preset: PRESET[filters.range] || filters.range, ranges: [], current: filters.range }"
       :new-items="newItems" :tabs="nav.map((n) => ({ key: n.key, label: n.label }))" :tab="current" @open="open" @tab="jump" @new="(k) => emit('new', k)">
@@ -331,7 +331,7 @@ function scopeTo(uid) { set({ scope: `user:${uid}` }); document.querySelector('[
           <span :class="s.message.icon || 'lucide-info'" class="size-4 shrink-0" :data-spin="s.message.loading || undefined" />{{ s.message.text }}
         </div>
         <KpiRow v-else-if="s.kind === 'kpis'" :items="s.items" :caption="caption" @open="open" />
-        <!-- V2 Overview (PROMPT_DASHBOARD_UPGRADE §4.3): the KPI row without boxes, then the rows of cards -->
+        <!-- V2 Overview (docs/DASHBOARD_SPEC.md): the KPI row without boxes, then the rows of cards -->
         <template v-else-if="s.kind === 'v2'">
           <div v-if="s.items?.length" class="pb-5"><KpiRow :items="s.items" :caption="caption" :selected="metric ?? s.items[0]?.key" @open="open" @select="(k) => (metric = k)" /></div>
           <OverviewGrid :rows="s.rows" :caption="caption" @open="open" @more="more" @person="scopeTo" />

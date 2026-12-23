@@ -176,9 +176,12 @@ The two websites share **no runtime data**: no store, no database and no API. Ev
 │   ├── i-api/                 # Investor DMS back end (port 4102)
 │   ├── tp-sim/                # Transaction Platform simulator + console (port 4103)
 │   ├── bridge/                # the only link between the websites (port 4104) + contract/
-│   └── content/               # Content Hub (port 4105): seed.mjs + seed-files/
-├── scripts/                   # dev-all, reset-all, service start/stop, market feed, content seed
-├── qa/                        # Playwright QA suites (smoke, journeys, junk rules, responsive, split)
+│   ├── content/               # Content Hub (port 4105): seed.mjs + seed-files/
+│   └── meet-sim/              # Zoom / Google Meet simulator + console (port 4106)
+├── scripts/                   # dev-all, reset-all, service start/stop, market feed, content seed, demo data
+├── qa/                        # Playwright QA suites (npm run qa:all); screenshots go to qa/shots/ (not committed)
+├── pages/                     # GitHub Pages build: both websites with their services in the browser
+├── docs/                      # decisions, open questions, wording for approval, feature notes, contracts
 ├── .env.example               # ports, demo keys and flow switches
 ├── package.json               # npm workspaces and scripts
 └── README.md

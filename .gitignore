@@ -13,7 +13,6 @@
 # Installed packages and build output - recreated by `npm install` / `npm run build`
 **/node_modules/
 **/dist/
-04_DMS_DEMO/qa/shots/
 
 # Office / OS temporary files
 ~$*

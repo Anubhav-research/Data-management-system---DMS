@@ -1,5 +1,5 @@
 <script setup>
-// Compact meeting rows inside the event pop-up (PROMPT_MEETINGS_V3 §4; product owner, 9 Dec 2026). They sit in the pop-up's
+// Compact meeting rows inside the event pop-up (docs/MEETINGS_V3_REPORT.md; product owner, 9 Dec 2026). They sit in the pop-up's
 // own label / value grid, above Description, and appear only where they mean something:
 //   Video Conference · 1-1: Join (before the end); then Recording ("· Attended 41 min · rejoined once")
 //   once it is over. Someone Google Meet couldn't tie to the client's email: "Client joined as guest ('Rahul M') · 32 min"

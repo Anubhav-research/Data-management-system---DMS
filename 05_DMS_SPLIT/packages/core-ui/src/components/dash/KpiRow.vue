@@ -1,5 +1,5 @@
 <script setup>
-// The headline numbers (PROMPT_DASHBOARD_UPGRADE §6.2; product owner 8 Dec 2026: "in boxes, nothing unnecessary; the
+// The headline numbers (docs/DASHBOARD_SPEC.md; product owner 8 Dec 2026: "in boxes, nothing unnecessary; the
 // things stay the same"). One calm box each: the label, the value (its unit lighter), one grey context line and the
 // honest change as a small pill. As before, clicking a box shows its trend in the big chart below (the chosen box
 // carries the accent outline) and the small ↗ opens the records behind the number. A number that adds both websites

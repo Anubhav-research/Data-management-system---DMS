@@ -1,5 +1,5 @@
 <script setup>
-// Tags in the record header (PROMPT_SEARCH_TAGS_DATA.md §5.5). Same file in both websites.
+// Tags in the record header (docs/SEARCH_TAGS_DATA.md). Same file in both websites.
 // The header reads: owner, Tags, Convert (product owner, 23 Dec 2026). The Tags button looks like a status button: a
 // grey button with each tag's colour ring and name (first 2, then "+n"), or "Tag" when the family has none of the
 // person's tags. The menu lists only the person's own tags for this section; a click adds or removes one at once.

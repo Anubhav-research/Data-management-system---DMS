@@ -1,5 +1,5 @@
 <script setup>
-// Settings → Bulk Meets (PROMPT_MEETINGS_V2 §4.1): Admin only. Prospect DMS: full control (Create bulk meet, defaults).
+// Settings → Bulk Meets (docs/MEETINGS_V3_REPORT.md): Admin only. Prospect DMS: full control (Create bulk meet, defaults).
 // Investor DMS: read-only, shown while some meet's audience includes investors (§4.6). Every count opens the meet's People
 // tab with exactly those people. Numbers are this website's own people.
 import { computed, ref, onMounted } from 'vue'

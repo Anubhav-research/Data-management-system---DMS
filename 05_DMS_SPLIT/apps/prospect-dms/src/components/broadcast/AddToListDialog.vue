@@ -1,5 +1,5 @@
 <script setup>
-// "Add to broadcast list" (PROMPT_BROADCAST.md §3, §4; BROADCAST V2; redesigned 22 Dec 2026). One dialog, two ways in:
+// "Add to broadcast list" (docs/BROADCAST_V2.md; BROADCAST V2; redesigned 22 Dec 2026). One dialog, two ways in:
 //  - records: the rows picked on a list page; the primary of each record, everyone ticked
 //  - family: one record; any person of the family in this website, the primary or one member ticked
 // Each ticked person shows their WhatsApp numbers and emails as chips: one of each is picked at first (from a record the

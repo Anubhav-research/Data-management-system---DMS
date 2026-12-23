@@ -1,5 +1,5 @@
 <script setup>
-// Tags quick filter (PROMPT_SEARCH_TAGS_DATA.md §5.4), after the list's other quick filters. Same file in both websites.
+// Tags quick filter (docs/SEARCH_TAGS_DATA.md), after the list's other quick filters. Same file in both websites.
 // The signed-in person's own tags in this section (DECISION-ST-04: tags are personal, so no grouping by owner), each
 // with its colour, name and number of families, plus "No tag". Several tags: families with any of them, or with all of
 // them ("All of these"). Value: { ids: [], none: bool, all: bool }. Kept for this list until the tab closes, so it is

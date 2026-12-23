@@ -10,7 +10,7 @@ import BroadcastTemplates from '@/components/broadcast/BroadcastTemplates.vue'
 
 const db = useDb()
 const tab = ref('email')
-const bcRef = ref(null) // Broadcast tab (PROMPT_BROADCAST.md §8.1): Admin keeps the broadcast templates here
+const bcRef = ref(null) // Broadcast tab (docs/BROADCAST_V2.md): Admin keeps the broadcast templates here
 const edit = ref({ open: false, t: null, f: { name: '', subject: '', body: '' }, error: '' })
 function openNew() { edit.value = { open: true, t: null, f: { name: '', subject: '', body: '' }, error: '' } }
 function openEdit(t) { edit.value = { open: true, t, f: { name: t.name, subject: t.subject, body: t.body }, error: '' } }

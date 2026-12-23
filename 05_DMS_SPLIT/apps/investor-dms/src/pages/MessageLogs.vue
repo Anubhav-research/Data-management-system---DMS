@@ -1,7 +1,7 @@
 <script setup>
 // WhatsApp Logs (Fig 25532; D04 §15; MSG-009, MSG-010) and Email Logs (Fig 25872; D04 §16; MSG-011, MSG-012).
 // Read-only. Numbers and addresses are always masked; nobody can unmask (GEN-008). Sent By for TL+ (X03; OPEN_QUESTIONS C5).
-// Broadcast messages (PROMPT_BROADCAST.md §8.3) are sent by DMS, not a person: they show to the client's IS and seniors,
+// Broadcast messages (docs/BROADCAST_V2.md) are sent by DMS, not a person: they show to the client's IS and seniors,
 // tagged "Broadcast · {list}".
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'

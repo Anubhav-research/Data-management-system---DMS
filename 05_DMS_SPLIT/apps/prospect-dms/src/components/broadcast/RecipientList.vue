@@ -1,5 +1,5 @@
 <script setup>
-// "See who" of a broadcast (PROMPT_BROADCAST.md §8.1; BROADCAST V2): who will receive it and on which channel, and who
+// "See who" of a broadcast (docs/BROADCAST_V2.md; BROADCAST V2): who will receive it and on which channel, and who
 // is left out and why (one reason each). Numbers and emails masked.
 // V3 §3: every count of the Audience step opens the people behind it: v-model:filter is 'ok' (will receive), 'out'
 // (left out), 'wa' / 'email' (gets it on that channel) or a reason key; a narrower filter shows as a removable chip.

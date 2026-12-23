@@ -1,5 +1,5 @@
 <script setup>
-// The Bulk Meet event (PROMPT_MEETINGS_V3 §5.3, Meetings V4 §1.3, §3.1, §7): one client group and one bulk meet.
+// The Bulk Meet event (docs/MEETINGS_V3_REPORT.md, Meetings V4 §1.3, §3.1, §7): one client group and one bulk meet.
 //   Before the meet: one line per person: Member (name · relationship) | Email used | Status | one action. The single solid
 //   button follows the person's next step: Register → Send link → Send again; the rest is in ⋯ (Copy link, Remove from this
 //   meet). Register opens the Register for Zoom dialog (names editable, email picked from the group's emails). Everyone is

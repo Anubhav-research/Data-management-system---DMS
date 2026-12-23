@@ -92,7 +92,7 @@ const ratio = (i) => { const pa = props.card.items[i - 1]; const pb = props.card
         </h3>
         <p v-if="card.sub" class="mt-0.5 text-xs dv-muted">{{ card.sub }}</p>
       </div>
-      <!-- a card can carry one action next to its title (e.g. Meetings: "Watch recording", PROMPT_MEETINGS_V3 §9.3) -->
+      <!-- a card can carry one action next to its title (e.g. Meetings: "Watch recording", docs/MEETINGS_V3_REPORT.md) -->
       <button v-if="card.action" type="button" class="ml-auto inline-flex shrink-0 items-center gap-1 rounded-4 px-2 py-0.5 text-sm text-ink-gray-8 hover:bg-surface-gray-2" data-testid="dash-card-action" @click="emit('open', card.action.drill, $event)"><span v-if="card.action.icon" :class="card.action.icon" class="size-3.5" />{{ card.action.label }}</button>
       <Tooltip v-if="card.info" :text="card.info" placement="top">
         <button type="button" class="flex size-6 shrink-0 items-center justify-center rounded-full text-ink-gray-4 hover:bg-surface-gray-2 hover:text-ink-gray-8" :aria-label="`About: ${card.info}`" data-testid="dash-info">

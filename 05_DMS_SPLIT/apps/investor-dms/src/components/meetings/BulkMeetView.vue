@@ -1,5 +1,5 @@
 <script setup>
-// Events → Bulk Meet view (PROMPT_MEETINGS_V3 §5.4): the IS's and seniors' working list for one bulk meet. One row per PERSON
+// Events → Bulk Meet view (docs/MEETINGS_V3_REPORT.md): the IS's and seniors' working list for one bulk meet. One row per PERSON
 // (product owner, 14 Dec 2026: people, not families, before, during and after the meet), each as a client of their own (name,
 // client ID, stage). A meet picker (the next upcoming meet, else the latest past one), a one-line summary, quick filters with
 // counts, one next step per row, the owner for TL and above. Reminder notifications open this view already filtered

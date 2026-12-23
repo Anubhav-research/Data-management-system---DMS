@@ -1,5 +1,5 @@
 <script setup>
-// Tag… from the list's selection bar (PROMPT_SEARCH_TAGS_DATA.md §5.3). Same file in both websites.
+// Tag… from the list's selection bar (docs/SEARCH_TAGS_DATA.md). Same file in both websites.
 // A small panel just above the selection bar (drawn in its "bulk" slot): the person's tags for this section, ticked / dash / empty for the
 // selected families; Apply puts the changes on and clears the selection (product owner, 23 Dec 2026); the toast offers Undo. Families that can't be tagged are skipped and
 // counted ("8 tagged; 2 skipped …").

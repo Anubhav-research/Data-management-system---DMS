@@ -1,8 +1,8 @@
 // Meetings: rules shared by both websites (code only, no data). Each website's src/services/meetings.js applies them to
-// its own store. PROMPT_MEETINGS §3–§7.
+// its own store. docs/MEETINGS_V3_REPORT.md
 
 /** §3: the required choice when an event is a Video Conference. Labels and help are listed in docs/COPY_FOR_APPROVAL.md. */
-// PROMPT_MEETINGS_V2 §8.1: the bulk meet is no longer a Video Conference choice; interest is a tick on any client event.
+// docs/MEETINGS_V3_REPORT.md: the bulk meet is no longer a Video Conference choice; interest is a tick on any client event.
 export const VC_KINDS = [
   { value: 'one_now', label: '1-1 meeting now', help: 'Start a Google Meet now' },
   { value: 'one_later', label: '1-1 meeting later', help: 'Schedule a Google Meet for later' },

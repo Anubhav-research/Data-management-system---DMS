@@ -50,7 +50,7 @@ For the product owner and the compliance owner. Section A lists the defaults tha
 
 Earlier analysis (first prompt): `docs/split/IMPACT_ANALYSIS.md` and `docs/split/OPEN_QUESTIONS.md` at the repository root. Questions there that the final prompt answered are closed here. The rest are carried into section B.
 
-## C. Meetings: defaults to confirm (`prompts/PROMPT_MEETINGS.md`, plan `docs/MEETINGS_PLAN.md`)
+## C. Meetings: defaults to confirm (`docs/MEETINGS_V3_REPORT.md`, plan `docs/MEETINGS_V3_REPORT.md`)
 
 Each default is marked in the code as `DECISION-MEET-xx (default, confirm)`. MEET-01 to MEET-13 come from the prompt. MEET-14 to MEET-29 came out of planning. The product owner accepted the plan's defaults with "go" on 3 Dec 2026.
 
@@ -88,7 +88,7 @@ Each default is marked in the code as `DECISION-MEET-xx (default, confirm)`. MEE
 | MEET-28 | Monthly meet as a busy block (F4) | Not published (both websites show it as a company block) | Publish |
 | MEET-29 | Two invited people of one meet with the same email | The first gets a personal link, the second the common link with a hint to add their own email | Allow one personal link for both |
 
-## 21. Bulk meets: defaults to confirm (`PROMPT_MEETINGS_V2.md`, plan `docs/MEETINGS_V2_PLAN.md`)
+## 21. Bulk meets: defaults to confirm (`docs/MEETINGS_V3_REPORT.md`, plan `docs/MEETINGS_V3_REPORT.md`)
 
 Replaces section C where they disagree. Code markers: `DECISION-MEET-xx (default, confirm)`. Rows are added as each phase lands.
 
@@ -127,7 +127,7 @@ Replaces section C where they disagree. Code markers: `DECISION-MEET-xx (default
 
 Section C (V1) used MEET-14 to MEET-29 for other defaults; those code markers read DECISION-MEET-V1-xx, so the numbers above mean only these V2/V3 defaults.
 
-## 22. Broadcasts: defaults to confirm (`PROMPT_BROADCAST.md`, plan `docs/BROADCAST_PLAN.md`)
+## 22. Broadcasts: defaults to confirm (`docs/BROADCAST_V2.md`, plan `docs/BROADCAST_V2.md`)
 
 Code markers read `DECISION-BC-xx (default, confirm)`. BC-01 to BC-06 come from the prompt (§15); BC-07 to BC-12 were added in the plan.
 

@@ -1,5 +1,5 @@
 <script setup>
-// Events home (Fig 24661; D05 §4), reshaped by PROMPT_MEETINGS_V3 §3: meeting data shows only where it means something.
+// Events home (Fig 24661; D05 §4), reshaped by docs/MEETINGS_V3_REPORT.md: meeting data shows only where it means something.
 //   All events (default): Client ID · Client Name · Client Stage · Event Type · Title · Date & Time · a narrow recording cell
 //   Meetings: 1-1 video conferences and in-person meetings, with Status (no Client time column: product owner, 14 Dec 2026). No recording column: the
 //   recording is inside the event (product owner, 9 Dec 2026): Google Meet's arrives by itself, in-person ones are uploaded.

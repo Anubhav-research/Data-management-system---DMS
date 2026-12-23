@@ -1,5 +1,5 @@
 <script setup>
-// "When" as a relative picker (PROMPT_MEETINGS_V3 §8.3): [3] [working days ▾] [before ▾] at [10:00 am] = Mon 14 Dec, 10:00 am.
+// "When" as a relative picker (docs/MEETINGS_V3_REPORT.md): [3] [working days ▾] [before ▾] at [10:00 am] = Mon 14 Dec, 10:00 am.
 // It edits the item's real time (item.at); the meet's time is the anchor, so the item moves with the meet.
 import { computed } from 'vue'
 import { FormControl } from 'frappe-ui'

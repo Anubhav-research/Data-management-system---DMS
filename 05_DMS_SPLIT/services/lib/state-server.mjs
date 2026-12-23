@@ -85,7 +85,7 @@ export function startStateServer({ name, port, host, key, dataDir, dbFile, extra
         'content-disposition': `${disp}; filename*=UTF-8''${encodeURIComponent(f.name)}` })
       fs.createReadStream(file).pipe(res)
     }],
-    // Meeting recordings uploaded from a phone or a computer (PROMPT_MEETINGS §8.2). Client data, so they stay in this
+    // Meeting recordings uploaded from a phone or a computer (docs/MEETINGS_V3_REPORT.md). Client data, so they stay in this
     // website's own back end, never in the meeting service (DECISION-MEET-V1-14 (default, confirm)). Chunked and resumable:
     // POST starts (or resumes) an upload, each PUT appends a chunk at the offset the server already holds.
     ['POST', /^\/api\/media$/, async (req, res) => {
@@ -122,7 +122,7 @@ export function startStateServer({ name, port, host, key, dataDir, dbFile, extra
       const x = media[m[1]]; if (!x) return send(res, 404, { ok: false, code: 'MEET_NOT_FOUND', message: 'Upload not found.' })
       const { fingerprint, ...rest } = x; send(res, 200, { ok: true, ...rest })
     }],
-    // short-lived link for the player; the website checks who may play (PROMPT_MEETINGS §2.2) before asking
+    // short-lived link for the player; the website checks who may play (docs/MEETINGS_V3_REPORT.md) before asking
     ['POST', /^\/api\/media\/([\w-]+)\/playback$/, async (req, res, m) => {
       const x = media[m[1]]; if (!x || !x.complete) return send(res, 404, { ok: false, code: 'MEET_NOT_FOUND', message: 'Recording not found.' })
       const b = await readBody(req)

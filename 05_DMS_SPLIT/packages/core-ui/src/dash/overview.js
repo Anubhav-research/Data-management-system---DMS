@@ -1,4 +1,4 @@
-// The V2 Overview rows (PROMPT_DASHBOARD_UPGRADE.md §4.3, docs/design/DASHBOARD_V2_BRIEF.md §2), composed from the
+// The V2 Overview rows (docs/DASHBOARD_SPEC.md), composed from the
 // cards and figures each website's services/dashboard.js already builds - no figure is worked out here. The rows are
 // plain data for OverviewGrid.vue.
 

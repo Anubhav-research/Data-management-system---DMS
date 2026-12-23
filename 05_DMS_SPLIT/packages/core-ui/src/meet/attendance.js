@@ -1,4 +1,4 @@
-// Attendance and recording rules shared by both websites (PROMPT_MEETINGS §6, §7, §8; code only, no data).
+// Attendance and recording rules shared by both websites (docs/MEETINGS_V3_REPORT.md; code only, no data).
 
 const MIN = 60000
 

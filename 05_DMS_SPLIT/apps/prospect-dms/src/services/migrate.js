@@ -31,16 +31,16 @@ export function migrateData() {
   { const admins = new Set(db.users.filter((x) => x.role === 'Admin').map((x) => x.id)); const before = db.notifications.length; db.notifications = db.notifications.filter((n) => !(n.code === 'QUIZ' && admins.has(n.to))); changed += before - db.notifications.length }
   // new switch 'WhatsApp: Send Documents' (17 Nov 2026): on for advisors, off for Admin (as the other messaging switches)
   for (const u of db.users) if (u.switches && u.switches.wa_document === undefined) { u.switches.wa_document = u.role !== 'Admin'; changed++ }
-  // Bulk meets (PROMPT_MEETINGS_V2 §17): monthly_meet becomes bulk_meet_invite_personal / _common, plus the other bulk meet
+  // Bulk meets (docs/MEETINGS_V3_REPORT.md): monthly_meet becomes bulk_meet_invite_personal / _common, plus the other bulk meet
   // templates; messages already sent with monthly_meet are renamed by the person's link type
   if (db.emailTemplates?.some((x) => x.name === 'monthly_meet')) { db.emailTemplates = db.emailTemplates.filter((x) => x.name !== 'monthly_meet'); changed++ }
   for (const m of [...db.wa, ...db.emails]) if (m.template === 'monthly_meet') {
     const inv = (db.meetInvites || []).find((i) => i.id === m.meetInviteId)
     m.template = inv?.linkType === 'common' ? 'bulk_meet_invite_common' : 'bulk_meet_invite_personal'; changed++
   }
-  // Recording uploads (PROMPT_MEETINGS_V3 §3.4, DECISION-MEET-20): 5 GB per file, no length limit
+  // Recording uploads (docs/MEETINGS_V3_REPORT.md, DECISION-MEET-20): 5 GB per file, no length limit
   if (db.settings?.meetings) { const m = db.settings.meetings; if (m.uploadMaxGb === 2) { m.uploadMaxGb = 5; changed++ } if ('uploadMaxHours' in m) { delete m.uploadMaxHours; changed++ } }
-  // Bulk Meet events (PROMPT_MEETINGS_V3 §5.6): every interest becomes the group's Bulk Meet event for that meet. Sources: V1
+  // Bulk Meet events (docs/MEETINGS_V3_REPORT.md): every interest becomes the group's Bulk Meet event for that meet. Sources: V1
   // "Monthly meet" events, V2 interest ticks (on any event or from the right panel), and registrations without a tick.
   // Registrations, links, messages and attendance stay as they are and point at the new event. Safe to run again.
   {
@@ -83,10 +83,10 @@ export function migrateData() {
   }
   // Meetings (3 Dec 2026): the meeting email templates, once
   for (const t of EMAIL_TEMPLATES.filter((x) => x.meeting)) if (db.emailTemplates && !db.emailTemplates.some((x) => x.name === t.name)) { db.emailTemplates.push({ id: db.nextId('ET'), ...t, enabled: true }); changed++ }
-  // Meetings (3 Dec 2026): two new switches and a work email for every user (PROMPT_MEETINGS §2.1, DECISION-MEET-V1-25)
+  // Meetings (3 Dec 2026): two new switches and a work email for every user (docs/MEETINGS_V3_REPORT.md, DECISION-MEET-V1-25)
   for (const u of db.users) {
     if (u.switches && u.switches.create_meeting_link === undefined) { u.switches.create_meeting_link = true; changed++ }
-    // Bulk meets (PROMPT_MEETINGS_V2 §3): creating a meet is fixed to Admin in Prospect DMS; the switch is gone
+    // Bulk meets (docs/MEETINGS_V3_REPORT.md): creating a meet is fixed to Admin in Prospect DMS; the switch is gone
     if (u.switches && 'create_monthly_meet' in u.switches) { delete u.switches.create_monthly_meet; changed++ }
     if (!u.email) { u.email = workEmail(u.name); changed++ }
   }

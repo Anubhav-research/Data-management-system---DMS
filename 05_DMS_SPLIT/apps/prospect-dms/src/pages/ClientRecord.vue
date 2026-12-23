@@ -93,7 +93,7 @@ function doRevert() {
 const convertOpen = ref(false)
 watch(() => client.value?.stage, (s) => { route.meta.stage = s })
 
-// Broadcasts (PROMPT_BROADCAST.md §4.1): one "Add to broadcast list" dialog. One place to add the family (product owner,
+// Broadcasts (docs/BROADCAST_V2.md): one "Add to broadcast list" dialog. One place to add the family (product owner,
 // 21 Dec 2026): the right panel's "Broadcast lists · + Add" (primary pre-ticked); a Group member's "⋯" adds only that member.
 // Phones have no right panel, so there (only) the header "⋯" offers it.
 const bcCan = computed(() => canAddFromRecord(client.value?.id))

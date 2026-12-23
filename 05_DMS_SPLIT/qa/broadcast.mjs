@@ -1,4 +1,4 @@
-// Broadcast tests, BROADCAST V2 (docs/BROADCAST_V2.md) and V3 (PROMPT_BROADCAST_V3.md; BC-V3-xx, BC-UI-V3-xx): the rules on their own (BR-xx), the services as each signed-in
+// Broadcast tests, BROADCAST V2 (docs/BROADCAST_V2.md) and V3 (docs/BROADCAST_V3.md; BC-V3-xx, BC-UI-V3-xx): the rules on their own (BR-xx), the services as each signed-in
 // user (BC-xx), then the screens (BC-UI-xx), the phone width, dark mode, Investor DMS staying apart, and the demo data.
 // Run by `npm run qa:all -- broadcast` (a private copy of both websites, from a full reset).
 // Website services are called through the dev-only window.__qa hook, as each signed-in user.
@@ -330,7 +330,7 @@ const delOk = await inPage(pA, (db, S, lid, rid, q) => { const B = S('broadcasts
 check(results, 'BC-15 scheduled for tomorrow 11 am; delete list', del.status === 'Scheduled' && del.at && !delTry.ok && /scheduled\. Cancel it first/.test(delTry.error) && delOk.gone && delOk.req === 'Cancelled' && delOk.told === 1,
   `${del.status} at 11:00 IST ${del.at}; delete: "${delTry.error}"; after cancelling: deleted ${delOk.gone}, John's request ${delOk.req}, told ${delOk.told}`)
 
-// ================================================================ V3 Phase 1 (PROMPT_BROADCAST_V3.md §3, §4)
+// ================================================================ V3 Phase 1 (docs/BROADCAST_V3.md)
 // BC-V3-01: typed values, the preview, quick times, the test key (the rules on their own)
 {
   const f = (type, v) => R.formatValue(type, v)

@@ -1,4 +1,4 @@
-// DB-12 (docs/DASHBOARD_TESTS.md): a new F1 handover carrying the source "Facebook Ad" arrives in Investor DMS with it
+// DB-12 (docs/DASHBOARD_SPEC.md): a new F1 handover carrying the source "Facebook Ad" arrives in Investor DMS with it
 // as Original Source (Admin only), and the Admin Sources card counts it. It creates an investor, so it must run on a
 // THROWAWAY copy of the data: the GitHub Pages build (npm run build:pages), whose services run inside this test
 // browser and are discarded with it. The live demo data is never touched.

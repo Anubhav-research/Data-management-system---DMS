@@ -23,7 +23,7 @@ import { copiedDoc, docFromPaste, clearCopied, api as content, library, loadLibr
 import DocIcon from '@mh/core-ui/content/DocIcon.vue'
 import AttachMenu from '@mh/core-ui/content/AttachMenu.vue'
 import DocPreview from '@mh/core-ui/content/DocPreview.vue'
-// meeting links (PROMPT_MEETINGS §4.3): one person, their own address, no CC / BCC
+// meeting links (docs/MEETINGS_V3_REPORT.md): one person, their own address, no CC / BCC
 import SendLinkComposer from '@/components/meetings/SendLinkComposer.vue'
 import { meetingTemplateFor, memberKeyOfEmail, bulkTemplatesFor } from '@/services/meetings'
 import { useRouter, useRoute } from 'vue-router'

@@ -1,4 +1,4 @@
-// Social and website links (PROMPT_SEARCH_TAGS_DATA.md §3): accept what people paste, store one clean URL, show a
+// Social and website links (docs/SEARCH_TAGS_DATA.md): accept what people paste, store one clean URL, show a
 // short handle. Shared by both websites; the Data tab keeps each link in the person's Data fields as social_<key>
 // (23 Dec 2026, clash: Data fields live in member.extra). Links are for information only, never for messaging.
 

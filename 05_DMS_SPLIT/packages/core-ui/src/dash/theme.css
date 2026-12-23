@@ -33,7 +33,7 @@
 }
 [data-theme='dark'] .dash-root[data-accent='i'] { --viz-heat-0: #132420; --viz-heat-1: #15392b; --viz-heat-2: #147a57; --viz-heat-3: #199e70; --viz-heat-4: #3fbf8b; --viz-heat-5: #8fdbbb; }
 
-/* ---- Dashboard V2 tokens (PROMPT_DASHBOARD_UPGRADE.md §5, docs/design/DASHBOARD_V2_BRIEF.md §4) ----
+/* ---- Dashboard V2 tokens (docs/DASHBOARD_SPEC.md) ----
    Series A = the website accent, Series B = one orange for both websites; categorical = A, A tint, B, B tint, grey;
    status colours only on pills, deltas and proportion blocks (text on a 12% wash of itself, AA in both themes). */
 .dash-root {

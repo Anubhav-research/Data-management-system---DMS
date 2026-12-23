@@ -1,5 +1,5 @@
 // WCAG 2.2 contrast of the dashboard's text and chart colours, measured from computed styles in both themes
-// (PROMPT_DASHBOARD_REDESIGN.md §7.3, DD-04), and the family tag colour rings on a row or tag pill (PROMPT_SEARCH_TAGS_DATA.md §6). Prints a markdown table. Usage: node qa/design-contrast.mjs [prospect|investor]
+// (docs/DASHBOARD_SPEC.md, DD-04), and the family tag colour rings on a row or tag pill (docs/SEARCH_TAGS_DATA.md). Prints a markdown table. Usage: node qa/design-contrast.mjs [prospect|investor]
 import { launch, P, I, ROLES } from './lib.mjs'
 import * as TAGS from '../packages/core-ui/src/clients/tags.js'
 const { TAG_COLORS } = TAGS

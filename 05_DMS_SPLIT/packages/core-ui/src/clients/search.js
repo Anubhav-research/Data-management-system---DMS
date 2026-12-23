@@ -1,4 +1,4 @@
-// Find any client (PROMPT_SEARCH_TAGS_DATA.md §4): the search index and the matching rules, shared by both websites.
+// Find any client (docs/SEARCH_TAGS_DATA.md): the search index and the matching rules, shared by both websites.
 // Pure: the services (apps/*/src/services/search.js) add the database, who may see what, the sections and the names.
 //
 // The index is built once from the records and then only looked up: a key press never walks every record (§4 "Speed").

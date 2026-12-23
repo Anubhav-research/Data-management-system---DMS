@@ -1,4 +1,4 @@
-// Find any client (PROMPT_SEARCH_TAGS_DATA.md §4): one search across every section the signed-in user can see.
+// Find any client (docs/SEARCH_TAGS_DATA.md): one search across every section the signed-in user can see.
 // Same file in both websites. The index and the matching are shared (core-ui clients/search.js); this adds the
 // records, who may see what, the sections and what a result row may show.
 import { computed } from 'vue'

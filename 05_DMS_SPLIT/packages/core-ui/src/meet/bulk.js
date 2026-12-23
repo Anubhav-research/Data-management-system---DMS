@@ -1,4 +1,4 @@
-// Bulk meets: rules shared by both websites (code only, no data). PROMPT_MEETINGS_V2 §2, §4, §5, §7, §14, Addendum A–C.
+// Bulk meets: rules shared by both websites (code only, no data). docs/MEETINGS_V3_REPORT.md–C.
 // A bulk meet is company data kept by the meeting service; each website applies these rules to its own people.
 // Times are worked out in the browser's local time and always shown with "IST" (the company runs on IST; plan risk R8).
 
