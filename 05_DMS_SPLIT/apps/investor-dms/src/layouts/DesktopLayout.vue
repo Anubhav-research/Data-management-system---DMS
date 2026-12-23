@@ -7,6 +7,7 @@ import CallWidget from './CallWidget.vue'
 import CallLogModal from '@/components/modals/CallLogModal.vue'
 import SettingsModal from '@/components/settings/SettingsModal.vue'
 import DemoClock from '@/components/DemoClock.vue'
+import ManageTagsDialog from '@/components/tags/ManageTagsDialog.vue'
 
 const db = useDb()
 const showNotifications = ref(false)
@@ -28,6 +29,7 @@ const showNotifications = ref(false)
     </main>
     <CallWidget />
     <SettingsModal />
+    <ManageTagsDialog />
     <CallLogModal />
   </div>
 </template>

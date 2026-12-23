@@ -55,6 +55,7 @@ export const useDb = defineStore('db', {
     if (s.sessionUserId && !s.users.some((u) => u.id === s.sessionUserId)) s.sessionUserId = null
     if (!s.seq) s.seq = 1000
     if (!s.junkLog) s.junkLog = []
+    if (!s.tags) s.tags = [] // family tags, each person's own (PROMPT_SEARCH_TAGS_DATA.md §5; services/tags.js)
     // Settings modal data: calendar defaults (D05: reminder 10 minutes before) and Admin email templates (D04 §12.1)
     if (!s.settings) s.settings = { calendarView: 'Week', eventReminders: [10] }
     if (s.settings.showBusyToSupervisors === undefined) s.settings.showBusyToSupervisors = false // F4 (split prompt §8)

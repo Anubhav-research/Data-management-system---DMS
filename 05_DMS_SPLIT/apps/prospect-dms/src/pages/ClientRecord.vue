@@ -3,6 +3,9 @@
 // Trail shows the client's CURRENT stage. Convert on Pool/Prospect/Lead, and on an Investor Family for its
 // non-investor members (split prompt §6.3). 8 tabs, no Deals (§6.8). Unassigned Family: Admin view only, no Convert.
 // Fresh view (POOL-016): after a return to Pool, history before `freshViewAfter` is hidden from non-Admin users.
+import RecordTags from '@/components/tags/RecordTags.vue'
+import TagPill from '@mh/core-ui/components/TagPill.vue'
+import { tagsOf, canTag } from '@/services/tags'
 import { initials } from '@/utils/format'
 import { computed, watch, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -96,7 +99,13 @@ watch(() => client.value?.stage, (s) => { route.meta.stage = s })
 const bcCan = computed(() => canAddFromRecord(client.value?.id))
 const bcOpen = ref(false); const bcMember = ref('')
 function openBroadcast(memberKey = '') { bcMember.value = memberKey || ''; bcOpen.value = true }
-const moreMenu = computed(() => [{ label: 'Add to broadcast list…', icon: 'lucide-megaphone', onClick: () => openBroadcast() }])
+// phones: the header's "⋯" holds Add to broadcast list and Tags… (§5.5)
+const tagsRef = ref(null)
+const myTagList = computed(() => tagsOf(client.value))
+const moreMenu = computed(() => [
+  ...(bcCan.value ? [{ label: 'Add to broadcast list…', icon: 'lucide-megaphone', onClick: () => openBroadcast() }] : []),
+  ...(canTag(client.value) ? [{ label: 'Tags…', icon: 'lucide-tag', onClick: () => tagsRef.value?.openSheet() }] : []),
+])
 function bcAdded(r) { addedToast(r, router) } // V2: added, or sent for approval
 </script>
 <template>
@@ -113,6 +122,7 @@ function bcAdded(r) { addedToast(r, router) } // V2: added, or sent for approval
         <span v-if="failedH" class="rounded-4 bg-surface-red-2 px-2 py-1 text-sm text-ink-red-7" data-testid="handover-failed">Conversion failed – contact Admin</span>
         <template v-if="failedH && isAdmin()"><Button size="sm" label="Retry" @click="doRetry" /><Button size="sm" theme="red" label="Revert" @click="doRevert" /></template>
         <span v-if="client.callBlocked" class="rounded-4 bg-surface-red-2 px-2 py-1 text-sm text-ink-red-7">Calls blocked: {{ client.callBlocked.reason }}</span>
+        <RecordTags ref="tagsRef" :client="client" />
         <div v-if="owner" class="flex h-7 max-w-80 items-center gap-1.5 rounded-full bg-surface-gray-2 py-0.5 pl-0.5 pr-2.5 text-base" :title="owner.mhf && !owner.mhf.startsWith('was') ? `Assigned to ${owner.name} (${owner.mhf})` : owner.mhf ? `Not assigned (previously ${owner.mhf.slice(4)})` : 'Not assigned'" data-testid="owner-chip">
           <span class="flex size-6 shrink-0 items-center justify-center rounded-full text-2xs font-semibold" :class="owner.mhf && !owner.mhf.startsWith('was') ? 'bg-surface-gray-7 text-white' : 'bg-surface-gray-4 text-ink-gray-6'">
             <template v-if="owner.mhf && !owner.mhf.startsWith('was')">{{ initials(owner.name) }}</template><span v-else class="lucide-user-x size-3.5" />
@@ -121,9 +131,11 @@ function bcAdded(r) { addedToast(r, router) } // V2: added, or sent for approval
           <span v-if="owner.mhf && !owner.mhf.startsWith('was')" class="shrink-0 text-sm tabular text-ink-gray-5">{{ owner.mhf }}</span>
         </div>
         <Button v-if="canConvert" variant="solid" label="Convert" @click="convertOpen = true" />
-        <div v-if="bcCan" class="md:hidden"><Dropdown :options="moreMenu" align="end"><Button variant="ghost" icon="lucide-ellipsis" aria-label="More actions" data-testid="record-more" /></Dropdown></div>
+        <div v-if="moreMenu.length" class="md:hidden"><Dropdown :options="moreMenu" align="end"><Button variant="ghost" icon="lucide-ellipsis" aria-label="More actions" data-testid="record-more" /></Dropdown></div>
       </template>
     </PageHeader>
+    <!-- phones: the person's own tags under the header (the button is in "⋯") -->
+    <div v-if="myTagList.length" class="flex flex-wrap gap-1 border-b px-5 py-1.5 md:hidden" data-testid="record-tags-phone"><TagPill v-for="t in myTagList" :key="t.id" :tag="t" size="xs" /></div>
     <div v-if="selfReg" class="flex items-center gap-2 border-b bg-surface-blue-1 px-5 py-2 text-sm text-ink-blue-8" data-testid="selfreg-banner">
       <span class="lucide-badge-check size-4" />{{ selfReg.name }} registered on the Transaction Platform. Tap to review.
       <Button v-if="canConvert" size="sm" variant="solid" label="Review" @click="reviewSelfReg" />

@@ -8,6 +8,7 @@ import CallLogModal from '@/components/modals/CallLogModal.vue'
 import ConvertModal from '@/components/modals/ConvertModal.vue'
 import SettingsModal from '@/components/settings/SettingsModal.vue'
 import DemoClock from '@/components/DemoClock.vue'
+import ManageTagsDialog from '@/components/tags/ManageTagsDialog.vue'
 
 const db = useDb()
 const showNotifications = ref(false)
@@ -31,6 +32,7 @@ const convertOpen = computed({ get: () => !!db.pendingConvert && !db.pendingLog,
     </main>
     <CallWidget />
     <SettingsModal />
+    <ManageTagsDialog />
     <CallLogModal />
     <ConvertModal v-if="db.pendingConvert" v-model:open="convertOpen" :client-id="db.pendingConvert.clientId" mandatory />
   </div>

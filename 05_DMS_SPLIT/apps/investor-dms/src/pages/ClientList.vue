@@ -22,6 +22,10 @@ import DataTable from '@/components/DataTable.vue'
 import UserChip from '@/components/UserChip.vue'
 import StatusDot from '@/components/StatusDot.vue'
 import SilentFilterBar from '@/components/SilentFilterBar.vue'
+import TagFilter from '@/components/tags/TagFilter.vue'
+import BulkTag from '@/components/tags/BulkTag.vue'
+import { myTagIndex, tagsOf, isTagSection } from '@/services/tags'
+import { tagFilterMatch } from '@mh/core-ui/clients/tags.js'
 import PersonFormModal from '@/components/modals/PersonFormModal.vue'
 import AdvisorPicker from '@/components/modals/AdvisorPicker.vue'
 import AddToListDialog from '@/components/broadcast/AddToListDialog.vue'
@@ -35,10 +39,12 @@ const title = { Prospect: 'Prospects', Lead: 'Leads', Investor: 'Investors' }[pr
 // each client's next event / scheduled deal, worked out once per list build (thousands of rows)
 const nextEvents = () => { const t = now(); return earliestPer(db.events, (e) => e.clientId, (e) => e.start, (e) => !e.cancelled && e.type !== 'Bulk Meet' && e.start > t) } // bulk meet interest is not an event (10 Dec 2026)
 const nextDeals = () => earliestPer(db.deals, (d) => d.clientId, (d) => d.start, (d) => d.status === 'Scheduled')
+/** A row's tags: the signed-in person's own (personal, DECISION-ST-04); "Tag" sorts by the first one, untagged last. */
+const tagFields = (c, ix) => { const t = tagsOf(c, ix); return { tags: t, tagIds: t.map((x) => x.id), tagNames: t.map((x) => x.name).join(', '), tagSort: t[0] ? t[0].name.toLowerCase() : null } }
 const source = () => {
-  const ids = visibleUserIds(); const next = nextEvents(); const deals = nextDeals()
+  const ids = visibleUserIds(); const next = nextEvents(); const deals = nextDeals(); const tix = myTagIndex()
   return db.clients.filter((c) => c.stage === props.stage && shownInLists(c) && (isAdmin() || ids.includes(c.assignedTo))).map((c) => ({
-    id: c.id, c, name: clientName(c), mobile: primaryMobile(c), language: c.members[0].language || '-',
+    id: c.id, c, ...tagFields(c, tix), name: clientName(c), mobile: primaryMobile(c), language: c.members[0].language || '-',
     product: (c.members[0].product || []).map((k) => short[k]).join(', '), productKeys: c.members[0].product || [],
     callStatus: c.callStatus, lastCalled: c.lastCallAt, event: next.get(c.id) || null, deal: deals.get(c.id) || null, rem: remDays(c),
     assignedTo: c.assignedTo, assignedName: db.userById(c.assignedTo)?.name, city: c.members[0].addresses?.[0]?.city, cityState: cityState(c),
@@ -49,7 +55,7 @@ const source = () => {
 const L = useList(source, {
   searchKeys: ['name', 'mobile', 'cid'],
   defaultSort: { key: 'rem', dir: 'asc' },
-  quickMatch: { ...signalMatch, product: (r, v) => r.productKeys.includes(v) },
+  quickMatch: { ...signalMatch, product: (r, v) => r.productKeys.includes(v), tags: (r, v) => tagFilterMatch(r.tagIds, v) }, // Tags: §5.4
 })
 const { search, quickValues, advanced, sort, rows, silentIds, clearSilent, openRecord, loading, refresh } = L
 
@@ -85,7 +91,8 @@ const baseColumns = computed(() => {
 })
 // broadcasts (§3): a trailing cell for the rows still highlighted after an add (primary has no WhatsApp number)
 const columns = computed(() => [...baseColumns.value, ...(bc.anyFlagged.value ? [{ key: 'bcNoWa', label: '' }] : [])])
-const filterFields = computed(() => {
+const filterFields = computed(() => [...filterFieldsBase.value, { key: 'tagNames', label: 'Tags' }]) // + Tags (§5.4)
+const filterFieldsBase = computed(() => {
   if (props.stage !== 'Investor') return baseColumns.value.map((c) => ({ key: c.key === 'assignedTo' ? 'assignedName' : c.key, label: c.label }))
   const sup = isSupervisor()
   return [
@@ -96,7 +103,7 @@ const filterFields = computed(() => {
     ...(sup ? [{ ...ADVISORS_FIELD, label: 'IS So Far' }, { key: 'sourceName', label: 'Source IS' }, { key: 'assignedName', label: 'Assigned to' }] : []),
   ]
 })
-const sortFields = computed(() => (props.stage === 'Investor' ? filterFields.value : baseColumns.value.map((c) => ({ key: c.key, label: c.label }))))
+const sortFields = computed(() => [...(props.stage === 'Investor' ? filterFieldsBase.value : baseColumns.value.map((c) => ({ key: c.key, label: c.label }))), { key: 'tagSort', label: 'Tag' }])
 const statusTheme = { Active: 'green', Inactive: 'gray', Prospect: 'blue', Followup: 'blue', Interested: 'green', 'Not Interested': 'red', 'Passive Communication': 'violet', Disconnected: 'gray', 'Wrong Number': 'amber' }
 const remClass = (d) => (d <= 7 ? 'text-ink-red-6 font-semibold' : d <= 30 ? 'text-ink-amber-7' : '')
 
@@ -117,6 +124,9 @@ function hideBanner(name, list) { hiddenBanners.value = { ...hiddenBanners.value
 
 // Admin bulk actions (X04 BULK_ACTIONS, D06 §6.2.1)
 const selection = ref([])
+// family tags (PROMPT_SEARCH_TAGS_DATA.md §5): each row carries the signed-in person's own tags; Tag… in the selection bar
+const tagOpen = ref(false)
+const tagItem = () => (isTagSection(props.stage) ? [{ label: 'Tag…', icon: 'lucide-tag', onClick: () => (tagOpen.value = true) }] : [])
 // Broadcasts (PROMPT_BROADCAST.md §3; V2): everyone picks Investor rows to add their primaries to a broadcast list, from
 // the selection bar's "⋯" (first item); Admin's "Assign to" follows it in the same menu
 const bc = useBroadcastAdd(selection, L)
@@ -134,6 +144,7 @@ function doJunk() {} // no Junk from the Investor list
 // Investors: Assign to only. No Release to Pool (no path back to Prospect DMS) and no Junk (only from Unassigned) - split prompt §7.2.2
 const bulkMenu = computed(() => [
   ...(props.stage === 'Investor' ? [{ label: 'Add to broadcast list', icon: 'lucide-megaphone', onClick: () => bc.start() }] : []),
+  ...tagItem(),
   ...(!isAdmin() ? [] : [{ label: 'Assign to', icon: 'lucide-user-plus', onClick: () => (pickOpen.value = true) }]),
 ])
 </script>
@@ -155,10 +166,13 @@ const bulkMenu = computed(() => [
       <button type="button" class="ml-auto rounded p-1 hover:bg-surface-gray-3" aria-label="Close" title="Not now" @click="hideBanner('mine', myRequests)"><span class="lucide-x block size-3.5" /></button>
     </div>
     <ListToolbar v-model:search="search" v-model:quick-values="quickValues" v-model:advanced="advanced" v-model:sort="sort"
-      placeholder="Search Name or Mobile" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="refresh" />
+      placeholder="Search Name or Mobile" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="refresh">
+      <template #extra><TagFilter v-if="isTagSection(stage)" :model-value="quickValues.tags" :section="stage" @update:model-value="(x) => (quickValues = { ...quickValues, tags: x })" /></template>
+    </ListToolbar>
     <SilentFilterBar v-if="silentIds" :count="rows.length" @clear="clearSilent" />
     <DataTable :bulk-options="bulkMenu" v-model:selection="selection" :columns="columns" :rows="rows" :loading="loading" :selectable="isAdmin() || stage === 'Investor'" :row-class="bc.rowClass"
       :empty-text="`No ${title.toLowerCase()} found`" @row-click="openRecord">
+      <template #bulk><BulkTag v-if="isTagSection(stage)" v-model:open="tagOpen" :selection="selection" :section="stage" /></template>
       <template #cell-name="{ row }"><UserChip :name="row.name" full /><span class="sr-only">{{ row.name }}</span></template>
       <template #cell-mobile="{ row }"><span class="tabular">{{ fmtMobile(row.mobile) }}</span></template>
       <template #cell-product="{ row }"><span class="text-ink-gray-7">{{ row.product || '-' }}</span></template>

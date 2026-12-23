@@ -28,6 +28,10 @@ import DataTable from '@/components/DataTable.vue'
 import UserChip from '@/components/UserChip.vue'
 import StatusDot from '@/components/StatusDot.vue'
 import SilentFilterBar from '@/components/SilentFilterBar.vue'
+import TagFilter from '@/components/tags/TagFilter.vue'
+import BulkTag from '@/components/tags/BulkTag.vue'
+import { myTagIndex, tagsOf, isTagSection } from '@/services/tags'
+import { tagFilterMatch } from '@mh/core-ui/clients/tags.js'
 import PersonFormModal from '@/components/modals/PersonFormModal.vue'
 import AdvisorPicker from '@/components/modals/AdvisorPicker.vue'
 import AddToListDialog from '@/components/broadcast/AddToListDialog.vue'
@@ -44,10 +48,12 @@ const nextEvents = () => { const t = now(); return earliestPer(db.events, (e) =>
 /** Investor Family: the first member who is not an investor (the person the specialist still works with). */
 const contactOf = (c) => workableMembers(c)[0] || null
 const DAY = 86400000
+/** A row's tags: the signed-in person's own (personal, DECISION-ST-04); "Tag" sorts by the first one, untagged last. */
+const tagFields = (c, ix) => { const t = tagsOf(c, ix); return { tags: t, tagIds: t.map((x) => x.id), tagNames: t.map((x) => x.name).join(', '), tagSort: t[0] ? t[0].name.toLowerCase() : null } }
 const sod = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime() }
 const daysAgo = (t) => (t ? Math.round((sod(Date.now()) - sod(t)) / DAY) : null) // calendar days
 const source = () => {
-  const ids = visibleUserIds(); const next = nextEvents()
+  const ids = visibleUserIds(); const next = nextEvents(); const tix = myTagIndex()
   // Investor Family: a complete family (last member accepted by Investor DMS) is no longer listed, unless the list was
   // opened to show it (a notification, the Dashboard or Find a client)
   const shown = new Set(L.silentIds.value || []) // L: the list below (rows are built only after it exists)
@@ -55,7 +61,7 @@ const source = () => {
     const ct = isFamily ? contactOf(c) : null
     return {
     lastCalledDays: daysAgo(c.lastCallAt),
-    id: c.id, c, name: clientName(c), mobile: primaryMobile(c), primaryInvestor: isInvestorMember(c.members[0]), language: c.members[0].language || '-',
+    id: c.id, c, ...tagFields(c, tix), name: clientName(c), mobile: primaryMobile(c), primaryInvestor: isInvestorMember(c.members[0]), language: c.members[0].language || '-',
     familyId: c.familyId, convertedOn: c.convertedAt || null, fully: isFullyConverted(c),
     contact: ct ? fullName(ct) : '', contactRel: ct?.relationship || '', contactMobile: ct?.contacts?.find((x) => x.mobile && !x.pendingAdd)?.mobile || '',
     contactCity: ct?.addresses?.[0]?.city || '', remaining: workableMembers(c).length, total: c.members.length,
@@ -70,6 +76,7 @@ const L = useList(source, {
   searchKeys: isFamily ? ['allNames', 'contactMobile', 'familyId'] : ['name', 'mobile', 'familyId'],
   defaultSort: isFamily ? { key: 'convertedOn', dir: 'desc' } : { key: 'rem', dir: 'asc' },
   quickMatch: {
+    tags: (r, v) => tagFilterMatch(r.tagIds, v), // Tags filter (§5.4): any / all of the picked tags, or No tag
     product: (r, v) => r.productKeys.includes(v), fully: (r, v) => (v === 'Yes') === r.fully,
     convertedOn: (r, v) => r.convertedOn && r.convertedOn >= v.from && r.convertedOn <= v.to,
     lastCalled: (r, v) => r.lastCalled && r.lastCalled >= v.from && r.lastCalled <= v.to,
@@ -126,8 +133,8 @@ const baseColumns = computed(() => {
 })
 // broadcasts (§3): a trailing cell for the rows still highlighted after an add (primary has no WhatsApp number)
 const columns = computed(() => [...baseColumns.value, ...(bc.anyFlagged.value ? [{ key: 'bcNoWa', label: '' }] : [])])
-const filterFields = computed(() => baseColumns.value.map((c) => ({ key: c.key === 'assignedTo' ? 'assignedName' : c.key, label: c.label })))
-const sortFields = computed(() => baseColumns.value.map((c) => ({ key: c.key, label: c.label })))
+const filterFields = computed(() => [...baseColumns.value.map((c) => ({ key: c.key === 'assignedTo' ? 'assignedName' : c.key, label: c.label })), { key: 'tagNames', label: 'Tags' }])
+const sortFields = computed(() => [...baseColumns.value.map((c) => ({ key: c.key, label: c.label })), { key: 'tagSort', label: 'Tag' }])
 const statusTheme = { Followup: 'blue', 'Not Interested': 'red', Disconnected: 'gray', 'Wrong Number': 'amber' }
 const remClass = (d) => (d <= 7 ? 'text-ink-red-6 font-semibold' : d <= 30 ? 'text-ink-amber-7' : '')
 
@@ -148,6 +155,9 @@ function hideBanner(name, list) { hiddenBanners.value = { ...hiddenBanners.value
 
 // Admin bulk actions (X04 BULK_ACTIONS, D06 §6.2.1)
 const selection = ref([])
+// family tags (PROMPT_SEARCH_TAGS_DATA.md §5): each row carries the signed-in person's own tags; Tag… in the selection bar
+const tagOpen = ref(false)
+const tagItem = () => (isTagSection(props.stage) ? [{ label: 'Tag…', icon: 'lucide-tag', onClick: () => (tagOpen.value = true) }] : [])
 // Broadcasts (PROMPT_BROADCAST.md §3; V2): everyone picks rows here to add their primaries to a broadcast list, from the
 // selection bar's "⋯" (first item); Admin's bulk actions follow it in the same menu
 const bc = useBroadcastAdd(selection, L)
@@ -160,7 +170,7 @@ const junkOpen = ref(false)
 function doJunk(comment) { try { adminJunk(selection.value, comment); toast.success('Moved to Junk'); selection.value = [] } catch (e) { toast.error(e.message) } }
 // D02 §4.12 (Prospects/Leads: assign, move Prospects to Lead, release, Junk). Investor Family: Junk only (Admin)
 const bcItem = { label: 'Add to broadcast list', icon: 'lucide-megaphone', onClick: () => bc.start() }
-const bulkMenu = computed(() => [bcItem, ...(!isAdmin() ? [] : isFamily ? [{ label: 'Junk', icon: 'lucide-trash-2', theme: 'red', onClick: () => (junkOpen.value = true) }] : [
+const bulkMenu = computed(() => [bcItem, ...tagItem(), ...(!isAdmin() ? [] : isFamily ? [{ label: 'Junk', icon: 'lucide-trash-2', theme: 'red', onClick: () => (junkOpen.value = true) }] : [
   { label: 'Assign to', icon: 'lucide-user-plus', onClick: () => (pickOpen.value = true) },
   ...(props.stage === 'Prospect' ? [{ label: 'Move to Lead', icon: 'lucide-arrow-right', onClick: () => { selection.value.forEach((id) => moveToLead(db.clientById(id))); toast.success('Moved to Lead'); selection.value = [] } }] : []),
   { label: 'Release to Pool', icon: 'lucide-undo-2', onClick: () => dialog.confirm({ title: 'Release to Pool?', message: `${selection.value.length} record(s) will return to the Pool.`, onConfirm: () => { adminRelease(selection.value); toast.success('Released to Pool'); selection.value = [] } }) },
@@ -185,10 +195,13 @@ const bulkMenu = computed(() => [bcItem, ...(!isAdmin() ? [] : isFamily ? [{ lab
       <button type="button" class="ml-auto rounded p-1 hover:bg-surface-gray-3" aria-label="Close" title="Not now" @click="hideBanner('mine', myRequests)"><span class="lucide-x block size-3.5" /></button>
     </div>
     <ListToolbar v-model:search="search" v-model:quick-values="quickValues" v-model:advanced="advanced" v-model:sort="sort"
-      placeholder="Search Name or Mobile" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="refresh" />
+      placeholder="Search Name or Mobile" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="refresh">
+      <template #extra><TagFilter v-if="isTagSection(stage)" :model-value="quickValues.tags" :section="stage" @update:model-value="(x) => (quickValues = { ...quickValues, tags: x })" /></template>
+    </ListToolbar>
     <SilentFilterBar v-if="silentIds" :count="rows.length" @clear="clearSilent" />
     <DataTable :bulk-options="bulkMenu" v-model:selection="selection" :columns="columns" :rows="rows" :loading="loading" selectable :row-class="bc.rowClass"
       :empty-text="`No ${title.toLowerCase()} found`" @row-click="openRecord">
+      <template #bulk><BulkTag v-if="isTagSection(stage)" v-model:open="tagOpen" :selection="selection" :section="stage" /></template>
       <template #cell-name="{ row }"><UserChip :name="row.name" /><span class="sr-only">{{ row.name }}</span><span v-if="row.primaryInvestor" class="ml-1.5 rounded-4 border border-outline-green-3 bg-surface-green-1 px-1 text-2xs font-semibold text-ink-green-7">INVESTOR</span></template>
       <template #cell-mobile="{ row }"><span class="tabular" :class="row.primaryInvestor && 'text-ink-gray-5'">{{ row.primaryInvestor ? MASK : fmtMobile(row.mobile) }}</span></template>
       <template #cell-familyId="{ row }"><span class="tabular text-ink-gray-7">{{ row.familyId }}</span></template>

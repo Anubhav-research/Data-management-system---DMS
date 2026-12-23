@@ -31,7 +31,7 @@ const items = computed(() => {
   for (const m of db.emails) if (m.clientId === id) out.push({ key: m.id, at: m.at, actor: m.direction === 'Sent' ? m.sentBy : null, kind: 'email', msg: m, text: m.direction === 'Sent' ? `sent an email: ${m.subject}` : `Client replied by email: ${m.subject}` })
   return out.filter((x) => x.at >= s).sort((a, b) => b.at - a.at)
 })
-const icon = { call: 'lucide-phone', event: 'lucide-calendar', meet: 'lucide-users', note: 'lucide-file-text', wa: 'icon-whatsapp', email: 'lucide-mail', stage: 'lucide-git-branch', owner: 'lucide-user-round-cog', approval: 'lucide-badge-check', deal: 'lucide-handshake', document: 'lucide-paperclip' }
+const icon = { tags: 'lucide-tag', call: 'lucide-phone', event: 'lucide-calendar', meet: 'lucide-users', note: 'lucide-file-text', wa: 'icon-whatsapp', email: 'lucide-mail', stage: 'lucide-git-branch', owner: 'lucide-user-round-cog', approval: 'lucide-badge-check', deal: 'lucide-handshake', document: 'lucide-paperclip' }
 </script>
 <template>
   <div class="p-5">
