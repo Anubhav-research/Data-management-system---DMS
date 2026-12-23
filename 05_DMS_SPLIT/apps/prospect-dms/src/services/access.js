@@ -114,6 +114,16 @@ export function canAccessPath(path) {
 /** Per-user switch (D06 §9.6). Switches of the acting person count (§9.7). */
 export function hasSwitch(key) { const u = me(); return !!(u?.switches?.dms && u.switches[key]) }
 
+/** Can the signed-in user open a client's record (the record page, Referred by, Find a client): owner + downline + Admin;
+ * Pool: the batch holder, Admin or the holder's seniors (an unbatched Pool record: anyone); Junk and Unassigned Family: Admin. */
+export function canOpenClient(c) {
+  if (!c) return false
+  if (isAdmin()) return true
+  if (['Unassigned Family', 'Junk'].includes(c.stage)) return false
+  if (c.stage === 'Pool') return !c.batchOf || visibleUserIds().includes(c.batchOf)
+  return visibleUserIds().includes(c.assignedTo)
+}
+
 /** Can the signed-in user act on a client (owner, senior in chain, Admin, or holder of the Pool batch). */
 export function canActOn(client) {
   const u = me(); if (!u || !client) return false

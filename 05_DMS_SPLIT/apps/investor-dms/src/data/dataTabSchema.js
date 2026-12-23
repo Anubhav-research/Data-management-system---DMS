@@ -24,6 +24,8 @@ export const IDENTITY_FIELDS = [
 
 export const DATA_SECTIONS = [
   { key: 'identity', label: 'Identity', kind: 'identity', open: true },
+  // Referred by: the Client ID of the client who referred this person; saves at once (PROMPT_SEARCH_TAGS_DATA.md §2)
+  { key: 'reference', label: 'Referred by', kind: 'reference', open: true },
   { key: 'product', label: 'Product Interest', kind: 'product', open: true },
   { key: 'contact', label: 'Contact', kind: 'contact', open: true },
   { key: 'email', label: 'Email', kind: 'email', open: true },

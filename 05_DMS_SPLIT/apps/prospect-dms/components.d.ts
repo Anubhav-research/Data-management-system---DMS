@@ -63,6 +63,7 @@ declare module 'vue' {
     RecordingDialog: typeof import('./src/components/meetings/RecordingDialog.vue')['default']
     RecordingList: typeof import('./src/components/meetings/RecordingList.vue')['default']
     RecordSidePanel: typeof import('./src/components/record/RecordSidePanel.vue')['default']
+    ReferenceField: typeof import('./src/components/record/ReferenceField.vue')['default']
     RegisterDialog: typeof import('./src/components/meetings/RegisterDialog.vue')['default']
     RelativeWhen: typeof import('./src/components/meetings/RelativeWhen.vue')['default']
     RemoveMemberWizard: typeof import('./src/components/record/RemoveMemberWizard.vue')['default']

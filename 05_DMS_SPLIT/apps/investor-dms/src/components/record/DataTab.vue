@@ -12,6 +12,7 @@ import { PRODUCT_INTEREST, CONTACT_TYPES, ADDRESS_TYPES, RELATIONSHIPS, LIMITS }
 import { pendingFor, pendingChangeIndex, submitRequest } from '@/services/approvals'
 import { fullName, verifyMemberPan, RuleError } from '@/services/lifecycle'
 import DataField from './DataField.vue'
+import ReferenceField from './ReferenceField.vue'
 import ApprovalBar from './ApprovalBar.vue'
 import RemoveMemberWizard from './RemoveMemberWizard.vue'
 import PersonFormModal from '@/components/modals/PersonFormModal.vue'
@@ -88,7 +89,8 @@ function sensitiveChanges() {
   }
   return ch
 }
-const comparable = (m, marks) => JSON.stringify({ ...m, contacts: m.contacts.filter((r) => !marks?.contacts.has(r.id)), emails: m.emails.filter((r) => !marks?.emails.has(r.id)) })
+// referredBy saves on its own (ReferenceField), so the Data tab's Save neither compares nor copies it
+const comparable = (m, marks) => JSON.stringify({ ...m, referredBy: undefined, contacts: m.contacts.filter((r) => !marks?.contacts.has(r.id)), emails: m.emails.filter((r) => !marks?.emails.has(r.id)) })
 const dirty = computed(() => draft.value && (comparable(draft.value, marked.value) !== comparable(normalize(member.value))))
 const needsApproval = computed(() => draft.value && sensitiveChanges().length > 0)
 
@@ -121,7 +123,7 @@ function save() {
   const ch = sensitiveChanges()
   // 1) apply non-sensitive changes immediately (DT-006)
   const before = JSON.stringify(o)
-  for (const k of Object.keys(d)) if (!['contacts', 'emails', 'key', 'noBroadcast', ...NAME_FIELDS].includes(k)) o[k] = JSON.parse(JSON.stringify(d[k]))
+  for (const k of Object.keys(d)) if (!['contacts', 'emails', 'key', 'noBroadcast', 'referredBy', ...NAME_FIELDS].includes(k)) o[k] = JSON.parse(JSON.stringify(d[k]))
   for (const r of d.contacts) { const orig = o.contacts.find((x) => x.id === r.id); if (orig) { orig.type = r.type; orig.is_whatsapp = r.is_whatsapp } }
   if (d.extra?.pan) { o.pan = String(d.extra.pan).toUpperCase(); o.extra.pan = o.pan }
   const directChanged = JSON.stringify(o) !== before
@@ -252,6 +254,8 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
             </template>
           </div>
         </div>
+        <!-- Referred by (saves at once) -->
+        <ReferenceField v-else-if="s.kind === 'reference'" :client="c" :member="member" :disabled="disabled" />
         <!-- Product interest (no approval) -->
         <div v-else-if="s.kind === 'product'" class="grid grid-cols-4 gap-y-2.5">
           <label v-for="p in PRODUCT_INTEREST" :key="p.key" class="flex items-center gap-2 text-sm text-ink-gray-7">

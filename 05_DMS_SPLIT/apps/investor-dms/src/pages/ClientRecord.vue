@@ -8,7 +8,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Button, Dropdown } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { STAGE_MODULE, STAGE_ROUTE } from '@/data/masters'
-import { canActOn, isAdmin, isSupervisor, visibleUserIds } from '@/services/access'
+import { canActOn, canOpenClient, isAdmin, isSupervisor } from '@/services/access'
 import { clientName } from '@/services/lifecycle'
 import PageHeader from '@/components/PageHeader.vue'
 import RecordSidePanel from '@/components/record/RecordSidePanel.vue'
@@ -32,12 +32,7 @@ const client = computed(() => db.clientById(props.id))
 route.meta.stage = client.value?.stage
 
 // Visibility: owner + downline + Admin; Pool records: batch holder, Admin, or supervisors of the holder.
-const visible = computed(() => {
-  const c = client.value; if (!c) return false
-  if (isAdmin()) return true
-  if (['Unassigned', 'Junk'].includes(c.stage)) return false
-  return visibleUserIds().includes(c.assignedTo)
-})
+const visible = computed(() => canOpenClient(client.value))
 const readonly = computed(() => !canActOn(client.value))
 const since = computed(() => (isAdmin() ? 0 : client.value?.freshViewAfter || 0))
 

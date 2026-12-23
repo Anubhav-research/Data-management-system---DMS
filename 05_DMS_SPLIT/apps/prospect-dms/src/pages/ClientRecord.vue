@@ -9,7 +9,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Button, Dropdown, toast, dialog } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { STAGE_MODULE, STAGE_ROUTE } from '@/data/masters'
-import { canActOn, isAdmin, isSupervisor, visibleUserIds } from '@/services/access'
+import { canActOn, canOpenClient, isAdmin, isSupervisor } from '@/services/access'
 import { clientName } from '@/services/lifecycle'
 import PageHeader from '@/components/PageHeader.vue'
 import RecordSidePanel from '@/components/record/RecordSidePanel.vue'
@@ -36,13 +36,7 @@ const client = computed(() => db.clientById(props.id))
 route.meta.stage = client.value?.stage
 
 // Visibility: owner + downline + Admin; Pool records: batch holder, Admin, or supervisors of the holder.
-const visible = computed(() => {
-  const c = client.value; if (!c) return false
-  if (isAdmin()) return true
-  if (['Unassigned Family', 'Junk'].includes(c.stage)) return false
-  if (c.stage === 'Pool') return !c.batchOf || visibleUserIds().includes(c.batchOf)
-  return visibleUserIds().includes(c.assignedTo)
-})
+const visible = computed(() => canOpenClient(client.value))
 // Assigned to (supervisors and Admin; GEN-006): full name with the Money Honey ID below, beside Convert
 const owner = computed(() => {
   const c = client.value; if (!c || !isSupervisor() || ['Pool', 'Junk'].includes(c.stage)) return null

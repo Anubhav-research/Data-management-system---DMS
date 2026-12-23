@@ -177,3 +177,9 @@ Code markers read `DECISION-BC-V2-xx (default, confirm)`. DECISION-BC-05, BC-06,
 | DECISION-BC-V3-05 | Rest days: leave out people who got a broadcast recently | 3 days, on by default (Phase 2) | Another number of days; off by default |
 | DECISION-BC-V3-06 | A "YES" reply makes a call task for the client owner | Yes, for interested replies only; this reverses V2's "no Call" for them (Phase 3) | No task, notification only |
 | DECISION-BC-V3-07 | Email bounces | A soft bounce doesn't block until 3 in a row; a hard bounce blocks the address (Phase 4; changes DECISION-BC-V2-04) | Block after one bounce of any kind |
+| DECISION-ST-01 | Referred by: a Client ID not found in this website, or a client the user can't open | Accepted and kept; both show "Not one of your clients" (the referrer may be in the other website; never reveal that a client exists). Agreed 23 Dec 2026 | Refuse an ID not found; name the "not in this website" case separately |
+| DECISION-ST-02 | Social links: LinkedIn added, listed first | Yes (Phase 2) | Only the five in the reference image |
+| DECISION-ST-03 | Tag colours | Red, Orange, Amber, Green, Teal, Blue, Violet, Pink, Brown, Gray; final names later (Phase 4) | – |
+| DECISION-ST-04 | Who sees a family's tags | **Changed by the product owner, 23 Dec 2026: tags are personal.** Each person (IS, TL, VP, President, Admin) makes their own tags and puts them on the families they can see. Only that person sees them; seniors don't see their team's tags, and nobody else does either (Phase 4) | (was: TL and above see the owner's tags read-only) |
+| DECISION-ST-05 | A family that moves section or changes owner | Its tags are removed, and Activity says which and why (Phase 4) | Keep them |
+| DECISION-ST-06 | Tags on the Dashboard, Tasks, Calls and Events | Not shown for now (Phase 5) | Show them |
