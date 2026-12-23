@@ -1,5 +1,6 @@
 // Reference ID, Social links, Find any client, Family tags (PROMPT_SEARCH_TAGS_DATA.md). Phase by phase:
 //   ST-REF-xx  Phase 1, Referred by (Client ID)
+//   ST-SOC-xx  Phase 2, Social and website links
 // The rules on their own first, then the services as each signed-in user (through the dev-only window.__qa hook), then
 // the screens, light and dark, 1440 px and 390 px, in both websites.
 // Run by `npm run qa:all -- search-tags` (a private copy of both websites, from a full reset).
@@ -8,6 +9,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { launch, openAs, go, P, I, check, SHOTS, QA_DIR } from './lib.mjs'
 import * as REF from '../packages/core-ui/src/clients/reference.js'
+import * as SOC from '../packages/core-ui/src/clients/social.js'
 
 const results = []
 const problems = []
@@ -120,8 +122,11 @@ const fx = await inPage(pIS, (db, S) => {
 {
   await setTheme(pIS, 'light')
   await go(pIS, P, `/record/${fx.fam}?tab=data`, 300); await pIS.reload(); await sleep(1800)
-  const sec = pIS.locator('[data-section=reference]')
-  const label = await sec.locator('button').first().innerText()
+  const sec = pIS.locator('[data-section=identity]')
+  // Referred by is the last cell of Identity; no Place of Birth; Relationship with Primary where Place of Birth was (23 Dec 2026)
+  const idLabels = await sec.locator('label').allInnerTexts()
+  const label = idLabels.at(-1) || ''
+  const ownSection = await pIS.locator('[data-section=reference]').count()
   await pIS.getByTestId('ref-input').fill('mh-pr-10234'); await pIS.getByTestId('ref-add').click(); await sleep(300)
   const badMsg = await pIS.getByTestId('ref-error').innerText().catch(() => '')
   await pIS.getByTestId('ref-input').fill(fx.referrer.toLowerCase()); await pIS.getByTestId('ref-input').press('Enter'); await sleep(600)
@@ -142,13 +147,16 @@ const fx = await inPage(pIS, (db, S) => {
   await shot(pIS, 'ref_remove_confirm')
   await pIS.getByRole('dialog').last().getByRole('button', { name: 'Remove' }).click(); await sleep(600)
   const inputBack = await pIS.getByTestId('ref-input').count()
+  // typed, then the Data tab's Save: Save adds it too
+  await pIS.getByTestId('ref-input').fill(fx.referrer); await pIS.getByRole('button', { name: 'Save', exact: true }).click(); await sleep(700)
+  const bySave = await inPage(pIS, (db, S, id) => db.clientById(id).members[0].referredBy?.clientId || null, fx.fam)
   await go(pIS, P, `/record/${fx.fam}?tab=activity`, 1500)
   const act = await pIS.locator('main').innerText()
-  check(results, 'ST-REF-UI-01 Data tab: Referred by, chip with link, kept by Save, × with confirm, Activity',
-    /Referred by/.test(label) && /doesn't look like a Client ID/.test(badMsg) && chip.includes(fx.referrer) && chip.includes(fx.referrerName) && /Reference added/.test(toast1)
-      && kept === fx.referrer && landed.includes(`/record/${fx.referrer}`) && /Remove this reference\?/.test(confirmTitle) && inputBack === 1
+  check(results, 'ST-REF-UI-01 Data tab: Referred by last in Identity, chip with link, kept by Save, × with confirm, Activity',
+    label.trim() === 'Referred by' && ownSection === 0 && !idLabels.some((x) => /Place of Birth/.test(x)) && /Relationship with Primary/.test(idLabels[6] || '') && /doesn't look like a Client ID/.test(badMsg) && chip.includes(fx.referrer) && chip.includes(fx.referrerName) && /Reference added/.test(toast1)
+      && kept === fx.referrer && landed.includes(`/record/${fx.referrer}`) && /Remove this reference\?/.test(confirmTitle) && inputBack === 1 && bySave === fx.referrer
       && act.includes(`set ${fx.famName}'s reference to ${fx.referrer}`) && act.includes(`removed reference ${fx.referrer}`),
-    `section "${label.split('\n')[0]}"; bad "${badMsg}"; chip "${chip.replace(/\s+/g, ' ')}"; toast "${toast1}"; after Save ${kept}; link → ${landed.split('#')[1]}; confirm "${confirmTitle.split('\n')[0]}"; input back ${inputBack}`)
+    `Identity labels ${JSON.stringify(idLabels.map((x) => x.replace(/\s*\*$/, '')))}; own section ${ownSection}; bad "${badMsg}"; chip "${chip.replace(/\s+/g, ' ')}"; toast "${toast1}"; after Save ${kept}; link → ${landed.split('#')[1]}; confirm "${confirmTitle.split('\n')[0]}"; input back ${inputBack}; added by Save ${bySave}`)
 }
 
 // ST-REF-UI-02 a hidden referrer reads "Not one of your clients" (never the name); dark and phone screenshots
@@ -158,16 +166,16 @@ const fx = await inPage(pIS, (db, S) => {
   await go(pIS, P, `/record/${fx.fam}?tab=data`, 300); await pIS.reload(); await sleep(1800)
   const chip = await pIS.getByTestId('ref-chip').innerText().catch(() => '')
   const hiddenName = await inPage(pA, (db, S, id) => S('lifecycle').fullName(db.clientById(id).members[0]), fx.hidden)
-  await pIS.locator('[data-section=reference]').scrollIntoViewIfNeeded(); await shot(pIS, 'ref_hidden_dark')
+  await pIS.getByTestId('ref-field').scrollIntoViewIfNeeded(); await shot(pIS, 'ref_hidden_dark')
   await pIS.evaluate(() => localStorage.setItem('dms-sidebar-collapsed', '1')); await pIS.setViewportSize({ width: 390, height: 844 })
   await pIS.reload(); await sleep(1800)
-  await pIS.locator('[data-section=reference]').scrollIntoViewIfNeeded(); await shot(pIS, 'ref_390_dark')
+  await pIS.getByTestId('ref-field').scrollIntoViewIfNeeded(); await shot(pIS, 'ref_390_dark')
   const box = await pIS.getByTestId('ref-chip').boundingBox()
   const over = await pIS.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   await setTheme(pIS, 'light'); await pIS.reload(); await sleep(1500)
   await inPage(pIS, (db, S, fx) => S('reference').removeReference(fx.fam, 'p'), fx)
   await pIS.reload(); await sleep(1500)
-  await pIS.locator('[data-section=reference]').scrollIntoViewIfNeeded(); await shot(pIS, 'ref_390_empty_light')
+  await pIS.getByTestId('ref-field').scrollIntoViewIfNeeded(); await shot(pIS, 'ref_390_empty_light')
   const inBox = await pIS.getByTestId('ref-add').boundingBox()
   await pIS.evaluate(() => localStorage.removeItem('dms-sidebar-collapsed')); await pIS.setViewportSize({ width: 1440, height: 900 })
   check(results, 'ST-REF-UI-02 hidden referrer: no name; fits at 390 px', /Not one of your clients/.test(chip) && !chip.includes(hiddenName) && !!box && box.x + box.width <= 390 && !!inBox && inBox.x + inBox.width <= 390 && over <= 1,
@@ -179,15 +187,105 @@ const fx = await inPage(pIS, (db, S) => {
   const ifx = await inPage(iIS, (db) => { const c = db.clients.find((x) => x.stage === 'Investor' && x.assignedTo === db.me.id); return { id: c.id } })
   await go(iIS, I, `/record/${ifx.id}?tab=data`, 300); await iIS.reload(); await sleep(1800)
   await iIS.getByTestId('ref-input').waitFor({ timeout: 8000 })
-  const has = await iIS.locator('[data-section=reference]').count()
+  const has = await iIS.getByTestId('ref-field').count()
   await iIS.getByTestId('ref-input').fill(fx.referrer); await iIS.getByTestId('ref-add').click(); await sleep(600)
   const chip = await iIS.getByTestId('ref-chip').innerText().catch(() => '')
-  await iIS.locator('[data-section=reference]').scrollIntoViewIfNeeded(); await shot(iIS, 'ref_investor_light')
+  await iIS.getByTestId('ref-field').scrollIntoViewIfNeeded(); await shot(iIS, 'ref_investor_light')
   await inPage(iIS, (db, S, id) => S('reference').removeReference(id, db.clientById(id).members[0].key), ifx.id)
   let junkInput = -1
   if (fx.junk) { await go(pA, P, `/record/${fx.junk}?tab=data`, 1800); junkInput = await pA.getByTestId('ref-input').count() + await pA.getByTestId('ref-remove').count() }
   check(results, 'ST-REF-UI-03 Investor DMS section; Prospect DMS ID accepted as "Not one of your clients"; Junk has no input', has === 1 && chip.includes(fx.referrer) && /Not one of your clients/.test(chip) && junkInput === 0,
     `section ${has}; chip "${chip.replace(/\s+/g, ' ')}"; Junk inputs/× ${junkInput}`)
+}
+
+// ================================================================ Phase 2: Social and website links
+// ST-SOC-01 the rules on their own: each accepted form of §3 → the right URL; wrong platform refused; tracking removed
+{
+  const T = [
+    ['linkedin', 'linkedin.com/in/riya-shah', 'https://www.linkedin.com/in/riya-shah', 'in/riya-shah'],
+    ['linkedin', 'https://www.linkedin.com/in/riya-shah/?utm_source=share&utm_medium=android', 'https://www.linkedin.com/in/riya-shah', 'in/riya-shah'],
+    ['x', '@riya_s', 'https://x.com/riya_s', '@riya_s'], ['x', 'riya_s', 'https://x.com/riya_s', '@riya_s'],
+    ['x', 'x.com/riya_s', 'https://x.com/riya_s', '@riya_s'], ['x', 'https://twitter.com/riya_s?s=20', 'https://x.com/riya_s', '@riya_s'],
+    ['youtube', '@MoneyHoney', 'https://www.youtube.com/@MoneyHoney', '@MoneyHoney'], ['youtube', 'youtube.com/@MoneyHoney?si=abc', 'https://www.youtube.com/@MoneyHoney', '@MoneyHoney'],
+    ['youtube', 'https://www.youtube.com/c/MoneyHoney', 'https://www.youtube.com/c/MoneyHoney', 'MoneyHoney'], ['youtube', 'youtube.com/channel/UC123abc', 'https://www.youtube.com/channel/UC123abc', 'YouTube channel'],
+    ['facebook', 'riya.shah', 'https://www.facebook.com/riya.shah', 'riya.shah'], ['facebook', 'facebook.com/riya.shah', 'https://www.facebook.com/riya.shah', 'riya.shah'],
+    ['facebook', 'fb.com/riya.shah', 'https://www.facebook.com/riya.shah', 'riya.shah'], ['facebook', 'https://www.facebook.com/profile.php?id=10001234&mibextid=xyz', 'https://www.facebook.com/profile.php?id=10001234', 'profile 10001234'],
+    ['instagram', '@riya.shah', 'https://instagram.com/riya.shah', '@riya.shah'], ['instagram', 'riya.shah', 'https://instagram.com/riya.shah', '@riya.shah'],
+    ['instagram', 'instagram.com/riya.shah?igsh=MTc4bmZ', 'https://instagram.com/riya.shah', '@riya.shah'],
+    ['website', 'moneyhoney.co.in', 'https://moneyhoney.co.in', 'moneyhoney.co.in'], ['website', ' https://www.moneyhoney.co.in/ncd?utm_campaign=x ', 'https://www.moneyhoney.co.in/ncd', 'moneyhoney.co.in'],
+    ['instagram', '', '', ''],
+  ]
+  const bad = T.filter(([k, v, url, h]) => { const r = SOC.cleanSocial(k, v); return r.url !== url || r.handle !== h || (url && SOC.cleanSocial(k, url).url !== url) })
+  const wrong = [['facebook', 'https://instagram.com/riya'], ['instagram', 'facebook.com/riya'], ['x', 'youtube.com/@abc'], ['linkedin', 'x.com/riya'], ['youtube', 'instagram.com/abc']].map(([k, v]) => SOC.cleanSocial(k, v).error)
+  const junk = [['linkedin', 'riya'], ['website', 'not a site'], ['x', 'x.com/home'], ['instagram', 'instagram.com/p/Cxyz']].map(([k, v]) => SOC.cleanSocial(k, v).error || '')
+  const badText = bad.map(([k, v]) => k + ' ' + v + ' → ' + JSON.stringify(SOC.cleanSocial(k, v))).join('; ')
+  check(results, 'ST-SOC-01 accepted forms → one clean URL; wrong platform refused; tracking removed (rules)',
+    !bad.length && wrong[0] === "This doesn't look like a Facebook profile." && wrong[1] === "This doesn't look like an Instagram profile." && wrong.every(Boolean) && junk.every(Boolean)
+      && SOC.SOCIAL.map((x) => x.key).join() === 'linkedin,x,youtube,facebook,instagram,website',
+    (T.length - bad.length) + '/' + T.length + ' forms right' + (bad.length ? ' (wrong: ' + badText + ')' : '') + '; wrong platform: ' + wrong.join(' | ') + '; other refusals: ' + junk.join(' | '))
+}
+
+// ST-SOC-UI-01 the Data section: closed with no link, opens; typed forms cleaned on Save; a wrong platform stops the Save;
+// Activity per link without the URL; opens itself next time; the right panel's icons
+{
+  await setTheme(pIS, 'light')
+  await inPage(pIS, (db, S, id) => { const m = db.clientById(id).members[0]; for (const k of Object.keys(m.extra || {})) if (k.startsWith('social_')) delete m.extra[k] }, fx.fam)
+  await go(pIS, P, '/record/' + fx.fam + '?tab=data', 300); await pIS.reload(); await sleep(1800)
+  const sec = pIS.locator('[data-section=social]')
+  const closedAtFirst = await pIS.getByTestId('social-instagram').count() === 0
+  const panelBefore = await pIS.getByTestId('panel-social').count()
+  await sec.locator('button').first().click(); await sleep(300)
+  await pIS.getByTestId('social-instagram').fill('instagram.com/riya.shah?igsh=MTc4bmZ')
+  await pIS.getByTestId('social-x').fill('@riya_s')
+  await pIS.getByTestId('social-website').fill('moneyhoney.co.in')
+  await pIS.getByTestId('social-facebook').fill('https://instagram.com/riya')
+  await pIS.getByRole('button', { name: 'Save', exact: true }).click(); await sleep(500)
+  const fbError = await sec.innerText()
+  const notSaved = await inPage(pIS, (db, S, id) => db.clientById(id).members[0].extra?.social_instagram || null, fx.fam)
+  await sec.scrollIntoViewIfNeeded(); await shot(pIS, 'soc_wrong_light')
+  await pIS.getByTestId('social-facebook').fill('')
+  await pIS.getByRole('button', { name: 'Save', exact: true }).click(); await sleep(700)
+  const saved = await inPage(pIS, (db, S, id) => { const x = db.clientById(id).members[0].extra || {}; return { ig: x.social_instagram, x: x.social_x, web: x.social_website, fb: x.social_facebook || '' } }, fx.fam)
+  const shown = await pIS.getByTestId('social-instagram').inputValue()
+  // the right panel
+  const icons = await pIS.getByTestId('panel-social').locator('a').evaluateAll((a) => a.map((x) => x.dataset.platform + ' ' + x.getAttribute('href') + ' ' + x.target)).catch(() => [])
+  await pIS.getByTestId('panel-social').scrollIntoViewIfNeeded().catch(() => {}); await shot(pIS, 'soc_saved_light')
+  // change the website, remove Instagram
+  await pIS.getByTestId('social-website').fill('www.moneyhoney.co.in/ncd')
+  await pIS.getByTestId('social-instagram').fill('')
+  await pIS.getByRole('button', { name: 'Save', exact: true }).click(); await sleep(700)
+  const acts = await inPage(pIS, (db, S, id) => db.activities.filter((a) => a.clientId === id && / link$/.test(a.text)).map((a) => a.text), fx.fam)
+  // opens itself on the next visit, in dark too
+  await setTheme(pIS, 'dark'); await pIS.reload(); await sleep(1800)
+  const openNext = await pIS.getByTestId('social-x').count() === 1
+  await pIS.locator('[data-section=social]').scrollIntoViewIfNeeded(); await shot(pIS, 'soc_dark')
+  const n = fx.famName
+  const want = ['added ' + n + "'s Instagram link", 'added ' + n + "'s X link", 'added ' + n + "'s website link", 'changed ' + n + "'s website link", 'removed ' + n + "'s Instagram link"]
+  check(results, 'ST-SOC-UI-01 Data section: closed when empty; cleaned on Save; wrong platform stops Save; Activity per link; opens itself; panel icons',
+    closedAtFirst && panelBefore === 0 && /This doesn't look like a Facebook profile\./.test(fbError) && !notSaved
+      && saved.ig === 'https://instagram.com/riya.shah' && saved.x === 'https://x.com/riya_s' && saved.web === 'https://moneyhoney.co.in' && saved.fb === '' && shown === 'https://instagram.com/riya.shah'
+      && icons.length === 3 && icons.every((x) => x.endsWith('_blank')) && icons[0].startsWith('x ') && icons[2].startsWith('website ')
+      && want.every((t) => acts.includes(t)) && !acts.some((t) => /https?:|\.com|\.in/.test(t)) && openNext,
+    'closed at first ' + closedAtFirst + '; panel before ' + panelBefore + '; Facebook error ' + /look like a Facebook/.test(fbError) + '; saved ' + JSON.stringify(saved) + '; panel ' + JSON.stringify(icons) + '; Activity ' + JSON.stringify(acts) + '; opens itself ' + openNext)
+}
+
+// ST-SOC-UI-02 phone width; Investor DMS has the same section and panel icons
+{
+  await pIS.evaluate(() => localStorage.setItem('dms-sidebar-collapsed', '1')); await pIS.setViewportSize({ width: 390, height: 844 })
+  await pIS.reload(); await sleep(1800)
+  await pIS.locator('[data-section=social]').scrollIntoViewIfNeeded(); await shot(pIS, 'soc_390_dark')
+  const box = await pIS.getByTestId('social-website').boundingBox()
+  const over = await pIS.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  await setTheme(pIS, 'light'); await pIS.reload(); await sleep(1500)
+  await pIS.locator('[data-section=identity]').scrollIntoViewIfNeeded(); await shot(pIS, 'data_390_identity_light')
+  await pIS.evaluate(() => localStorage.removeItem('dms-sidebar-collapsed')); await pIS.setViewportSize({ width: 1440, height: 900 })
+  const ifx = await inPage(iIS, (db) => { const c = db.clients.find((x) => x.stage === 'Investor' && x.assignedTo === db.me.id); c.members[0].extra = { ...(c.members[0].extra || {}), social_linkedin: 'https://www.linkedin.com/in/ira-agarwal' }; return { id: c.id } })
+  await go(iIS, I, '/record/' + ifx.id + '?tab=data', 300); await iIS.reload(); await sleep(2000)
+  const iOpen = await iIS.getByTestId('social-linkedin').inputValue().catch(() => '')
+  const iPanel = await iIS.getByTestId('panel-social').locator('a').count().catch(() => 0)
+  await iIS.locator('[data-section=social]').scrollIntoViewIfNeeded(); await shot(iIS, 'soc_investor_light')
+  check(results, 'ST-SOC-UI-02 fits at 390 px; Investor DMS: section opens itself, panel icon', !!box && box.x + box.width <= 390 && box.width >= 200 && over <= 1 && iOpen === 'https://www.linkedin.com/in/ira-agarwal' && iPanel === 1,
+    'website field ' + (box ? Math.round(box.x) + '–' + Math.round(box.x + box.width) : '?') + ' (one column); overflow ' + over + 'px; Investor DMS field "' + iOpen + '", panel icons ' + iPanel)
 }
 } catch (e) {
   check(results, 'STOPPED', false, String(e.message).split('\n').slice(0, 3).join(' '))

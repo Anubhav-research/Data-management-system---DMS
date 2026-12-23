@@ -2,6 +2,7 @@
 // Section kinds: 'identity' | 'product' | 'contact' | 'email' | 'address' are core (special rendering);
 // 'fields' renders a 3-column grid; 'table' renders repeating rows.
 import { GENDERS, LANGUAGES, NATIONALITIES, BLOOD_GROUPS } from './masters'
+import { SOCIAL, SOCIAL_FIELDS } from '@mh/core-ui/clients/social.js'
 
 const t = (key, label, type = 'text', extra = {}) => ({ key, label, type, ...extra })
 const bg = (key, label) => t(key, label, 'select', { options: BLOOD_GROUPS })
@@ -14,18 +15,18 @@ export const IDENTITY_FIELDS = [
   t('name_at_birth', 'Name at Birth'),
   dob('date_of_birth', 'Date of Birth'),
   t('time_of_birth', 'Time of Birth', 'time'),
-  t('place_of_birth', 'Place of Birth'),
+  // Place of Birth removed; Relationship with Primary takes its place; Referred by is last (product owner, 23 Dec 2026)
+  t('relationship', 'Relationship with Primary', 'relationship', { required: true }),
   t('gender', 'Gender', 'select', { options: GENDERS }),
   t('language', 'Language', 'select', { options: LANGUAGES }),
   t('nationality', 'Nationality', 'select', { options: NATIONALITIES }),
   bg('blood_group', 'Blood Group'),
-  t('relationship', 'Relationship with Primary', 'relationship', { required: true }),
+  // the Client ID of the client who referred this person; saves at once (PROMPT_SEARCH_TAGS_DATA.md §2)
+  t('referred_by', 'Referred by', 'reference'),
 ]
 
 export const DATA_SECTIONS = [
   { key: 'identity', label: 'Identity', kind: 'identity', open: true },
-  // Referred by: the Client ID of the client who referred this person; saves at once (PROMPT_SEARCH_TAGS_DATA.md §2)
-  { key: 'reference', label: 'Referred by', kind: 'reference', open: true },
   { key: 'product', label: 'Product Interest', kind: 'product', open: true },
   { key: 'contact', label: 'Contact', kind: 'contact', open: true },
   { key: 'email', label: 'Email', kind: 'email', open: true },
@@ -36,6 +37,10 @@ export const DATA_SECTIONS = [
     t('passport_valid_till', 'Passport Valid Till', 'date'), t('dl_no', "Driver's License No."),
     t('dl_valid_till', 'License Valid Till', 'date'), t('voter_id_no', "Voter's ID Card No."),
   ] },
+  // Social and website links (PROMPT_SEARCH_TAGS_DATA.md §3): after Identity Documents (23 Dec 2026), closed unless the
+  // person has a link; each is cleaned to one URL on Save, without approval. For information only, never for messaging.
+  { key: 'social', label: 'Social and website links', kind: 'fields', openIfAny: SOCIAL_FIELDS,
+    fields: SOCIAL.map((s) => t(s.field, s.label, 'url', { platform: s.key, placeholder: s.placeholder })) },
   { key: 'medical', label: 'Medical & Donor Details', kind: 'fields', fields: [
     t('organ_donor', 'Organ Donor', 'check'),
     t('organ_donor_id', 'Organ Donor ID', 'text', { showIf: 'organ_donor', requiredIf: 'organ_donor' }),

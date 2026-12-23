@@ -56,6 +56,7 @@ declare module 'vue' {
     OwnershipHistoryModal: typeof import('./src/components/modals/OwnershipHistoryModal.vue')['default']
     PageHeader: typeof import('./src/components/PageHeader.vue')['default']
     PanelBroadcastLists: typeof import('./src/components/broadcast/PanelBroadcastLists.vue')['default']
+    PanelSocialLinks: typeof import('./src/components/record/PanelSocialLinks.vue')['default']
     PersonFormModal: typeof import('./src/components/modals/PersonFormModal.vue')['default']
     PersonTip: typeof import('./src/components/PersonTip.vue')['default']
     QuickSelect: typeof import('./src/components/QuickSelect.vue')['default']

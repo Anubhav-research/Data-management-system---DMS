@@ -15,6 +15,7 @@ import { MASK } from '@/services/family'
 import { clientMeetingsLine } from '@/services/meetings'
 import { canAddFromRecord } from '@/services/broadcasts'
 import PanelBroadcastLists from '@/components/broadcast/PanelBroadcastLists.vue'
+import PanelSocialLinks from './PanelSocialLinks.vue'
 
 const props = defineProps({ client: Object, readonly: Boolean })
 const emit = defineEmits(['open-tab', 'broadcast'])
@@ -100,6 +101,7 @@ function memberMenu(m) {
             <span class="lucide-phone size-3" />{{ showPool ? m.mobile.slice(0, 5) + 'XXXXX' : m.mobile }}
           </button>
         </dd>
+        <PanelSocialLinks :member="p" />
         <dt class="text-ink-gray-6">Customer Type</dt><dd class="text-right text-ink-gray-7">{{ customerType }}</dd>
         <dt class="text-ink-gray-6">Language</dt><dd class="text-right text-ink-gray-7">{{ p.language || '-' }}</dd>
         </template>
@@ -126,6 +128,7 @@ function memberMenu(m) {
           <dt class="text-ink-gray-6">RWP</dt><dd class="text-right text-ink-gray-7">{{ m.relationship }}</dd>
           <dt class="text-ink-gray-6">Mobile No.</dt>
           <dd class="space-y-1 text-right"><button v-for="x in m.contacts.filter((x) => !x.pendingAdd)" :key="x.id" class="ml-auto flex items-center gap-1 text-ink-gray-7 disabled:cursor-default" :disabled="!canCall" @click="dial(x.mobile, fullName(m))"><span class="lucide-phone size-3" />{{ showPool ? x.mobile.slice(0, 5) + 'XXXXX' : x.mobile }}</button></dd>
+          <PanelSocialLinks :member="m" />
           </template>
         </dl>
         <p v-if="c.members.length < 2" class="text-ink-gray-5">No group members.</p>

@@ -1,19 +1,21 @@
 <script setup>
-// Referred by (PROMPT_SEARCH_TAGS_DATA.md §2): one Client ID per person. Empty: an input and Add (Enter adds). Filled:
+// Referred by (PROMPT_SEARCH_TAGS_DATA.md §2): one Client ID per person. Empty: an input; Enter adds it, and so does the
+// Data tab's Save (the typed text is the Data tab's v-model:typed), as does the small Add beside it (23 Dec 2026). Filled:
 // a read-only chip "ID · name" (the name links to the referrer's record, only if the signed-in user may open it;
 // otherwise "Not one of your clients"). To change it, × first, confirm, then add another; no inline edit.
-// It saves at once, without approval, outside the Data tab's Save.
+// It saves at once, without approval, outside the Data tab's Save. It is the last cell of Identity (23 Dec 2026).
 import { ref, computed, watch } from 'vue'
 import { Button, dialog, toast } from 'frappe-ui'
 import { lookupReference, checkReference, setReference, removeReference } from '@/services/reference'
 import { fmtDate } from '@/utils/format'
 import { useDb } from '@/stores/db'
 
-const props = defineProps({ client: Object, member: Object, disabled: Boolean })
+const props = defineProps({ client: Object, member: Object, disabled: Boolean, saveError: String })
 const db = useDb()
-const typed = ref('')
+const typed = defineModel('typed', { default: '' })
 const error = ref('')
-watch(() => props.member?.key, () => { typed.value = ''; error.value = '' })
+watch(() => props.member?.key, () => { error.value = '' })
+const shownError = computed(() => error.value || props.saveError || '')
 
 // Junk is read-only for everyone, Admin too (PROMPT_SEARCH_TAGS_DATA.md §0.2)
 const locked = computed(() => props.disabled || props.client?.stage === 'Junk')
@@ -28,6 +30,7 @@ const addedText = computed(() => {
 function add() {
   error.value = checkReference(props.client.id, typed.value)
   if (error.value) return
+  if (!typed.value.trim()) return
   try { setReference(props.client.id, props.member.key, typed.value); typed.value = ''; toast.success('Reference added') }
   catch (e) { error.value = e.message }
 }
@@ -41,36 +44,26 @@ function remove() {
 }
 </script>
 <template>
-  <div class="max-w-xl" data-testid="ref-field">
-    <label class="mb-1 block text-sm text-ink-gray-6" for="ref-input">Referred by (Client ID)</label>
-    <!-- filled: a read-only chip; on a phone the name wraps under the ID instead of being cut -->
-    <div v-if="saved" class="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <span class="inline-flex min-h-8 max-w-full flex-wrap items-center gap-x-1.5 rounded-8 border border-outline-gray-2 bg-surface-gray-1 py-1 pl-3 pr-1 text-base sm:rounded-full" :title="addedText" data-testid="ref-chip">
-        <span class="flex items-center gap-1.5 whitespace-nowrap">
-          <span class="lucide-user-round-check size-3.5 shrink-0 text-ink-gray-5" />
-          <span class="tabular text-ink-gray-8" data-testid="ref-id">{{ saved.clientId }}</span>
-          <span class="text-ink-gray-4">·</span>
-        </span>
-        <span class="flex min-w-0 items-center gap-0.5">
-          <router-link v-if="view?.visible" :to="{ path: `/record/${view.recordId}`, query: { tab: 'data', person: view.memberKey } }" class="break-words font-medium text-ink-gray-9 underline decoration-outline-gray-3 underline-offset-2 hover:decoration-ink-gray-6" data-testid="ref-name">{{ view.name }}</router-link>
-          <span v-else class="text-ink-gray-6" data-testid="ref-hidden">Not one of your clients</span>
-          <button v-if="!locked" type="button" class="ml-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-ink-gray-5 hover:bg-surface-gray-3 hover:text-ink-gray-8" :aria-label="`Remove reference ${saved.clientId}`" data-testid="ref-remove" @click="remove"><span class="lucide-x size-3.5" /></button>
-          <span v-else class="w-2" />
-        </span>
+  <!-- one cell of the Identity grid, sized like the other fields (product owner, 23 Dec 2026: no section, no extra text) -->
+  <div data-testid="ref-field">
+    <label class="mb-1 block text-sm text-ink-gray-6" for="ref-input">Referred by</label>
+    <!-- filled: read-only "ID · name"; the name wraps under the ID when the cell is narrow, never cut -->
+    <div v-if="saved" class="flex min-h-[34px] items-center gap-1 rounded-4 border border-outline-gray-2 bg-surface-gray-1 py-1 pl-2.5 pr-1 text-base" :title="addedText" data-testid="ref-chip">
+      <span class="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5">
+        <span class="whitespace-nowrap tabular text-ink-gray-8" data-testid="ref-id">{{ saved.clientId }}</span>
+        <router-link v-if="view?.visible" :to="{ path: `/record/${view.recordId}`, query: { tab: 'data', person: view.memberKey } }" class="break-words font-medium text-ink-gray-9 underline decoration-outline-gray-3 underline-offset-2 hover:decoration-ink-gray-6" data-testid="ref-name">{{ view.name }}</router-link>
+        <span v-else class="text-ink-gray-6" data-testid="ref-hidden">Not one of your clients</span>
       </span>
-      <span class="text-xs text-ink-gray-5">{{ addedText }}</span>
+      <button v-if="!locked" type="button" class="flex size-6 shrink-0 items-center justify-center rounded-4 text-ink-gray-5 hover:bg-surface-gray-3 hover:text-ink-gray-8" :aria-label="`Remove reference ${saved.clientId}`" data-testid="ref-remove" @click="remove"><span class="lucide-x size-3.5" /></button>
     </div>
     <!-- empty -->
-    <p v-else-if="locked" class="py-1.5 text-base text-ink-gray-4" data-testid="ref-empty">—</p>
-    <form v-else @submit.prevent="add">
-      <div class="flex flex-wrap items-start gap-2">
-        <input id="ref-input" v-model="typed" autocomplete="off" spellcheck="false" placeholder="e.g. CRM-LEAD-2026-00014"
-          class="min-w-[15rem] flex-1 rounded-4 border-outline-gray-2 bg-surface-base py-1.5 text-base uppercase text-ink-gray-8 placeholder:normal-case placeholder-ink-gray-4 focus:border-outline-gray-4 focus:ring-0"
-          :class="error && '!border-outline-red-3'" :aria-invalid="!!error" aria-describedby="ref-help" data-testid="ref-input" @input="error = ''" />
-        <Button type="submit" label="Add" :disabled="!typed.trim()" data-testid="ref-add" class="h-[34px]" />
-      </div>
-      <p v-if="error" id="ref-help" class="mt-1 text-xs text-ink-red-7" role="alert" data-testid="ref-error">{{ error }}</p>
-      <p v-else id="ref-help" class="mt-1 text-xs text-ink-gray-5">The Client ID of the client who referred this person. It saves at once.</p>
-    </form>
+    <p v-else-if="locked" class="flex h-[34px] items-center rounded-4 bg-surface-gray-1 px-2.5 text-base text-ink-gray-4" data-testid="ref-empty">—</p>
+    <div v-else class="flex items-center gap-1.5">
+      <input id="ref-input" v-model="typed" autocomplete="off" spellcheck="false" placeholder="Client ID" enterkeyhint="done"
+        class="min-w-0 flex-1 rounded-4 border-outline-gray-2 bg-surface-base py-1.5 text-base uppercase text-ink-gray-8 placeholder:normal-case placeholder-ink-gray-4 focus:border-outline-gray-4 focus:ring-0"
+        :class="shownError && '!border-outline-red-3'" :aria-invalid="!!shownError" :aria-describedby="shownError ? 'ref-error' : undefined" data-testid="ref-input" @input="error = ''" @keydown.enter.prevent="add" />
+      <Button label="Add" :disabled="!typed.trim()" class="h-[34px] shrink-0" data-testid="ref-add" @click="add" />
+    </div>
+    <p v-if="shownError" id="ref-error" class="mt-1 text-xs text-ink-red-7" role="alert" data-testid="ref-error">{{ shownError }}</p>
   </div>
 </template>
