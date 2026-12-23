@@ -1,0 +1,1 @@
+function e(e,t){let n=e(t);for(let t=0;n&&t<8;t++){if(n.teamName)return n.teamName;if(n.role===`TL`)return`${n.name}'s team`;n=e(n.reportsTo)}return`Management`}export{e as t};

@@ -1,0 +1,1 @@
+import{pt as e}from"./runtime-core.esm-bundler-BTaq13eA.js";var t=e(!1),n=e(`profile`),r=e(null);function i(e=`profile`,i=null){n.value=e||`profile`,r.value=i?.ids?{ids:String(i.ids).split(`,`),from:i.from?String(i.from):``}:null,t.value=!0}export{t as i,i as n,r,n as t};
