@@ -43,7 +43,6 @@ watch(open, (v) => { if (v) { adding.value = false; editing.value = '' } })
 </script>
 <template>
   <Dialog v-model:open="open" :title="`Your tags in ${sectionLabel(section)}`" size="md" data-testid="manage-tags">
-    <p class="-mt-1 mb-3 text-p-sm text-ink-gray-6">Only you see your tags. Up to {{ TAG_LIMIT }} here; a family can have several.</p>
     <ul class="divide-y rounded-6 border" data-testid="manage-list">
       <li v-for="t in tags" :key="t.id" class="flex min-h-11 items-center gap-2.5 px-3 py-1.5" :data-tag="t.name">
         <Dropdown :options="colorMenu(t)" align="start">
@@ -77,9 +76,9 @@ watch(open, (v) => { if (v) { adding.value = false; editing.value = '' } })
           <Button variant="ghost" label="Cancel" @click="adding = false" />
         </div>
         <div class="mt-2 flex flex-wrap gap-1.5">
-          <button v-for="c in TAG_COLORS" :key="c.key" type="button" class="flex size-6 items-center justify-center rounded-full ring-offset-2 ring-offset-surface-base"
-            :class="[c.dot, newColor === c.key && 'ring-2 ring-outline-gray-5']" :aria-label="c.label" :title="c.label" :data-color="c.key" @click="newColor = c.key">
-            <span v-if="newColor === c.key" class="lucide-check size-3.5 text-white" />
+          <button v-for="c in TAG_COLORS" :key="c.key" type="button" class="flex size-7 items-center justify-center rounded-md hover:bg-surface-gray-2 focus-visible:ring-2 focus-visible:ring-outline-gray-3"
+            :class="newColor === c.key && '!bg-surface-gray-3'" :aria-label="c.label" :aria-pressed="newColor === c.key" :title="c.label" :data-color="c.key" @click="newColor = c.key">
+            <span class="size-3.5 rounded-full !border-[3px]" :class="tagDot(c.key)" />
           </button>
         </div>
         <p v-if="newError" class="mt-1 text-xs text-ink-red-6" data-testid="tag-new-error">{{ newError }}</p>

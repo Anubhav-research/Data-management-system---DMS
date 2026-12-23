@@ -24,6 +24,7 @@ import StatusDot from '@/components/StatusDot.vue'
 import SilentFilterBar from '@/components/SilentFilterBar.vue'
 import TagFilter from '@/components/tags/TagFilter.vue'
 import BulkTag from '@/components/tags/BulkTag.vue'
+import TagDots from '@mh/core-ui/components/TagDots.vue'
 import { myTagIndex, tagsOf, isTagSection } from '@/services/tags'
 import { tagFilterMatch } from '@mh/core-ui/clients/tags.js'
 import PersonFormModal from '@/components/modals/PersonFormModal.vue'
@@ -172,8 +173,8 @@ const bulkMenu = computed(() => [
     <SilentFilterBar v-if="silentIds" :count="rows.length" @clear="clearSilent" />
     <DataTable :bulk-options="bulkMenu" v-model:selection="selection" :columns="columns" :rows="rows" :loading="loading" :selectable="isAdmin() || stage === 'Investor'" :row-class="bc.rowClass"
       :empty-text="`No ${title.toLowerCase()} found`" @row-click="openRecord">
-      <template #bulk><BulkTag v-if="isTagSection(stage)" v-model:open="tagOpen" :selection="selection" :section="stage" /></template>
-      <template #cell-name="{ row }"><UserChip :name="row.name" full /><span class="sr-only">{{ row.name }}</span></template>
+      <template #bulk><BulkTag v-if="isTagSection(stage)" v-model:open="tagOpen" :selection="selection" :section="stage" @done="selection = []" /></template>
+      <template #cell-name="{ row }"><span class="flex min-w-0 items-center gap-2" data-testid="name-cell"><span class="flex items-center"><UserChip :name="row.name" full /><span class="sr-only">{{ row.name }}</span></span><TagDots :tags="row.tags" /></span></template>
       <template #cell-mobile="{ row }"><span class="tabular">{{ fmtMobile(row.mobile) }}</span></template>
       <template #cell-product="{ row }"><span class="text-ink-gray-7">{{ row.product || '-' }}</span></template>
       <template #cell-callStatus="{ row }">

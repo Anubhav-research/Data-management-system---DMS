@@ -1,6 +1,8 @@
 // WCAG 2.2 contrast of the dashboard's text and chart colours, measured from computed styles in both themes
-// (PROMPT_DASHBOARD_REDESIGN.md §7.3, DD-04). Prints a markdown table. Usage: node qa/design-contrast.mjs [prospect|investor]
+// (PROMPT_DASHBOARD_REDESIGN.md §7.3, DD-04), and the family tag colour rings on a row or tag pill (PROMPT_SEARCH_TAGS_DATA.md §6). Prints a markdown table. Usage: node qa/design-contrast.mjs [prospect|investor]
 import { launch, P, I, ROLES } from './lib.mjs'
+import * as TAGS from '../packages/core-ui/src/clients/tags.js'
+const { TAG_COLORS } = TAGS
 
 const base = process.argv[2] === 'investor' ? I : P
 const lum = ([r, g, b]) => { const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b) }
@@ -15,7 +17,8 @@ for (const theme of ['light', 'dark']) {
   await page.goto(base + '/login'); await page.waitForSelector('input[autocomplete=username]')
   await page.fill('input[autocomplete=username]', ROLES.Admin); await page.click('button[type=submit]'); await page.waitForTimeout(1200)
   await page.goto(base + '/dashboard'); await page.waitForSelector('[data-testid=dash-scroll]'); await page.waitForTimeout(1500)
-  const rows = await page.evaluate(() => {
+  const dots = TAG_COLORS.map((c) => ({ key: c.key, cls: TAGS.tagDot(c.key) }))
+  const rows = await page.evaluate((dots) => {
     const root = document.querySelector('[data-testid=dash-scroll]')
     // computed colours may come as oklch() / color(srgb …): paint one pixel and read it back
     const cv = document.createElement('canvas'); cv.width = cv.height = 1; const g = cv.getContext('2d', { willReadFrequently: true })
@@ -30,8 +33,10 @@ for (const theme of ['light', 'dark']) {
     const text = ['text-ink-gray-9', 'text-ink-gray-8', 'text-ink-gray-7', 'text-ink-gray-6', 'text-ink-gray-5', 'text-ink-gray-4', 'text-ink-green-7', 'text-ink-amber-7', 'text-ink-red-6']
       .map((c) => ({ name: c, kind: 'text', fg: probe(c, 'bg-surface-base').fg, bg: surf }))
     const viz = ['--viz-p', '--viz-i', '--viz-good', '--viz-warn', '--viz-crit', '--viz-muted', '--viz-axis', '--viz-grid'].map((n) => ({ name: n, kind: 'graphic', fg: v(n), bg: surf }))
-    return { rows: [...text, ...viz], surf, page }
-  })
+    // a tag's colour ring sits on the row or pill, both bg-surface-base (TagDots.vue, TagPill.vue): its edge is the graphic
+    const tags = dots.map((d) => ({ name: `tag ${d.key} (${d.cls})`, kind: 'graphic', fg: probe(d.cls + ' inline-block size-2.5 rounded-full', 'bg-surface-base', 'borderTopColor').fg, bg: surf }))
+    return { rows: [...text, ...viz, ...tags], surf, page }
+  }, dots)
   for (const r of rows.rows) out.push({ theme, ...r, ratio: ratio(r.fg, r.bg) })
   await ctx.close()
 }

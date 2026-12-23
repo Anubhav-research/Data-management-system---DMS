@@ -9,25 +9,30 @@
 export const TAG_LIMIT = 10 // per person and section
 export const TAG_NAME_MAX = 20
 
-// DECISION-ST-03 (default, confirm: final colour names later). The theme's own colour tokens, which switch for dark
-// mode by themselves; the theme has no brown, so Brown is the darkest amber. Full class names, so Tailwind keeps them.
+// DECISION-ST-03 (default, confirm). Seven colours, shown as rings (product owner, 23 Dec 2026: "just show the colour",
+// like the ring picker): Gray, Orange, Blue, Green, Teal, Red, Purple, in that order. The theme's own colour variables,
+// which switch for dark mode by themselves, at the shade that keeps the ring at 3:1 or more in both themes
+// (qa/design-contrast.mjs). Full class names, so Tailwind keeps them.
 export const TAG_COLORS = [
-  { key: 'red', label: 'Red', dot: 'bg-surface-red-6' },
-  { key: 'orange', label: 'Orange', dot: 'bg-surface-orange-6' },
-  { key: 'amber', label: 'Amber', dot: 'bg-surface-amber-5' },
-  { key: 'green', label: 'Green', dot: 'bg-surface-green-6' },
-  { key: 'teal', label: 'Teal', dot: 'bg-surface-teal-6' },
-  { key: 'blue', label: 'Blue', dot: 'bg-surface-blue-6' },
-  { key: 'violet', label: 'Violet', dot: 'bg-surface-violet-6' },
-  { key: 'pink', label: 'Pink', dot: 'bg-surface-pink-6' },
-  { key: 'brown', label: 'Brown', dot: 'bg-surface-amber-9' },
-  { key: 'gray', label: 'Gray', dot: 'bg-surface-gray-6' },
+  { key: 'gray', label: 'Gray', ring: 'border-[--surface-gray-7]' },
+  { key: 'orange', label: 'Orange', ring: 'border-[--surface-orange-7]' },
+  { key: 'blue', label: 'Blue', ring: 'border-[--surface-blue-6]' },
+  { key: 'green', label: 'Green', ring: 'border-[--surface-green-8]' },
+  { key: 'teal', label: 'Teal', ring: 'border-[--surface-teal-7]' },
+  { key: 'red', label: 'Red', ring: 'border-[--surface-red-7]' },
+  { key: 'purple', label: 'Purple', ring: 'border-[--surface-violet-7]' },
 ]
 const COLOR = Object.fromEntries(TAG_COLORS.map((c) => [c.key, c]))
-export const tagDot = (color) => (COLOR[color] || COLOR.gray).dot
-export const colorLabel = (color) => (COLOR[color] || COLOR.gray).label
+// Colours of the earlier set of ten, kept on tags made before: each shows as the nearest of the seven.
+const OLD = { violet: 'purple', amber: 'orange', brown: 'orange', pink: 'red' }
+const colorOf = (color) => COLOR[color] || COLOR[OLD[color]] || COLOR.gray
+/** Classes for a tag's colour ring (give it a size and rounded-full): the coloured edge on a clear middle. */
+export const tagDot = (color) => `border-2 bg-transparent ${colorOf(color).ring}`
+export const colorLabel = (color) => colorOf(color).label
+/** The key a tag's colour shows as (an old key gives its nearest of the seven). */
+export const colorKey = (color) => colorOf(color).key
 /** The first colour not used yet by these tags (a new tag's default). */
-export const nextColor = (tags) => (TAG_COLORS.find((c) => !(tags || []).some((t) => t.color === c.key)) || TAG_COLORS[0]).key
+export const nextColor = (tags) => (TAG_COLORS.find((c) => !(tags || []).some((t) => colorKey(t.color) === c.key)) || TAG_COLORS[0]).key
 
 /** A typed tag name as kept: spaces trimmed and single. */
 export const cleanTagName = (v) => String(v ?? '').replace(/\s+/g, ' ').trim()

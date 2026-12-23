@@ -7,6 +7,7 @@ import { buildSearchIndex, searchIndex, cleanMobileQuery } from '@mh/core-ui/cli
 import { maskPhoneX } from '@mh/core-ui/format.js'
 import { canAccessPath, isAdmin, isSupervisor, visibleUserIds } from '@/services/access'
 import { fullName } from '@/services/lifecycle'
+import { myTagIndex, tagsOf } from '@/services/tags'
 import { SITE } from '@/site'
 
 // the sections, in sidebar order: the list each one lands on, and its pill
@@ -60,7 +61,7 @@ export function searchClients(query, { limit = Infinity } = {}) {
 export function searchIdsIn(query, stage) { return searchClients(query).filter((h) => h.section === stage).map((h) => h.clientId) }
 
 /** What a result row shows. Nothing here goes beyond what the record's own list would show this user. */
-function rowOf({ hit }, query) {
+function rowOf({ hit }, query, tagIndex) {
   const db = useDb(); const c = hit.client; const m = hit.member; const primary = c.members[0]
   const limited = nameOnly(c, m)
   const sec = sectionOf(c)
@@ -77,15 +78,16 @@ function rowOf({ hit }, query) {
     mobile: mobile ? maskPhoneX(mobile) : '',
     owner: isSupervisor() && c.assignedTo ? db.userById(c.assignedTo)?.name || '' : '',
     section: sec,
+    tags: tagsOf(c, tagIndex), // the signed-in person's own tags on the family (§6: up to 2 pills on the row)
   }
 }
 
 /** The dropdown: results grouped by section, perSection rows each, with how many records each section holds. */
 export function searchGroups(query, perSection = 5) {
-  const hits = searchClients(query)
+  const hits = searchClients(query); const tagIndex = myTagIndex()
   return SEARCH_SECTIONS.map((s) => {
     const mine = hits.filter((h) => h.section === s.stage)
-    return { ...s, count: mine.length, ids: mine.map((h) => h.clientId), rows: mine.slice(0, perSection).map((h) => rowOf(h, query)) }
+    return { ...s, count: mine.length, ids: mine.map((h) => h.clientId), rows: mine.slice(0, perSection).map((h) => rowOf(h, query, tagIndex)) }
   }).filter((g) => g.count)
 }
 

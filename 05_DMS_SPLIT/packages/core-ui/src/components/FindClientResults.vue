@@ -3,6 +3,7 @@
 // Only draws what it is given: the options (recent searches, or result rows grouped by section with "Show all n in …").
 import { Badge } from 'frappe-ui'
 import { markParts } from '../clients/search.js'
+import TagDots from './TagDots.vue'
 
 defineProps({
   options: { type: Array, default: () => [] }, // [{ type: 'recent' | 'row' | 'all', id, text?, row?, group?, first? }]
@@ -56,6 +57,7 @@ const KEYS = [{ keys: ['↑', '↓'], does: 'to move' }, { keys: ['Enter'], does
               <div class="flex min-w-0 items-center gap-1.5 leading-5">
                 <span class="min-w-0 truncate text-ink-gray-9" data-testid="find-row-name"><template v-for="(p, k) in markParts(o.row.name, query, o.row.matchedOn === 'name' ? 'name' : '')" :key="k"><b v-if="p.hit" class="font-semibold">{{ p.text }}</b><template v-else>{{ p.text }}</template></template></span>
                 <span class="shrink-0 text-ink-gray-5">· {{ o.row.relation }}</span>
+                <TagDots v-if="o.row.tags?.length" :tags="o.row.tags" />
                 <span v-if="o.row.investor" class="shrink-0 rounded-4 border border-outline-green-3 bg-surface-green-1 px-1 text-2xs font-semibold text-ink-green-7" data-testid="find-row-investor">INVESTOR</span>
               </div>
               <div class="flex min-w-0 items-center gap-1.5 text-sm leading-5 text-ink-gray-5" data-testid="find-row-family">

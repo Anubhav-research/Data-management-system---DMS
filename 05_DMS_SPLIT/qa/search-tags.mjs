@@ -3,6 +3,7 @@
 //   ST-SOC-xx  Phase 2, Social and website links
 //   ST-SRCH-xx Phase 3, Find any client
 //   ST-TAG-xx  Phase 4, Family tags (personal)
+//   ST-TAG-V-xx Phase 5, tags wherever a family shows (colour rings in rows)
 // The rules on their own first, then the services as each signed-in user (through the dev-only window.__qa hook), then
 // the screens, light and dark, 1440 px and 390 px, in both websites.
 // Run by `npm run qa:all -- search-tags` (a private copy of both websites, from a full reset).
@@ -536,12 +537,13 @@ const waitUntil = async (fn, ms = 10000) => { const end = Date.now() + ms; while
   const states = [TAGS.tagState('A', fam.slice(0, 2)), TAGS.tagState('B', fam), TAGS.tagState('C', fam)]
   const m = TAGS.tagFilterMatch
   const filt = [m(['A'], { ids: ['A', 'B'] }), m(['A'], { ids: ['A', 'B'], all: true }), m(['A', 'B'], { ids: ['A', 'B'], all: true }), m([], { ids: [], none: true }), m(['A'], { ids: [], none: true }), m([], { ids: ['A'], none: true }), m(['C'], {})]
-  check(results, 'ST-TAG-01 names (empty, 20 characters, unique ignoring case, rename keeps its own), 10 per section, ticked / dash / empty, filter any / all / No tag (rules)',
+  check(results, 'ST-TAG-01 names (empty, 20 characters, unique ignoring case, rename keeps its own), 10 per section, ticked / dash / empty, filter any / all / No tag, the 7 colours and old ones (rules)',
     /Type a name/.test(probs[0]) && /up to 20 characters/.test(probs[1]) && /already have a tag called 'hot'/.test(probs[2]) && probs[3] === '' && probs[4] === ''
       && TAGS.cleanTagName('  Call   after Diwali ') === 'Call after Diwali'
       && limit[0] === '' && limit[1] === 'You can have up to 10 tags in Leads. Delete one to add another.'
-      && states.join() === 'all,some,none' && filt.join() === 'true,false,true,true,false,true,true' && TAGS.TAG_COLORS.length === 10,
-    `problems ${probs.map((x) => x || 'ok').join(' | ')}; limit "${limit[1]}"; states ${states.join('/')}; filter ${filt.join('/')}`)
+      && states.join() === 'all,some,none' && filt.join() === 'true,false,true,true,false,true,true' && TAGS.TAG_COLORS.map((c) => c.key).join() === 'gray,orange,blue,green,teal,red,purple'
+      && ['violet', 'amber', 'brown', 'pink', 'nope'].map(TAGS.colorKey).join() === 'purple,orange,orange,red,gray' && TAGS.nextColor([{ color: 'gray' }, { color: 'amber' }]) === 'blue',
+    `problems ${probs.map((x) => x || 'ok').join(' | ')}; limit "${limit[1]}"; states ${states.join('/')}; filter ${filt.join('/')}; colours ${TAGS.TAG_COLORS.map((c) => c.key).join()}`)
 }
 
 // fixtures, as John (IS): two of his Leads, one of his Prospects, a Lead he can't see; his TL; a teammate IS of the
@@ -621,7 +623,7 @@ const tx = await inPage(pIS, (db, S) => {
 // left their view; each says so once in Activity, without the tag names
 {
   // John tags a Prospect, then it moves to Lead
-  await inPage(pIS, (db, S, tx) => { const T = S('tags'); const t = T.createTag('Prospect', 'Call after Diwali', 'amber'); T.setFamilyTags([tx.p2], [t.id], []) }, tx)
+  await inPage(pIS, (db, S, tx) => { const T = S('tags'); const t = T.createTag('Prospect', 'Call after Diwali', 'orange'); T.setFamilyTags([tx.p2], [t.id], []) }, tx)
   await inPage(pA, (db, S, tx) => { S('lifecycle').moveToLead(db.clientById(tx.p2)) }, tx)
   const moved = await waitUntil(() => inPage(pIS, (db, S, tx) => { const c = db.clientById(tx.p2); const a = db.activities.filter((x) => x.clientId === tx.p2 && x.type === 'tags').map((x) => x.text); return (c.tagIds || []).length === 0 && a.length ? { stage: c.stage, a } : null }, tx))
   // Lead l1 holds John's Hot and the TL's Hot: Admin gives it to John's teammate (John loses his, the TL keeps his),
@@ -640,8 +642,9 @@ const tx = await inPage(pIS, (db, S) => {
     `moved ${JSON.stringify(moved)}; teammate ${tx.mate ? JSON.stringify(mate) : 'none in the demo'}; outsider ${JSON.stringify(out)}`)
 }
 
-// ST-TAG-UI-01 the list: Tag… in the selection bar (create on the spot, Apply, toast, Undo), the dash for a mixed
-// selection, the Tags filter (any, all, No tag; still on after a record), Manage tags (count, limit, delete confirm)
+// ST-TAG-UI-01 the list: Manage tags (from the Tags filter) makes the tags; Tag… in the selection bar only picks them
+// (Apply, toast, Undo), the dash for a mixed selection; the Tags filter (any, all, No tag; still on after a record);
+// Manage tags (count, limit, delete confirm)
 {
   await inPage(pIS, (db, S) => { const T = S('tags'); for (const t of db.tags.filter((x) => x.ownerId === db.me.id)) T.deleteTag(t.id) })
   await setTheme(pIS, 'light'); await pIS.setViewportSize({ width: 1440, height: 900 })
@@ -650,22 +653,41 @@ const tx = await inPage(pIS, (db, S) => {
   const bulkTag = async () => { await pIS.getByTestId('bulk-more').click(); await sleep(250); await pIS.getByText('Tag…', { exact: true }).click(); await sleep(350) }
   const names = async () => (await pIS.locator('tbody tr td:nth-child(2)').allInnerTexts()).map((x) => x.trim().split('\n')[0])
   const total = await pIS.locator('tbody tr').count()
+  // a person with no tags: the menu says where to make them
   await tick(0); await tick(1); await bulkTag()
-  await pIS.getByTestId('tag-search').fill('Hot'); await pIS.getByTestId('tag-create').click(); await sleep(200)
-  await pIS.locator('[data-testid=tag-create-color] [data-color=red]').click(); await pIS.getByTestId('tag-create-save').click(); await sleep(200)
+  const emptyMenu = (await pIS.getByTestId('tag-menu-empty').innerText().catch(() => '')).trim()
+  await pIS.getByTestId('bulk-tag').getByRole('button', { name: 'Cancel' }).click(); await sleep(200)
+  // make Hot and NRI in Manage tags, from the Tags filter: + New tag, a name, a colour ring
+  const made = []
+  for (const [n, c] of [['Hot', 'red'], ['NRI', 'blue']]) {
+    await pIS.getByTestId('tag-filter').click(); await sleep(250)
+    await pIS.locator('[data-testid=tag-filter-panel] [data-testid=tag-manage]').click(); await sleep(400)
+    await pIS.getByTestId('tag-new-open').click(); await sleep(150); await pIS.getByTestId('tag-new-name').fill(n)
+    await pIS.locator(`[data-testid=tag-new] [data-color=${c}]`).click(); await sleep(100)
+    if (n === 'NRI') await shot(pIS, 'tag_new_light')
+    await pIS.getByTestId('tag-new-save').click(); await sleep(300); await closeToasts(pIS)
+    await pIS.keyboard.press('Escape'); await sleep(300)
+    made.push(await inPage(pIS, (db, S, n) => S('tags').myTags('Lead').find((t) => t.name === n)?.color || '', n))
+  }
+  await bulkTag()
+  // only the tags to pick: no search box, no New tag, no Manage tags (product owner, 23 Dec 2026)
+  const extras = await pIS.getByTestId('tag-menu').locator('input, [data-testid=tag-create], [data-testid=tag-manage]').count()
+  const menuText = (await pIS.getByTestId('tag-menu').innerText()).replace(/\s+/g, ' ').trim()
+  await pIS.locator('[data-testid=tag-option][data-tag=Hot]').click(); await sleep(100)
   await shot(pIS, 'tag_bulk_light')
   await pIS.getByTestId('bulk-tag-apply').click(); await sleep(500)
   const toast1 = await toastText(pIS); await closeToasts(pIS)
+  // Apply clears the selection (product owner, 23 Dec 2026)
+  const leftSelected = await pIS.getByText(/\d+ rows? selected/).count()
   // a second tag on the first row only (Hot clicked twice: remove, then as it was), then the three first rows:
   // Hot is a dash (2 of 3), NRI a dash (1 of 3)
-  await tick(1) // only the first row now
-  await bulkTag(); await pIS.getByTestId('tag-search').fill('NRI'); await pIS.getByTestId('tag-create').click(); await sleep(150)
-  await pIS.locator('[data-testid=tag-create-color] [data-color=blue]').click(); await pIS.getByTestId('tag-create-save').click(); await sleep(150)
+  await tick(0)
+  await bulkTag(); await pIS.locator('[data-testid=tag-option][data-tag=NRI]').click(); await sleep(100)
   await pIS.locator('[data-testid=tag-option][data-tag=Hot]').click(); await pIS.locator('[data-testid=tag-option][data-tag=Hot]').click()
   const back = await pIS.locator('[data-testid=tag-option][data-tag=Hot]').getAttribute('data-state')
   await pIS.getByTestId('bulk-tag-apply').click(); await sleep(400)
   const toastNri = await toastText(pIS); await closeToasts(pIS)
-  await tick(1); await tick(2); await bulkTag()
+  await tick(0); await tick(1); await tick(2); await bulkTag()
   const mixed = await pIS.locator('[data-testid=tag-option]').evaluateAll((els) => els.map((e) => `${e.dataset.tag}:${e.dataset.state}`))
   await pIS.locator('[data-testid=tag-option][data-tag=Hot]').click() // some → add to all
   const cycled = await pIS.locator('[data-testid=tag-option][data-tag=Hot]').getAttribute('data-state')
@@ -700,6 +722,7 @@ const tx = await inPage(pIS, (db, S) => {
   await pIS.locator('[data-testid=tag-filter-panel] [data-testid=tag-manage]').click(); await sleep(500)
   const dlg = pIS.getByRole('dialog')
   const title = (await dlg.innerText().catch(() => '')).split('\n')[0]
+  const noNote = !/Only you see/.test(await dlg.innerText().catch(() => ''))
   const counts = await dlg.locator('li[data-tag]').evaluateAll((els) => els.map((e) => `${e.dataset.tag}:${e.querySelector('[data-testid=tag-count]')?.textContent.trim()}`))
   await inPage(pIS, (db, S) => { for (let i = db.tags.filter((t) => t.ownerId === db.me.id && t.section === 'Lead').length; i < 10; i++) S('tags').createTag('Lead', `Extra ${i}`) })
   await sleep(800)
@@ -712,30 +735,39 @@ const tx = await inPage(pIS, (db, S) => {
   await pIS.getByRole('dialog').last().getByRole('button', { name: 'Delete' }).click(); await sleep(500)
   const hotLeft = await inPage(pIS, (db) => db.tags.some((t) => t.ownerId === db.me.id && t.name === 'Hot') || db.clients.some((c) => (c.tagIds || []).some((id) => !db.tags.some((t) => t.id === id))))
   await pIS.keyboard.press('Escape'); await sleep(300)
-  check(results, 'ST-TAG-UI-01 Tag… creates on the spot and applies (toast, Undo); dash for a mixed selection; filter any / all / No tag, kept after a record; Manage tags count, limit, delete confirm',
-    /Tag 'Hot' added to 2 families/.test(toast1) && /Tag 'NRI' added to 1 family/.test(toastNri) && back === 'all' && mixed.includes('Hot:some') && mixed.includes('NRI:some') && cycled === 'all' && /Tag 'Hot' added to 3 families/.test(toast2) && undone === 2
+  check(results, 'ST-TAG-UI-01 Manage tags makes tags (name, colour ring); Tag… only picks them and applies (toast, Undo, selection cleared); dash for a mixed selection; filter any / all / No tag, kept after a record; Manage tags count, limit, delete confirm',
+    /no tags in Leads yet\. Make them in Manage tags, under Tags on the list\./.test(emptyMenu) && leftSelected === 0 && made.join() === 'red,blue' && extras === 0 && menuText === 'Hot NRI Cancel Apply' && noNote && /Tag 'Hot' added to 2 families/.test(toast1) && /Tag 'NRI' added to 1 family/.test(toastNri) && back === 'all' && mixed.includes('Hot:some') && mixed.includes('NRI:some') && cycled === 'all' && /Tag 'Hot' added to 3 families/.test(toast2) && undone === 2
       && hotRows === 2 && anyRows === 2 && allRows === 1 && /Tags \(2\)/.test(btn) && kept[0] === btn && kept[1] === 1 && noneRows === total - 2
       && /Your tags in Leads/.test(title) && counts.includes('Hot:2 families') && counts.includes('NRI:1 family')
       && limitMsg === 'You can have up to 10 tags in Leads. Delete one to add another.' && newDisabled
       && /Delete 'Hot'\? It will be removed from 2 families\./.test(confirmText) && hotLeft === false,
-    `toast "${toast1}" / "${toast2}", undo → ${undone}; mixed ${mixed.join(' ')}, Hot after a click ${cycled}; filter Hot ${hotRows}, any ${anyRows}, all ${allRows} (${allNames.join()}), button "${btn}", after a record "${kept[0]}" ${kept[1]} row(s), No tag ${noneRows}/${total}; Manage "${title}" ${counts.join(' ')}, limit "${limitMsg}", New disabled ${newDisabled}; confirm "${confirmText.slice(0, 90)}"; Hot left ${hotLeft}; NRI "${toastNri}", Hot back to ${back}`)
+    `toast "${toast1}" / "${toast2}", undo → ${undone}; mixed ${mixed.join(' ')}, Hot after a click ${cycled}; filter Hot ${hotRows}, any ${anyRows}, all ${allRows} (${allNames.join()}), button "${btn}", after a record "${kept[0]}" ${kept[1]} row(s), No tag ${noneRows}/${total}; Manage "${title}" ${counts.join(' ')}, limit "${limitMsg}", New disabled ${newDisabled}; confirm "${confirmText.slice(0, 90)}"; Hot left ${hotLeft}; empty menu "${emptyMenu}"; made ${made.join()}; menu "${menuText}", extras ${extras}; still selected after Apply ${leftSelected}; Manage note gone ${noNote}; NRI "${toastNri}", Hot back to ${back}`)
 }
 
-// ST-TAG-UI-02 the record header: "Tag" when none; a click puts one on at once, pills and +n; the TL opening the same
+// ST-TAG-UI-02 the record header: owner, then Tags, then Convert; "Tag" when none; a click puts one on at once, the
+// first 2 as ring + name, then +n; the menu has only the tags; the TL opening the same
 // record sees only his own; phone: Tags… in "⋯" and the tags under the header; dark theme
 {
-  await inPage(pIS, (db, S) => { const T = S('tags'); for (const t of db.tags.filter((x) => x.ownerId === db.me.id)) T.deleteTag(t.id); for (const [n, c] of [['Hot', 'red'], ['NRI', 'blue'], ['Senior citizen', 'violet']]) T.createTag('Lead', n, c) })
+  await inPage(pIS, (db, S) => { const T = S('tags'); for (const t of db.tags.filter((x) => x.ownerId === db.me.id)) T.deleteTag(t.id); for (const [n, c] of [['Hot', 'red'], ['NRI', 'blue'], ['Senior citizen', 'purple']]) T.createTag('Lead', n, c) })
   await setTheme(pIS, 'light'); await go(pIS, P, `/record/${tx.l2}?tab=data`, 300); await pIS.reload(); await pIS.getByTestId('record-tags').waitFor(); await sleep(400)
   const empty = await pIS.getByTestId('record-tags').innerText()
   await pIS.getByTestId('record-tags').click(); await sleep(300)
+  const recMenu = await pIS.getByTestId('tag-menu').locator('input, [data-testid=tag-create], [data-testid=tag-manage]').count()
   for (const n of ['Hot', 'NRI', 'Senior citizen']) { await pIS.locator(`[data-testid=tag-option][data-tag="${n}"]`).click(); await sleep(150) }
   await shot(pIS, 'tag_record_light')
   await pIS.keyboard.press('Escape'); await sleep(200)
   const filled = (await pIS.getByTestId('record-tags').innerText()).replace(/\s+/g, ' ').trim()
-  const pills = await pIS.getByTestId('record-tags').locator('[data-testid=tag-pill]').count()
+  const pills = await pIS.getByTestId('record-tags').locator('[data-testid=record-tag]').count()
   const saved = await inPage(pIS, (db, S, id) => S('tags').tagsOf(db.clientById(id)).map((t) => t.name).join(), tx.l2)
   await go(pTL, P, `/record/${tx.l2}?tab=data`, 300); await pTL.reload(); await pTL.getByTestId('record-tags').waitFor(); await sleep(300)
   const tlSees = (await pTL.getByTestId('record-tags').innerText()).trim()
+  // the TL sees the owner (John): owner, then Tags, then Convert
+  const order = await pTL.evaluate(() => {
+    const x = (el) => (el && el.getClientRects().length ? el.getBoundingClientRect().left : -1)
+    const conv = [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Convert' && b.getClientRects().length)
+    return [x(document.querySelector('[data-testid=owner-chip]')), x(document.querySelector('[data-testid=record-tags]')), x(conv)]
+  })
+  await pTL.getByTestId('record-tags').click(); await sleep(300); await shot(pTL, 'tag_record_tl_light'); await pTL.keyboard.press('Escape')
   // phone, dark
   await setTheme(pIS, 'dark'); await pIS.setViewportSize({ width: 390, height: 844 }); await pIS.reload(); await sleep(1800)
   const phoneRow = await pIS.getByTestId('record-tags-phone').locator('[data-testid=tag-pill]').count().catch(() => 0)
@@ -749,10 +781,10 @@ const tx = await inPage(pIS, (db, S) => {
   await pIS.setViewportSize({ width: 1440, height: 900 }); await pIS.reload(); await sleep(1800)
   await pIS.getByTestId('record-tags').click(); await sleep(300); await shot(pIS, 'tag_record_dark'); await pIS.keyboard.press('Escape')
   await setTheme(pIS, 'light')
-  check(results, 'ST-TAG-UI-02 record header: "Tag" when none, a click tags at once, 2 pills + "+1"; TL sees only his own; phone: Tags… in ⋯ and pills under the header',
-    /Tag/.test(empty) && !/Hot/.test(empty) && pills === 2 && /\+1/.test(filled) && saved === 'Hot,NRI,Senior citizen' && !/Hot|NRI/.test(tlSees)
+  check(results, 'ST-TAG-UI-02 record header: owner, Tags, Convert; "Tag" when none, a click tags at once, 2 tags + "+1", menu only the tags; TL sees only his own; phone: Tags… in ⋯ and pills under the header',
+    order[0] > 0 && order[0] < order[1] && order[1] < order[2] && recMenu === 0 && /Tag/.test(empty) && !/Hot/.test(empty) && pills === 2 && /Hot/.test(filled) && /NRI/.test(filled) && /\+1/.test(filled) && saved === 'Hot,NRI,Senior citizen' && !/Hot|NRI/.test(tlSees)
       && phoneRow === 3 && btnHidden && sheet === 3 && over <= 1,
-    `empty "${empty.trim()}"; filled "${filled}" (${pills} pills), saved ${saved}; TL sees "${tlSees}"; phone: ${phoneRow} pills under the header, button hidden ${btnHidden}, sheet ${sheet} tags, overflow ${over}`)
+    `order owner/tags/Convert ${order.map(Math.round).join('/')}; menu extras ${recMenu}; empty "${empty.trim()}"; filled "${filled}" (${pills} pills), saved ${saved}; TL sees "${tlSees}"; phone: ${phoneRow} pills under the header, button hidden ${btnHidden}, sheet ${sheet} tags, overflow ${over}`)
 }
 
 // ST-TAG-UI-03 Investor DMS: Investors has the Tags filter and Tag… in the selection bar
@@ -772,6 +804,140 @@ const tx = await inPage(pIS, (db, S) => {
   await iIS.locator('[data-testid=tag-filter-panel] button', { hasText: 'Clear' }).click(); await iIS.keyboard.press('Escape')
   check(results, 'ST-TAG-UI-03 Investor DMS: Tag… on Investors, Tags filter', /Tag 'SIP due' added to 1 family/.test(t) && rows === 1, `toast "${t}", filtered rows ${rows}`)
 }
+
+
+// ---- Phase 5: tags wherever a family shows (§6) ----
+// Rows show only the colours: one ring per tag after the name; hovering lists the names (product owner, 23 Dec 2026).
+// John's Leads: l1 has Hot, NRI and Senior citizen, l2 one tag with a 20-character name. The TL tags l1 "TL only".
+// Investor Family and Investor DMS get one tag each.
+const vx = await inPage(pIS, (db, S) => {
+  const T = S('tags'); for (const t of db.tags.filter((x) => x.ownerId === db.me.id)) T.deleteTag(t.id)
+  const hot = T.createTag('Lead', 'Hot', 'red'); const nri = T.createTag('Lead', 'NRI', 'blue'); const sen = T.createTag('Lead', 'Senior citizen', 'purple')
+  const long = T.createTag('Lead', 'Follow up in January', 'teal')
+  const mine = (stage) => db.clients.filter((c) => c.assignedTo === db.me.id && c.stage === stage)
+  const [l1, l2] = mine('Lead')
+  T.setFamilyTags([l1.id], [hot.id, nri.id, sen.id]); T.setFamilyTags([l2.id], [long.id])
+  const fam = mine('Investor Family')[0] || null
+  if (fam) { const f = T.createTag('Investor Family', 'Top up', 'green'); T.setFamilyTags([fam.id], [f.id]) }
+  const name = (c) => S('lifecycle').fullName(c.members[0])
+  return { l1: l1.id, l2: l2.id, l1Name: name(l1), l1Family: l1.familyId || '', fam: fam?.id || null }
+})
+await inPage(pTL, (db, S, id) => { const T = S('tags'); for (const t of db.tags.filter((x) => x.ownerId === db.me.id)) T.deleteTag(t.id); const t = T.createTag('Lead', 'TL only', 'purple'); T.setFamilyTags([id], [t.id]) }, vx.l1)
+
+/** What a box of rings shows: the tag names they stand for, the colours, whether each is a hollow ring (a coloured
+ *  edge, a clear middle), the spoken label, whether any tag name is written out, and where it sits against the name. */
+const ringsIn = (root, nameEl) => {
+  const vis = (e) => !!e && e.getClientRects().length > 0
+  const box = [...root.querySelectorAll('[data-testid=tag-dots]')].find(vis)
+  if (!box) return { names: [], colors: [], rings: false, label: '', text: '', inline: null, inside: null }
+  const dots = [...box.querySelectorAll('[data-testid=tag-dot]')]
+  const rb = root.getBoundingClientRect(); const bb = box.getBoundingClientRect(); const nb = nameEl?.getBoundingClientRect()
+  return {
+    names: dots.map((d) => d.dataset.name), colors: dots.map((d) => d.dataset.color),
+    rings: dots.every((d) => { const cs = getComputedStyle(d); return parseFloat(cs.borderTopWidth) >= 2 && cs.backgroundColor === 'rgba(0, 0, 0, 0)' && cs.borderTopColor !== 'rgba(0, 0, 0, 0)' && d.getBoundingClientRect().width >= 9 }),
+    label: box.getAttribute('aria-label') || '', text: box.innerText.trim(), pills: root.querySelectorAll('[data-testid=tag-pill]').length,
+    inline: nb ? Math.abs((bb.top + bb.bottom) / 2 - (nb.top + nb.bottom) / 2) < 6 && bb.left >= nb.right - 1 : null,
+    inside: bb.left >= rb.left - 1 && bb.right <= rb.right + 1,
+  }
+}
+const rowRings = (pg, i = 0) => pg.locator('tbody tr').nth(i).evaluate((tr, fn) => (0, eval)(fn)(tr, tr.querySelector('[data-testid=name-cell] > span:first-child')), ringsIn.toString())
+
+// ST-TAG-V-01 the search rows carry only the signed-in person's tags (the TL's own on the same family)
+{
+  const pick = (db, S, q, id) => S('search').searchGroups(q).flatMap((g) => g.rows).find((r) => r.clientId === id)?.tags.map((t) => t.name) || null
+  const john = await inPage(pIS, pick, vx.l1Name, vx.l1)
+  const tl = await inPage(pTL, pick, vx.l1Name, vx.l1)
+  check(results, 'ST-TAG-V-01 Find a client rows carry the person\'s own tags only (service)',
+    JSON.stringify(john) === JSON.stringify(['Hot', 'NRI', 'Senior citizen']) && JSON.stringify(tl) === JSON.stringify(['TL only']),
+    `John ${JSON.stringify(john)}; TL ${JSON.stringify(tl)}`)
+}
+
+// ST-TAG-V-UI-01 list rows: a ring per tag right after the name, no names written; hovering lists the names; no tags,
+// no rings; the TL's row shows only his; phone: the same, still on the name's line
+{
+  await setTheme(pIS, 'light'); await pIS.setViewportSize({ width: 1440, height: 900 })
+  await go(pIS, P, `/leads?ids=${vx.l1},${vx.l2}`, 300); await pIS.reload(); await pIS.locator('tbody tr').first().waitFor(); await sleep(500)
+  const order = await pIS.locator('tbody tr').evaluateAll((rs) => rs.length)
+  const rows = [await rowRings(pIS, 0), await rowRings(pIS, 1)]
+  const r1 = rows.find((r) => r.names.includes('Hot')) || rows[0]; const r2 = rows.find((r) => r.names.includes('Follow up in January')) || rows[1]
+  await pIS.locator('tbody tr').nth(rows.indexOf(r1)).locator('[data-testid=tag-dots]:visible').hover(); await sleep(700)
+  const tip = await pIS.locator('[data-testid=tag-dots-list]').last().innerText().catch(() => '')
+  await shot(pIS, 'tag_rows_light')
+  await pIS.mouse.move(5, 5); await sleep(200)
+  // the whole Leads list, with rows that have no tag
+  await go(pIS, P, '/leads', 300); await pIS.locator('tbody tr').first().waitFor(); await sleep(400)
+  const withRings = await pIS.locator('tbody tr').evaluateAll((rs) => rs.filter((r) => [...r.querySelectorAll('[data-testid=tag-dots]')].some((e) => e.getClientRects().length)).length)
+  const total = await pIS.locator('tbody tr').count()
+  await setTheme(pIS, 'dark'); await pIS.reload(); await pIS.locator('tbody tr').first().waitFor(); await sleep(500)
+  await shot(pIS, 'tag_rows_dark')
+  // phone
+  await pIS.setViewportSize({ width: 390, height: 844 })
+  await go(pIS, P, `/leads?ids=${vx.l1},${vx.l2}`, 300); await pIS.locator('tbody tr').first().waitFor(); await sleep(500)
+  const ph = [await rowRings(pIS, 0), await rowRings(pIS, 1)]; const p1 = ph.find((r) => r.names.includes('Hot')) || ph[0]
+  await shot(pIS, 'tag_rows_390_dark')
+  await setTheme(pIS, 'light'); await pIS.reload(); await pIS.locator('tbody tr').first().waitFor(); await sleep(500)
+  await shot(pIS, 'tag_rows_390_light')
+  // the TL's view of the same row
+  await setTheme(pTL, 'light'); await pTL.setViewportSize({ width: 1440, height: 900 })
+  await go(pTL, P, `/leads?ids=${vx.l1}`, 300); await pTL.reload(); await pTL.locator('tbody tr').first().waitFor(); await sleep(500)
+  const tlRow = await rowRings(pTL, 0)
+  const ok = order === 2 && JSON.stringify(r1.names) === '["Hot","NRI","Senior citizen"]' && r1.colors.join() === 'red,blue,purple' && r1.rings && r1.inline &&
+    r1.text === '' && r1.pills === 0 && r1.label === 'Tags: Hot, NRI, Senior citizen' && /Hot[\s\S]*NRI[\s\S]*Senior citizen/.test(tip) &&
+    JSON.stringify(r2.names) === '["Follow up in January"]' && r2.text === '' && withRings === 2 && total > 2 &&
+    JSON.stringify(p1.names) === '["Hot","NRI","Senior citizen"]' && p1.inline && p1.inside && JSON.stringify(tlRow.names) === '["TL only"]'
+  check(results, 'ST-TAG-V-UI-01 list rows: a colour ring per tag after the name, no names written (hover lists them), none without tags; phone: same line; TL sees his own',
+    ok, `rows ${order}; l1 ${JSON.stringify(r1)}; tip "${tip.replace(/\n/g, ', ')}"; l2 ${JSON.stringify(r2)}; Leads rows with rings ${withRings} of ${total}; phone ${JSON.stringify(p1)}; TL ${JSON.stringify(tlRow.names)}`)
+}
+
+// ST-TAG-V-UI-02 Find a client: the rings after the name and relation; on a phone they stay inside the row (dark)
+{
+  await setTheme(pIS, 'light'); await pIS.setViewportSize({ width: 1440, height: 900 })
+  await go(pIS, P, '/dashboard', 300); await pIS.reload(); await sleep(1500)
+  await pIS.getByTestId('find-input').click(); await pIS.keyboard.type(vx.l1Name, { delay: 30 }); await sleep(700)
+  const look = (pg) => pg.getByTestId('find-row').evaluateAll((rows, fn) => {
+    const r = rows.find((x) => x.querySelector('[data-testid=tag-dots]')); if (!r) return null
+    return (0, eval)(fn)(r, r.querySelector('[data-testid=find-row-name]'))
+  }, ringsIn.toString())
+  const desk = await look(pIS)
+  await shot(pIS, 'find_tags_light')
+  await pIS.keyboard.press('Escape'); await pIS.keyboard.press('Escape')
+  await setTheme(pIS, 'dark'); await pIS.setViewportSize({ width: 390, height: 844 }); await pIS.reload(); await sleep(1500)
+  await pIS.getByTestId('find-icon').click(); await sleep(400); await pIS.keyboard.type(vx.l1Name, { delay: 30 }); await sleep(700)
+  const phone = await look(pIS)
+  await shot(pIS, 'find_tags_390_dark')
+  await pIS.getByTestId('find-cancel').click().catch(() => {})
+  await setTheme(pIS, 'light'); await pIS.setViewportSize({ width: 1440, height: 900 })
+  check(results, 'ST-TAG-V-UI-02 Find a client rows: the colour rings on the name line, no names written, inside the row on a phone',
+    !!desk && JSON.stringify(desk.names) === '["Hot","NRI","Senior citizen"]' && desk.rings && desk.text === '' && desk.inside && !!phone && phone.inside && phone.rings && phone.names.length === 3,
+    `computer ${JSON.stringify(desk)}; phone ${JSON.stringify(phone)}`)
+}
+
+// ST-TAG-V-UI-03 Investor Family: rings after the Contact person; Investor DMS: on the Investors rows
+{
+  let fam = { names: ['(no Investor Family record of John in the demo)'] }
+  if (vx.fam) {
+    await go(pIS, P, `/investor-family?ids=${vx.fam}`, 300); await pIS.reload(); await pIS.locator('tbody tr').first().waitFor(); await sleep(500)
+    fam = await rowRings(pIS, 0)
+    await shot(pIS, 'tag_family_light')
+  }
+  await setTheme(iIS, 'light'); await iIS.setViewportSize({ width: 1440, height: 900 })
+  await go(iIS, I, '/investors', 300); await iIS.reload(); await iIS.locator('tbody tr').first().waitFor(); await sleep(500)
+  const inv = await iIS.locator('tbody tr').evaluateAll((rs) => rs.flatMap((r) => [...r.querySelectorAll('[data-testid=tag-dot]')].filter((e) => e.getClientRects().length).map((e) => e.dataset.name)))
+  await shot(iIS, 'tag_rows_investor_light')
+  check(results, 'ST-TAG-V-UI-03 Investor Family rows (after the Contact person) and Investor DMS rows show the rings',
+    (!vx.fam || (JSON.stringify(fam.names) === '["Top up"]' && fam.rings)) && inv.includes('SIP due'), `Investor Family ${JSON.stringify(fam)}; Investors ${JSON.stringify(inv)}`)
+}
+
+// ST-TAG-V-04 the Dashboard, Tasks, Call Logs and Events show no tags (DECISION-ST-06)
+{
+  const seen = {}
+  for (const r of ['/dashboard', '/tasks', '/call-logs', '/events']) {
+    await go(pIS, P, r, 1200)
+    seen[r] = await pIS.locator('[data-testid=tag-pill], [data-testid=tag-dot]').evaluateAll((es) => es.filter((e) => e.getClientRects().length).length)
+  }
+  check(results, 'ST-TAG-V-04 no tags on the Dashboard, Tasks, Call Logs or Events', Object.values(seen).every((n) => n === 0), JSON.stringify(seen))
+}
+
 
 } catch (e) {
   check(results, 'STOPPED', false, String(e.message).split('\n').slice(0, 3).join(' '))

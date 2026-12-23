@@ -40,7 +40,7 @@ const label = computed(() => {
     <template #trigger>
       <Button :variant="on ? 'subtle' : 'outline'" icon-right="lucide-chevron-down" data-testid="tag-filter">
         <span class="flex max-w-56 items-center gap-1.5">
-          <span v-if="chosen.length" class="flex shrink-0 -space-x-0.5"><span v-for="t in chosen.slice(0, 3)" :key="t.id" class="size-2 rounded-full ring-1 ring-surface-base" :class="tagDot(t.color)" /></span>
+          <span v-if="chosen.length" class="flex shrink-0 gap-0.5"><span v-for="t in chosen.slice(0, 3)" :key="t.id" class="size-2.5 rounded-full" :class="tagDot(t.color)" /></span>
           <span class="truncate">{{ label }}</span>
         </span>
       </Button>
@@ -54,7 +54,7 @@ const label = computed(() => {
             <span class="min-w-0 flex-1 truncate text-ink-gray-8" :title="t.name">{{ t.name }}</span>
             <span class="shrink-0 text-xs tabular text-ink-gray-5">{{ familyCount(t.id) }}</span>
           </label>
-          <p v-if="!tags.length" class="px-2 py-2 text-p-sm text-ink-gray-5">You have no tags here yet. Only you see your tags.</p>
+          <p v-if="!tags.length" class="px-2 py-2 text-p-sm text-ink-gray-5">You have no tags here yet.</p>
           <label class="flex cursor-pointer items-center gap-2 rounded-4 px-2 py-1.5 hover:bg-surface-gray-2" data-tag="__none">
             <input type="checkbox" class="rounded-[3px] border-outline-gray-3 text-ink-gray-9 focus:ring-0" :checked="v.none" data-testid="tag-filter-none" @change="set({ none: !v.none })" />
             <span class="size-2.5 shrink-0 rounded-full border border-dashed border-outline-gray-4" />

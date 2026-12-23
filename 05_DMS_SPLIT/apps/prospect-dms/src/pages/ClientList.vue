@@ -30,6 +30,7 @@ import StatusDot from '@/components/StatusDot.vue'
 import SilentFilterBar from '@/components/SilentFilterBar.vue'
 import TagFilter from '@/components/tags/TagFilter.vue'
 import BulkTag from '@/components/tags/BulkTag.vue'
+import TagDots from '@mh/core-ui/components/TagDots.vue'
 import { myTagIndex, tagsOf, isTagSection } from '@/services/tags'
 import { tagFilterMatch } from '@mh/core-ui/clients/tags.js'
 import PersonFormModal from '@/components/modals/PersonFormModal.vue'
@@ -201,13 +202,16 @@ const bulkMenu = computed(() => [bcItem, ...tagItem(), ...(!isAdmin() ? [] : isF
     <SilentFilterBar v-if="silentIds" :count="rows.length" @clear="clearSilent" />
     <DataTable :bulk-options="bulkMenu" v-model:selection="selection" :columns="columns" :rows="rows" :loading="loading" selectable :row-class="bc.rowClass"
       :empty-text="`No ${title.toLowerCase()} found`" @row-click="openRecord">
-      <template #bulk><BulkTag v-if="isTagSection(stage)" v-model:open="tagOpen" :selection="selection" :section="stage" /></template>
-      <template #cell-name="{ row }"><UserChip :name="row.name" /><span class="sr-only">{{ row.name }}</span><span v-if="row.primaryInvestor" class="ml-1.5 rounded-4 border border-outline-green-3 bg-surface-green-1 px-1 text-2xs font-semibold text-ink-green-7">INVESTOR</span></template>
+      <template #bulk><BulkTag v-if="isTagSection(stage)" v-model:open="tagOpen" :selection="selection" :section="stage" @done="selection = []" /></template>
+      <template #cell-name="{ row }"><span class="flex min-w-0 items-center gap-2" data-testid="name-cell"><span class="flex items-center"><UserChip :name="row.name" /><span class="sr-only">{{ row.name }}</span><span v-if="row.primaryInvestor" class="ml-1.5 rounded-4 border border-outline-green-3 bg-surface-green-1 px-1 text-2xs font-semibold text-ink-green-7">INVESTOR</span></span><TagDots :tags="row.tags" /></span></template>
       <template #cell-mobile="{ row }"><span class="tabular" :class="row.primaryInvestor && 'text-ink-gray-5'">{{ row.primaryInvestor ? MASK : fmtMobile(row.mobile) }}</span></template>
       <template #cell-familyId="{ row }"><span class="tabular text-ink-gray-7">{{ row.familyId }}</span></template>
       <template #cell-contact="{ row }">
-        <span v-if="row.contact" class="flex min-w-0 items-center gap-1.5"><UserChip :name="row.contact" full /><span v-if="row.contactRel" class="shrink-0 text-sm text-ink-gray-5">· {{ row.contactRel }}</span></span>
-        <span v-else class="text-sm text-ink-gray-5">All converted</span>
+        <span class="flex min-w-0 items-center gap-2" data-testid="name-cell">
+          <span v-if="row.contact" class="flex min-w-0 items-center gap-1.5"><UserChip :name="row.contact" full /><span v-if="row.contactRel" class="shrink-0 text-sm text-ink-gray-5">· {{ row.contactRel }}</span></span>
+          <span v-else class="text-sm text-ink-gray-5">All converted</span>
+          <TagDots :tags="row.tags" />
+        </span>
       </template>
       <template #cell-contactMobile="{ row }"><span class="tabular" :class="!row.contactMobile && 'text-ink-gray-5'">{{ row.contactMobile ? fmtMobile(row.contactMobile) : row.contact ? '-' : 'All converted' }}</span></template>
       <template #cell-remaining="{ row }"><span class="tabular" :class="!row.remaining && 'text-ink-gray-5'" :title="`${row.remaining} of ${row.total} members are not investors yet`">{{ row.remaining }} of {{ row.total }}</span></template>
