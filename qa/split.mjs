@@ -98,14 +98,16 @@ check(results, 'TS-02', masked === '••••' && inv.every((m) => !m.contact
 await go(pA, P, '/investor-family', 1500)
 const heads = await pA.locator('thead').innerText()
 const releaseErr = await callErr(pA, 'lifecycle', 'releaseToPool', await pA.evaluate(() => window.__qa.db.clientById('CRM-LEAD-2026-00021')))
-check(results, 'TS-03', !/Rem\. Days/.test(heads) && /Members/.test(heads) && P_PL(p1, 'u_is1') === P_PL(before, 'u_is1') - 1 && /never goes to the Pool/.test(releaseErr || '') && (await pA.locator('tbody input[type=checkbox]').count()) === 0,
+check(results, 'TS-03', !/Rem\. Days/.test(heads) && /Remaining/.test(heads) && P_PL(p1, 'u_is1') === P_PL(before, 'u_is1') - 1 && /never goes to the Pool/.test(releaseErr || '') /* Admin may junk an Investor Family (product owner, 13 Nov 2026), so rows can be selected */,
   `columns: ${heads.replace(/\s+/g, ' ')}; 1500 count ${P_PL(before, 'u_is1')} -> ${P_PL(p1, 'u_is1')}; release: ${releaseErr}`)
 // TS-05: contract fields only + hash logged
 const contract = JSON.parse(fs.readFileSync(path.join(QA_DIR, '..', 'services', 'bridge', 'contract', 'handover-contract.json'), 'utf8'))
 const strip = await api(BR, 'POST', '/handover', { handoverId: 'HND-20261112-9999', idempotencyKey: 'HND-20261112-9999', familyId: 'FAM-QA', convertingAdvisorMhfId: 'MHF500007', investorPrimary: 'P1', notes: 'secret note', callLogs: [1], members: [{ personRef: 'P1', firstName: 'QA', lastName: 'Probe', pan: 'QAQAQ0000Q', recording: 'x', mobiles: [{ type: 'Residence', mobile: '9000000000', isWhatsapp: false, comment: 'x' }] }] }, { 'x-api-key': env.P_API_KEY, 'x-actor': 'QA script' })
 const audit = (await admin('GET', '/audit')).data
-const f1 = audit.items.find((e) => e.flow === 'F1' && e.ref === 'HND-20261112-0001' && e.route === 'POST /handover')
-check(results, 'TS-05', !!f1?.hash && (contract.neverSent || []).some((x) => /Pool Source/.test(x)) && ['notes', 'callLogs', 'members[0].recording', 'members[0].mobiles[0].comment'].every((k) => strip.data.stripped.includes(k)) && contract.person.includes('pan'),
+// handover IDs carry the day they were made (HND-<yyyymmdd>-<n>), so match the shape, not a fixed date
+const f1 = audit.items.find((e) => e.flow === 'F1' && /^HND-\d{8}-\d{4}$/.test(e.ref || '') && e.ref !== 'HND-20261112-9999' && e.route === 'POST /handover' && e.hash)
+// DECISION-32 (24 Nov 2026): the source name IS sent now, so the never-sent list starts with Import Date
+check(results, 'TS-05', !!f1?.hash && (contract.neverSent || []).some((x) => /Import Date/.test(x)) && !(contract.neverSent || []).some((x) => /Pool Source/.test(x)) && ['notes', 'callLogs', 'members[0].recording', 'members[0].mobiles[0].comment'].every((k) => strip.data.stripped.includes(k)) && contract.person.includes('pan'),
   `F1 hash ${f1?.hash?.slice(0, 16)}…; extra fields stripped and logged: ${strip.data.stripped.join(', ')}`)
 // the probe handover must not create anything: reject it from Investor DMS side by acking it
 await api(BR, 'POST', '/handover/HND-20261112-9999/ack', { status: 'Rejected', reasonCode: 'QA_PROBE', at: new Date().toISOString() }, { 'x-api-key': env.I_API_KEY, 'x-actor': 'QA script' })
@@ -198,6 +200,7 @@ await pA.getByPlaceholder('e.g. Campaign Q4').fill('QA split import')
 await pA.getByRole('button', { name: 'Import', exact: true }).click()
 const imp = await waitFor(async () => { const s = await pState(); const e = s.imports.find((x) => x.file === 'split_demo_import.csv'); return e?.status === 'Completed' ? e : null }, 20000)
 await go(pA, P, '/settings/import', 1200); await shot(pA, 'TS12_import_history')
+await pA.keyboard.press('Escape'); await sleep(300) // close Settings, as a person would, before going on
 check(results, 'TS-12', imp && imp.existing === 3 && imp.imported + imp.duplicates + imp.invalid + imp.existing === imp.total, `imported ${imp?.imported}, duplicates ${imp?.duplicates}, invalid ${imp?.invalid}, existing client or family ${imp?.existing}, total ${imp?.total}`)
 
 // ---------------- TS-13 manual Prospect with a family number ----------------
@@ -224,8 +227,8 @@ await confirmWizard(pp)
 await call(pp, 'handover', 'processOutbox')
 const pend = (await pState()).handovers.find((h) => h.clientId === 'CRM-LEAD-2026-00024')
 // a one-person family is now "Fully converted": it stays in Prospect DMS, read-only (product owner, 13 Nov 2026)
-await go(pA, P, '/record/CRM-LEAD-2026-00024', 800); await pA.evaluate(() => window.__qa.reload()); await pA.waitForTimeout(1200)
-const chip15 = await pA.locator('[data-testid=handover-pending]').count()
+await go(pA, P, '/record/CRM-LEAD-2026-00024', 800); await pA.reload(); await pA.waitForTimeout(2000) // a fresh load opens the record whatever list was open before
+const chip15 = await pA.locator('[data-testid=handover-pending]').waitFor({ timeout: 10000 }).then(() => 1).catch(() => 0) // the reloaded page may take a moment under load
 await shot(pA, 'TS15_pending')
 service('start', 'bridge'); await sleep(1500)
 await call(pp, 'handover', 'processOutbox'); await call(pp, 'handover', 'processOutbox') // duplicate send attempts
@@ -270,13 +273,14 @@ check(results, 'TS-18', blocks.some((b) => b.start === t0.getTime()) && blocks.e
 // ---------------- TS-21 dashboards match the lists, and the Investor DMS part of the Prospect DMS dashboard (F5) ----------------
 // Product owner 27 Nov 2026: Prospect DMS shows both websites; its Investor DMS numbers come through the bridge (F5,
 // numbers only) and must equal Investor DMS's own dashboard and lists.
-async function listTotal(page, base, route) { await go(page, base, route, 1500); const t = await page.locator('footer').last().innerText(); const m = t.match(/ofs+([d,]+)/); return m ? Number(m[1].replace(/,/g, '')) : (await page.locator('tbody tr').count()) }
-async function dashValue(page, sel) { const t = await page.locator(`${sel} [data-value]`).first().innerText(); return Number(t.replace(/[^d]/g, '')) }
+async function listTotal(page, base, route) { await go(page, base, route, 1500); const t = await page.locator('footer').last().innerText(); const m = t.match(/of\s+([\d,]+)/); return m ? Number(m[1].replace(/,/g, '')) : (await page.locator('tbody tr').count()) }
+async function dashValue(page, sel) { const t = await page.locator(`${sel} [data-value]`).first().innerText(); return Number(t.replace(/[^\d]/g, '')) }
 await pA.evaluate(() => window.__qa.reload()); await iA.evaluate(() => window.__qa.reload())
 await go(pA, P, '/dashboard', 4000)
 // the combined dashboard: investors held come from Investor DMS; the Calls card adds both websites ("Prospect n · Investor n")
-const callsSub = await pA.locator('[data-testid=dash-kpi-calls]').innerText()
-const d21 = { investors: await dashValue(pA, '[data-testid=dash-held-investors]'), calls: Number((callsSub.match(/Investor ([\d,]+)/)?.[1] || '').replace(/,/g, '')) }
+// the card shows the split as two dots with numbers; the website names sit in screen-reader text ("Investor DMS 2")
+const callsSub = await pA.locator('[data-testid=dash-kpi-calls]').textContent()
+const d21 = { investors: await dashValue(pA, '[data-testid=dash-held-investors]'), calls: Number((callsSub.match(/Investor(?: DMS)?\s*([\d,]+)/)?.[1] || '').replace(/,/g, '')) }
 await shot(pA, 'TS21_P_dashboard')
 await go(iA, I, '/dashboard', 3000)
 const di = { calls: await dashValue(iA, '[data-testid=dash-kpi-calls]'), unassigned: await dashValue(iA, '[data-testid=dash-unassigned-all]') }
@@ -295,9 +299,21 @@ await pA.evaluate(() => window.__qa.flush())
 await pA2.evaluate(() => { window.__qa.db.notes.push({ id: 'NT-QA-B', clientId: null, title: 'Admin B', content: 'B', createdBy: 'u_admin', createdAt: Date.now(), updatedAt: Date.now(), pins: { home: [], client: [] } }) })
 await pA2.evaluate(() => window.__qa.flush())
 await pA2.waitForTimeout(800)
+// different records: both are kept (V3: the second save merges instead of dropping its change)
+const toastA = await pA2.locator('text=Data changed by another user').count()
+const s22a = await pState()
+// the same record changed in both tabs: the second reloads with the message; the first change is kept, nothing overwritten
+await pA.evaluate(() => window.__qa.reload()); await pA2.evaluate(() => window.__qa.reload())
+await pA.evaluate(() => { window.__qa.db.notes.find((n) => n.id === 'NT-QA-A').title = 'Admin A edited' })
+await pA.evaluate(() => window.__qa.flush())
+await pA2.evaluate(() => { window.__qa.db.notes.find((n) => n.id === 'NT-QA-A').title = 'Admin B edited the same note' })
+await pA2.evaluate(() => window.__qa.flush())
+await pA2.waitForTimeout(800)
 const toast22 = await pA2.locator('text=Data changed by another user').count()
 const s22 = await pState()
-check(results, 'TS-22', toast22 > 0 && s22.notes.some((n) => n.id === 'NT-QA-A') && !s22.notes.some((n) => n.id === 'NT-QA-B'), `second save got the reload message: ${toast22 > 0}; first change kept, second not silently written: ${s22.notes.some((n) => n.id === 'NT-QA-A')}/${!s22.notes.some((n) => n.id === 'NT-QA-B')}`)
+const noteA = s22.notes.find((n) => n.id === 'NT-QA-A')?.title
+check(results, 'TS-22', toastA === 0 && s22a.notes.some((n) => n.id === 'NT-QA-A') && s22a.notes.some((n) => n.id === 'NT-QA-B') && toast22 > 0 && noteA === 'Admin A edited',
+  `different records: both kept ${s22a.notes.some((n) => n.id === 'NT-QA-A') && s22a.notes.some((n) => n.id === 'NT-QA-B')} (no message ${toastA === 0}); the same note edited in both: the second got the reload message ${toast22 > 0}, the first change kept ("${noteA}")`)
 
 // ---------------- TS-23 audit log ----------------
 const a23 = (await admin('GET', '/audit')).data

@@ -5,7 +5,7 @@ import { computed, ref } from 'vue'
 import { Button, Tooltip } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { isAdmin } from '@/services/access'
-import { timeAgo, fmtDateTime, fmtDuration, initials, inr } from '@/utils/format'
+import { timeAgo, fmtDateTime, fmtDuration, initials } from '@/utils/format'
 import OwnershipHistoryModal from '@/components/modals/OwnershipHistoryModal.vue'
 import PersonTip from '@/components/PersonTip.vue'
 
@@ -25,13 +25,15 @@ const items = computed(() => {
     out.push({ key: a.id, at: a.at, actor: a.actor, kind: a.type, text: a.text })
   }
   for (const c of db.calls) if (c.clientId === id) out.push({ key: c.id, at: c.at, actor: c.madeBy, kind: 'call', call: c, text: 'has made a call' })
-  for (const e of db.events) if (e.clientId === id) out.push({ key: e.id, at: e.createdAt, actor: e.createdBy, kind: 'event', event: e, text: 'has created an event' })
+  for (const e of db.events) if (e.clientId === id) out.push(e.type === 'Bulk Meet' // interest in a bulk meet is not an event (10 Dec 2026)
+    ? { key: e.id, at: e.createdAt, actor: e.createdBy, kind: 'meet', text: `marked the client interested in the bulk meet "${e.title}"` }
+    : { key: e.id, at: e.createdAt, actor: e.createdBy, kind: 'event', event: e, text: 'has created an event' })
   for (const n of db.notes) if (n.clientId === id) out.push({ key: n.id, at: n.createdAt, actor: n.createdBy, kind: 'note', note: n, text: 'added a note' })
   for (const w of db.wa) if (w.clientId === id) out.push({ key: w.id, at: w.at, actor: w.direction === 'Sent' ? w.sentBy : null, kind: 'wa', msg: w, text: w.direction === 'Sent' ? `sent a WhatsApp ${w.type === 'Template' ? 'template' : 'message'}` : 'Client replied on WhatsApp' })
   for (const m of db.emails) if (m.clientId === id) out.push({ key: m.id, at: m.at, actor: m.direction === 'Sent' ? m.sentBy : null, kind: 'email', msg: m, text: m.direction === 'Sent' ? `sent an email: ${m.subject}` : `Client replied by email: ${m.subject}` })
   return out.filter((x) => x.at >= s).sort((a, b) => b.at - a.at)
 })
-const icon = { call: 'lucide-phone', event: 'lucide-calendar', note: 'lucide-file-text', wa: 'icon-whatsapp', email: 'lucide-mail', stage: 'lucide-git-branch', owner: 'lucide-user-round-cog', approval: 'lucide-badge-check', deal: 'lucide-handshake', document: 'lucide-paperclip' }
+const icon = { tags: 'lucide-tag', call: 'lucide-phone', event: 'lucide-calendar', meet: 'lucide-users', note: 'lucide-file-text', wa: 'icon-whatsapp', email: 'lucide-mail', stage: 'lucide-git-branch', owner: 'lucide-user-round-cog', approval: 'lucide-badge-check', deal: 'lucide-handshake', document: 'lucide-paperclip' }
 </script>
 <template>
   <div class="p-5">

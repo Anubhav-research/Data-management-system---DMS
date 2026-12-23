@@ -24,7 +24,15 @@ export default defineConfig({
       '/tp': { target: target(env.TP_SIM_PORT), headers: key },
       // Content Hub (documents + circulars, shared by every DMS): the key tells it which website and team is asking
       '/content': { target: target(env.CONTENT_PORT), headers: key },
+      // meeting service (meet-sim now, the real Zoom / Google Meet integration later): the key tells it which website asks
+      '/meet': { target: target(env.MEET_SIM_PORT), headers: key },
     },
   },
+  define: {
+    // the demo clock (PROMPT_MEETINGS_V3 §13.2): shown to Admin only when DEMO_MODE=true
+    __DEMO_MODE__: JSON.stringify(String(env.DEMO_MODE || '').toLowerCase() === 'true'),
+  },
+  // the QA copy (npm run qa:all) keeps its own dependency cache, so it never reloads the demo someone has open
+  ...(process.env.DMS_RUN_DIR ? { cacheDir: path.join(process.env.DMS_RUN_DIR, 'vite-investor-dms') } : {}),
   preview: { port: 4176 },
 })

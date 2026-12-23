@@ -12,7 +12,7 @@ import { useDb } from '@/stores/db'
 import { perRun, byPerson, plainStore } from '@mh/core-ui/dash/data.js'
 import { visibleUserIds, isAdmin, isSupervisor, downline } from './access'
 import { myPendingApprovals, approve, reject } from './approvals'
-import { STAGE_ROUTE, LIMITS, CALL_OUTCOMES, AUM_BANDS } from '@/data/masters'
+import { STAGE_ROUTE, LIMITS, CALL_OUTCOMES, AUM_BANDS, MEET_CALL_OUTCOMES } from '@/data/masters'
 import { remDays, addMonths, clientName, fullName } from './lifecycle'
 import { investmentSignals } from './investorSignals'
 import { DEF } from '@/data/dashboardDefinitions'
@@ -22,6 +22,7 @@ import { teamOf } from '@mh/core-ui/dash/admin.js'
 import { weekHeat } from '@mh/core-ui/dash/cards.js'
 import { inrShort, fmtTalk } from '@mh/core-ui/format.js'
 import { adminOperations } from './dashboardAdmin'
+import { meetingsSection, meetingTodo } from './meetings' // docs/MEETINGS_V3_REPORT.md
 
 // While the dashboard is worked out it reads the plain data (fast with thousands of records); see core-ui dash/data.js
 const { db, run } = plainStore(useDb)
@@ -204,16 +205,16 @@ function overview(p, prev, users) {
       return col(b, i, [{ key: 't', label: 'Minutes', tone: 'blue', value: Math.round(R.talkTime(l) / 60), listCount: l.length, drill: dCalls(ids(l), `${b.title || b.label}: all calls`) }]) }) },
   }
   const items = [
-    { key: 'won', icon: 'lucide-badge-indian-rupee', label: 'Deals closed', value: closedAmount(dp), fmt: 'money', delta: change(closedAmount(dp), closedAmount(dpp)),
-      sub: won(dp).length ? `${won(dp).length} deals · ${pct(closedAmount(dp), plannedAmount(won(dp))) ?? 0}% of planned` : 'No deal closed yet',
+    { key: 'won', icon: 'lucide-badge-indian-rupee', label: 'Deals closed', value: closedAmount(dp), fmt: 'money', prev: closedAmount(dpp), delta: change(closedAmount(dp), closedAmount(dpp)),
+      sub: won(dp).length ? `${won(dp).length} deal${won(dp).length === 1 ? "" : "s"} · ${pct(closedAmount(dp), plannedAmount(won(dp))) ?? 0}% of planned` : 'No deal closed yet',
       spark: bs.map((b) => closedAmount(dp.filter((d) => inB(b, d.start)))), listCount: won(dp).length, drill: dDeals(ids(won(dp)), 'Deals closed') },
-    { key: 'winRate', icon: 'lucide-target', label: 'Deal win rate', value: rate(dp), fmt: 'pct', delta: change(rate(dp), rate(dpp)), sub: `${won(dp).length} of ${decided(dp).length} decided`,
+    { key: 'winRate', icon: 'lucide-target', label: 'Deal win rate', value: rate(dp), fmt: 'pct', prev: rate(dpp), delta: change(rate(dp), rate(dpp)), sub: `${won(dp).length} of ${decided(dp).length} decided`,
       spark: bs.map((b) => rate(dp.filter((d) => inB(b, d.start)))), drill: dDeals(ids(decided(dp)), 'Deals decided') },
     { key: 'pipeline', icon: 'lucide-calendar-clock', label: 'Pipeline (planned)', value: plannedAmount(ahead), fmt: 'money', sub: `${ahead.length} deal${ahead.length === 1 ? '' : 's'} ahead · not certain`,
       spark: days30.map((b) => plannedAmount(ahead.filter((d) => inB(b, d.start)))), listCount: ahead.length, drill: dDeals(ids(ahead), 'Deals ahead') },
-    { key: 'calls', icon: 'lucide-phone', label: 'Calls', value: c.length, delta: change(c.length, cp.length), sub: `${conn.length} connected`, spark: bs.map((b) => dayCalls(b).length), listCount: c.length, drill: dCalls(ids(c), 'Calls') },
-    { key: 'rate', icon: 'lucide-signal', label: 'Connect rate', value: cr, fmt: 'pct', tone: R.connectTone(cr), delta: change(cr, crP), sub: `${conn.length} of ${c.length} calls`, spark: bs.map((b) => { const d = dayCalls(b); return d.length ? Math.round((d.filter(isConnected).length / d.length) * 100) : null }), drill: dCalls(ids(c), 'All calls') },
-    { key: 'talk', icon: 'lucide-timer', label: 'Talk time', value: talk, fmt: 'time', delta: change(talk, talkP), sub: talkSub, spark: bs.map((b) => R.talkTime(dayCalls(b)) / 60), drill: dCalls(ids(conn), 'Connected calls (talk time)') },
+    { key: 'calls', icon: 'lucide-phone', label: 'Calls', value: c.length, prev: cp.length, delta: change(c.length, cp.length), sub: `${conn.length} connected`, spark: bs.map((b) => dayCalls(b).length), listCount: c.length, drill: dCalls(ids(c), 'Calls') },
+    { key: 'rate', icon: 'lucide-signal', label: 'Connect rate', value: cr, fmt: 'pct', tone: R.connectTone(cr), prev: crP, delta: change(cr, crP), sub: `${conn.length} of ${c.length} calls`, spark: bs.map((b) => { const d = dayCalls(b); return d.length ? Math.round((d.filter(isConnected).length / d.length) * 100) : null }), drill: dCalls(ids(c), 'All calls') },
+    { key: 'talk', icon: 'lucide-timer', label: 'Talk time', value: talk, fmt: 'time', prev: talkP, delta: change(talk, talkP), sub: talkSub, spark: bs.map((b) => R.talkTime(dayCalls(b)) / 60), drill: dCalls(ids(conn), 'Connected calls (talk time)') },
   ].map((it) => ({ ...it, trend: { ...trend[it.key], info: DEF.trend, per: p.to - p.from <= DAY ? 'hour' : 'day' } }))
   return { key: 'overview', kind: 'overview', items, side: todo(users) }
 }
@@ -239,6 +240,8 @@ function todo(users) {
     a('missed', 'lucide-phone-incoming', 'Missed calls to return', 'They called in the last 14 days', ids(notBack), dCalls),
     a('tasks', 'lucide-list-todo', 'Tasks due or overdue', 'Due today, or past due (last 60 days)', ids(tasks.filter((t) => t.due && t.due < d0 + DAY && t.due > now - 60 * DAY)), dTasks),
   ]
+  // meetings (docs/MEETINGS_V3_REPORT.md): shown only when there is something to do
+  items.push(...meetingTodo(users).map((r) => a(r.key, r.icon, r.label, r.hint, r.ids, r.open)))
   if (pending) items.unshift({ key: 'unsaved', icon: 'lucide-file-warning', label: 'Call log not saved', hint: 'Save the log of your last call', value: 1, drill: pending.clientId ? [{ label: 'Record', count: 1, to: { path: `/record/${pending.clientId}` } }] : null })
   const n = items.filter((x) => x.value).length
   return { key: 'actions', title: 'Focus today', icon: 'lucide-list-checks', sub: n ? `${n} thing${n === 1 ? '' : 's'} to act on` : 'Nothing waiting', kind: 'actions', info: DEF.today, items }
@@ -304,7 +307,7 @@ function heatOf(p, users) {
 }
 function calling(p, users) {
   const c = callsIn(p, users); const conn = c.filter(isConnected)
-  const ended = [...CALL_OUTCOMES.Investor.map((o) => [o, ids(conn.filter((x) => x.subStatus === o))]), ['Not connected', ids(c.filter((x) => !isConnected(x)))]].filter(([, l]) => l.length).sort((a, b) => b[1].length - a[1].length)
+  const ended = [...[...CALL_OUTCOMES.Investor, ...Object.values(MEET_CALL_OUTCOMES)].map((o) => [o, ids(conn.filter((x) => x.subStatus === o))]), ['Not connected', ids(c.filter((x) => !isConnected(x)))]].filter(([, l]) => l.length).sort((a, b) => b[1].length - a[1].length)
   const heat = heatOf(p, users)
   const byHour = Array.from({ length: 24 }, () => []); for (const x of c) byHour[new Date(x.at).getHours()].push(x)
   const hours = heat.cols.map(({ h, label }) => { const l = byHour[h]; return { key: h, label, title: label, segments: [
@@ -481,7 +484,7 @@ function build(f) {
   const p = R.periodOf(f); const prev = R.previousOf(p, f.range)
   const users = scopeUsers(f.scope)
   const tl = isSupervisor() || isAdmin()
-  const sections = [overview(p, prev, users), dealsSection(p, users), bookSection(users), calling(p, users)]
+  const sections = [overview(p, prev, users), dealsSection(p, users), meetingsSection(p, users, { tl, outcomeLabel: 'Deal completed', money: true }), bookSection(users), calling(p, users)]
   if (tl) sections.push(team(p, users))
   if (isAdmin()) sections.push(adminOperations())
   // two or more teams (or people) chosen: their comparison at the bottom (the page scrolls to it)

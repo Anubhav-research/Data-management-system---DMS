@@ -25,3 +25,15 @@ body { background: var(--surface-base, #fff); }
 
 /* F4 Busy block from the other DMS: grey hatched, no details (split prompt §8) */
 .dms-busy { background: repeating-linear-gradient(135deg, var(--surface-gray-2, #f3f3f3) 0 6px, var(--surface-gray-3, #e5e5e5) 6px 12px); }
+
+/* Meetings V4 §7.3: meeting dialogs fill the screen on a phone. A dialog opts in with a `data-meet-dialog` element in its body. */
+@media (max-width: 639px) {
+  .dialog-scroll-container:has([data-meet-dialog]) > div { padding: 0 !important; min-height: 100dvh; }
+  .dialog-content:has([data-meet-dialog]) { margin: 0 !important; max-width: none !important; width: 100vw !important; min-height: 100dvh; border-radius: 0 !important; }
+}
+
+/* A dialog opened from a drawer (z-70; Broadcasts → Requests: Reject) shows above it. */
+body:has([data-over-drawer]) .dialog-overlay,
+.dialog-scroll-container:has([data-over-drawer]) {
+  z-index: 80;
+}

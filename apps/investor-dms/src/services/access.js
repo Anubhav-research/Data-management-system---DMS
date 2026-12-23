@@ -59,6 +59,7 @@ export const NAV = [
   { key: 'whatsapp-logs', label: 'WhatsApp Logs', icon: 'icon-whatsapp', to: '/whatsapp-logs' },
   { key: 'email-logs', label: 'Email Logs', icon: 'lucide-mail', to: '/email-logs' },
   { key: 'unassigned', label: 'Unassigned Investors', icon: 'lucide-user-x', to: '/unassigned', admin: true },
+  { key: 'broadcasts', label: 'Broadcasts', icon: 'lucide-megaphone', to: '/broadcasts' }, // docs/BROADCAST_V2.md; badge: requests waiting for me
   { key: 'junk', label: 'Junk', icon: 'lucide-trash-2', to: '/junk', admin: true, bottom: true }, // pinned above Collapse, red icon
 ]
 // Settings modal, grouped as in Frappe CRM Settings.vue (product owner, 06 Nov 2026).
@@ -71,6 +72,10 @@ export const SETTINGS_TABS = [
   { label: 'System Configuration', admin: true, items: [
     { key: 'defaults', label: 'Defaults', icon: 'lucide-monitor-cog' },
     { key: 'calendar', label: 'Calendar', icon: 'lucide-calendar' },
+    { key: 'broadcasts', label: 'Broadcasts', icon: 'lucide-megaphone' }, // docs/BROADCAST_V2.md
+    { key: 'meetings', label: 'Meetings', icon: 'lucide-video' },
+    // docs/MEETINGS_V3_REPORT.md: opens the Bulk Meets page (Admin; in Investor DMS read-only, while a meet reaches investors)
+    { key: 'bulk-meets', label: 'Bulk Meets', icon: 'lucide-presentation', to: '/bulk-meets', when: 'bulkMeets' },
   ] },
   { label: 'User Management', admin: true, items: [
     { key: 'users', label: 'User Access', icon: 'lucide-user-cog' },
@@ -95,13 +100,22 @@ export function canAccessPath(path) {
     return !!page && (!page.admin || u.role === 'Admin')
   }
   if (path.startsWith('/unassigned') || path.startsWith('/junk')) return u.role === 'Admin'
-  if (path.startsWith('/dashboard-lab')) return u.role === 'Admin' // design review page
+  if (path === '/bulk-meets' || path.startsWith('/bulk-meets?')) return u.role === 'Admin' // Settings → Bulk Meets (docs/MEETINGS_V3_REPORT.md)
   if (path.startsWith('/exceptions')) return u.role === 'Admin' // Dashboard drill-down, Admin operations
   return true
 }
 
 /** Per-user switch (D06 §9.6). Switches of the acting person count (§9.7). */
 export function hasSwitch(key) { const u = me(); return !!(u?.switches?.dms && u.switches[key]) }
+
+/** Can the signed-in user open a client's record (the record page, Referred by, Find a client): owner + downline + Admin;
+ * Junk and Unassigned: Admin. */
+export function canOpenClient(c) {
+  if (!c) return false
+  if (isAdmin()) return true
+  if (['Unassigned', 'Junk'].includes(c.stage)) return false
+  return visibleUserIds().includes(c.assignedTo)
+}
 
 /** Can the signed-in user act on a client (owner, senior in chain, Admin, or holder of the Pool batch). */
 export function canActOn(client) {

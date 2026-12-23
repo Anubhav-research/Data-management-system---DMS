@@ -12,15 +12,16 @@ import path from 'node:path'
 import fs from 'node:fs'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { loadEnv, serve, send, readBody, readJson, writeJson, appendJsonl } from '../lib/common.mjs'
+import { loadEnv, dataDirOf, serve, send, readBody, readJson, writeJson, appendJsonl } from '../lib/common.mjs'
 import { FOLDERS, DOCS, CIRCULARS, CIRCULAR_TYPES, QUIZZES, QUIZ_ATTEMPTS, marketSeed, ago } from './seed.mjs'
 import { parseMarketXlsx, upgradeMarket, fillLayout, COLUMN_TYPES, SESSIONS } from '../../packages/core-ui/src/content/market.js'
 
 const env = loadEnv()
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const DATA = path.join(HERE, 'data'); const FILES = path.join(DATA, 'files'); const DB = path.join(DATA, 'content-db.json')
+const DATA = dataDirOf('content'); const FILES = path.join(DATA, 'files'); const DB = path.join(DATA, 'content-db.json')
 const LOG = path.join(DATA, 'content-log.jsonl')
 const MAX_FILE = 10 * 1024 * 1024 // 10 MB a file (WhatsApp sends documents up to 100 MB; 10 MB keeps the demo light)
+const MAX_MEDIA = 100 * 1024 * 1024 // audio and video (meeting recordings): 100 MB
 
 // Which website a key belongs to, and its team. Future B2B websites add their key here.
 const SITES = {
@@ -28,7 +29,7 @@ const SITES = {
   [env.I_API_KEY]: { site: 'Investor DMS', team: 'B2C' },
 }
 const AUDIENCES = ['All', 'B2C', 'B2B']
-const MIME = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', txt: 'text/plain', csv: 'text/csv', mp4: 'video/mp4', html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8' }
+const MIME = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', txt: 'text/plain', csv: 'text/csv', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4a: 'audio/mp4', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', aac: 'audio/aac', html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8' }
 const extOf = (name) => (String(name).match(/\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase()
 const id = (p) => `${p}-${crypto.randomBytes(4).toString('hex')}`
 // The market automation publishes Market Updates with this key (not a website key): POST /content/market/feed
@@ -110,7 +111,9 @@ const folderOk = (folderId, team) => {
 }
 const docOk = (d, w) => !d.deletedAt && (isAdmin(w) || (fits(d.audience, w.team) && folderOk(d.folderId, w.team)))
 const visibleFolders = (w) => db.folders.filter((f) => !f.deletedAt && (isAdmin(w) || folderOk(f.id, w.team)))
-const circularOk = (c, w) => !c.deletedAt && (isAdmin(w) || fits(c.audience, w.team))
+// a circular for named people (e.g. a bulk meet's "Who can invite") is seen only by them, and by Admin
+const forMe = (c, w) => !c.people?.length || c.people.includes(w.user?.mhfId)
+const circularOk = (c, w) => !c.deletedAt && (isAdmin(w) || (fits(c.audience, w.team) && forMe(c, w)))
 const quizOk = (q, w) => !q.deletedAt && (isAdmin(w) || fits(q.audience, w.team))
 
 /** Each team's quiz takers (from the websites' rosters), for the participation %. */
@@ -124,12 +127,13 @@ function teamLists() {
 }
 const teamOfAttempt = (a) => a.team || SITE_TEAM[a.site] || 'B2C'
 function checkAudience(a) { if (!AUDIENCES.includes(a)) throw fail(400, 'Audience must be All, B2C or B2B.') }
-function storeFile({ name, data }) {
+function storeFile({ name, data }, docId = id('DOC')) {
   if (!name || !data) throw fail(400, 'File missing.')
   const buf = Buffer.from(String(data), 'base64')
   if (!buf.length) throw fail(400, 'The file is empty.')
-  if (buf.length > MAX_FILE) throw fail(413, 'The file is larger than 10 MB.')
-  const docId = id('DOC'); fs.writeFileSync(path.join(FILES, docId), buf)
+  const media = ['audio/', 'video/'].some((p) => (MIME[extOf(name)] || '').startsWith(p)) // meeting recordings (9 Dec 2026)
+  if (buf.length > (media ? MAX_MEDIA : MAX_FILE)) throw fail(413, media ? 'The file is larger than 100 MB.' : 'The file is larger than 10 MB.')
+  fs.writeFileSync(path.join(FILES, docId), buf)
   return { id: docId, mime: MIME[extOf(name)] || 'application/octet-stream', size: buf.length }
 }
 
@@ -184,6 +188,16 @@ const routes = [
     if (b.description != null) d.description = String(b.description).trim()
     if (b.audience != null) { checkAudience(b.audience); d.audience = b.audience }
     if (b.folderId != null) { if (!db.folders.some((f) => f.id === b.folderId && !f.deletedAt)) throw fail(400, 'Folder not found.'); d.folderId = b.folderId }
+    // Replace file (14 Dec 2026): Admin uploads a new version (e.g. an edited meet recording). It keeps the document's id, so
+    // every link to it (a meet, a notification, the dashboard) opens the new file; the name takes the new file's extension.
+    if (b.data != null) {
+      const fileName = String(b.fileName || d.name)
+      const f = storeFile({ name: fileName, data: b.data }, d.id)
+      const ext = extOf(fileName)
+      if (ext && extOf(d.name) !== ext) d.name = `${d.name.replace(/\.[^.]+$/, '')}.${ext}`
+      d.mime = f.mime; d.size = f.size; d.replacedAt = Date.now(); d.replacedBy = w.user
+      log(w, 'document file replaced', { id: d.id, name: d.name, size: d.size })
+    }
     d.updatedAt = Date.now(); d.updatedBy = w.user
     save(); log(w, 'document changed', { id: d.id, name: d.name, audience: d.audience, folderId: d.folderId }); send(res, 200, d)
   }],
@@ -202,8 +216,11 @@ const routes = [
     if (!d || (!docOk(d, w) && !viaCircular && !sent)) return send(res, 404, { error: 'Document not found.' })
     const file = path.join(FILES, d.id); if (!fs.existsSync(file)) return send(res, 404, { error: 'File missing.' })
     const disp = url.searchParams.get('download') === '1' ? 'attachment' : 'inline'
+    // the file can be replaced under the same id: browsers check it again rather than keep an old copy
+    const etag = `"${d.id}-${d.replacedAt || d.uploadedAt || 0}"`
+    if (req.headers['if-none-match'] === etag && disp === 'inline') { res.writeHead(304, { etag }); return res.end() }
     if (disp === 'attachment') log(w, 'document downloaded', { id: d.id, name: d.name })
-    res.writeHead(200, { 'content-type': d.mime, 'content-length': fs.statSync(file).size, 'cache-control': 'private, max-age=300',
+    res.writeHead(200, { 'content-type': d.mime, 'content-length': fs.statSync(file).size, 'cache-control': 'private, no-cache', etag,
       'content-disposition': `${disp}; filename*=UTF-8''${encodeURIComponent(d.name)}` })
     fs.createReadStream(file).pipe(res)
   }],
@@ -338,7 +355,8 @@ function circularFrom(b, w) {
     db.docs.push(d); attachment = { docId: d.id, name: d.name, mime: d.mime, size: d.size }
   }
   if (b.type === 'Market Update') return { type: b.type, title, html: String(b.html || ''), audience: b.audience || 'All', attachment: null, market: marketFrom(b.market) }
-  return { type: b.type, title, html: String(b.html || ''), audience: b.audience || 'All', attachment, market: null, page: pageFrom(b.page) }
+  const people = Array.isArray(b.people) ? [...new Set(b.people.map((x) => String(x).trim()).filter((x) => /^MHF\d+$/.test(x)))].slice(0, 2000) : []
+  return { type: b.type, title, html: String(b.html || ''), audience: b.audience || 'All', attachment, market: null, page: pageFrom(b.page), people }
 }
 // An uploaded HTML page shown inside the circular (product owner, 23 Nov 2026). Kept with the circular; the websites
 // show it in a frame where its scripts cannot run, so it cannot touch the DMS page around it.

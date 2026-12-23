@@ -3,7 +3,8 @@
 // - Person tabs: Personal + Group Member-n; ⋮ menu Add / Remove group member (one group request at a time).
 // - Name / mobile / email add-edit-delete need approval -> button reads "Send for Approval"; all other fields save at once.
 // - Is WhatsApp Number tick saves without approval (APP-002). Investors get Unverified (DMS) / Verified (Transaction).
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Button, Dropdown, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { DATA_SECTIONS, IDENTITY_FIELDS, VERIFIED_FIELDS } from '@/data/dataTabSchema'
@@ -11,6 +12,9 @@ import { PRODUCT_INTEREST, CONTACT_TYPES, ADDRESS_TYPES, RELATIONSHIPS, LIMITS }
 import { pendingFor, pendingChangeIndex, submitRequest } from '@/services/approvals'
 import { fullName, verifyMemberPan, RuleError } from '@/services/lifecycle'
 import DataField from './DataField.vue'
+import ReferenceField from './ReferenceField.vue'
+import { checkReference, setReference } from '@/services/reference'
+import { SOCIAL, SOCIAL_FIELDS, cleanSocial } from '@mh/core-ui/clients/social.js'
 import ApprovalBar from './ApprovalBar.vue'
 import RemoveMemberWizard from './RemoveMemberWizard.vue'
 import PersonFormModal from '@/components/modals/PersonFormModal.vue'
@@ -28,6 +32,7 @@ const SOURCES = [
 const draft = ref(null)
 const marked = ref({ contacts: new Set(), emails: new Set() })
 const errors = ref({})
+const refTyped = ref('') // Referred by typed but not added yet: Enter adds it at once, Save adds it too
 const openSections = ref(new Set(DATA_SECTIONS.filter((s) => s.open).map((s) => s.key)))
 const rowSel = ref({ contacts: [], emails: [], addresses: [] })
 const uid = () => 'r' + Math.random().toString(36).slice(2, 9)
@@ -35,14 +40,37 @@ const panResult = ref('') // last Verify click result for this person: '' | 'nom
 
 const member = computed(() => c.value.members[personIdx.value] || c.value.members[0])
 const normalize = (m) => ({ ...m, extra: { ...(m.extra || {}), pan: (m.extra || {}).pan ?? m.pan ?? '' }, product: m.product || [] })
+/** Sections closed by default that open for a person who has something in them (Social and website links). */
+function openFilled() {
+  const x = member.value?.extra || {}
+  const s = new Set(openSections.value)
+  for (const sec of DATA_SECTIONS) if (sec.openIfAny) { if (sec.openIfAny.some((k) => x[k])) s.add(sec.key); else s.delete(sec.key) }
+  openSections.value = s
+}
 function resetDraft() {
+  refTyped.value = ''
   const m = member.value
   draft.value = JSON.parse(JSON.stringify(normalize(m)))
   marked.value = { contacts: new Set(), emails: new Set() }
   rowSel.value = { contacts: [], emails: [], addresses: [] }
   errors.value = {}
 }
-watch([personIdx, () => c.value.id], () => { panResult.value = ''; resetDraft() }, { immediate: true })
+watch([personIdx, () => c.value.id], () => { panResult.value = ''; resetDraft(); openFilled() }, { immediate: true })
+
+// ---------- deep link (docs/BROADCAST_V2.md "Open Data" / "Add in Data"): ?person=<key>&section=contact picks the
+// person, opens that section and scrolls to it, then the two query keys are dropped (the tab stays)
+const route = useRoute(); const router = useRouter()
+function openFromQuery() {
+  const { person, section } = route.query; if (!person && !section) return
+  const i = c.value.members.findIndex((m) => m.key === person); if (i >= 0) personIdx.value = i
+  if (section) { const s = new Set(openSections.value); s.add(String(section)); openSections.value = s }
+  nextTick(() => {
+    if (section) document.querySelector(`[data-section="${section}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    const q = { ...route.query }; delete q.person; delete q.section; router.replace({ query: q })
+  })
+}
+watch(() => [route.query.person, route.query.section], openFromQuery, { immediate: true })
+
 watch(() => JSON.stringify(member.value), () => { if (!dirty.value) resetDraft() })
 
 const pending = computed(() => pendingFor(c.value.id))
@@ -72,8 +100,9 @@ function sensitiveChanges() {
   }
   return ch
 }
-const comparable = (m, marks) => JSON.stringify({ ...m, contacts: m.contacts.filter((r) => !marks?.contacts.has(r.id)), emails: m.emails.filter((r) => !marks?.emails.has(r.id)) })
-const dirty = computed(() => draft.value && (comparable(draft.value, marked.value) !== comparable(normalize(member.value))))
+// referredBy saves on its own (ReferenceField), so the Data tab's Save neither compares nor copies it
+const comparable = (m, marks) => JSON.stringify({ ...m, referredBy: undefined, contacts: m.contacts.filter((r) => !marks?.contacts.has(r.id)), emails: m.emails.filter((r) => !marks?.emails.has(r.id)) })
+const dirty = computed(() => draft.value && (comparable(draft.value, marked.value) !== comparable(normalize(member.value)) || !!refTyped.value.trim()))
 const needsApproval = computed(() => draft.value && sensitiveChanges().length > 0)
 
 // ---------- validation (D03 §11.5) ----------
@@ -94,6 +123,8 @@ function validate() {
   if (x.organ_donor && !x.organ_donor_id) e.organ_donor_id = 'Organ Donor ID is mandatory when Organ Donor is ticked.'
   for (const s of DATA_SECTIONS) for (const f of s.fields || []) if (f.notFuture && x[f.key] && new Date(x[f.key]) > new Date()) e[f.key] = `${f.label} cannot be in the future.`
   for (const s of DATA_SECTIONS.filter((s) => s.kind === 'table')) for (const r of x[s.key] || []) for (const col of s.columns) if (col.type === 'currency' && r[col.key] !== '' && r[col.key] != null && !(Number(r[col.key]) > 0)) e[s.key] = 'Amounts must be whole rupees above zero.'
+  for (const s of SOCIAL) { const r = cleanSocial(s.key, x[s.field]); if (r.error) e[s.field] = r.error }
+  if (refTyped.value.trim()) { const p = checkReference(c.value.id, refTyped.value); if (p) e.referred_by = p }
   errors.value = e
   return !Object.keys(e).length
 }
@@ -104,12 +135,21 @@ function save() {
   const o = member.value, d = draft.value
   const ch = sensitiveChanges()
   // 1) apply non-sensitive changes immediately (DT-006)
-  const before = JSON.stringify(o)
-  for (const k of Object.keys(d)) if (!['contacts', 'emails', 'key', ...NAME_FIELDS].includes(k)) o[k] = JSON.parse(JSON.stringify(d[k]))
+  // links: one clean URL each; logged one by one, without the URL (docs/SEARCH_TAGS_DATA.md)
+  for (const s of SOCIAL) if (d.extra?.[s.field] != null) d.extra[s.field] = cleanSocial(s.key, d.extra[s.field]).url || ''
+  const noLinks = (m) => JSON.stringify({ ...m, extra: Object.fromEntries(Object.entries(m.extra || {}).filter(([k]) => !SOCIAL_FIELDS.includes(k))) })
+  const linksBefore = Object.fromEntries(SOCIAL.map((s) => [s.field, o.extra?.[s.field] || '']))
+  const before = noLinks(o)
+  for (const k of Object.keys(d)) if (!['contacts', 'emails', 'key', 'noBroadcast', 'referredBy', ...NAME_FIELDS].includes(k)) o[k] = JSON.parse(JSON.stringify(d[k]))
   for (const r of d.contacts) { const orig = o.contacts.find((x) => x.id === r.id); if (orig) { orig.type = r.type; orig.is_whatsapp = r.is_whatsapp } }
   if (d.extra?.pan) { o.pan = String(d.extra.pan).toUpperCase(); o.extra.pan = o.pan }
-  const directChanged = JSON.stringify(o) !== before
-  if (directChanged) db.addActivity(c.value.id, 'data', `updated ${fullName(o)}'s details`)
+  const otherChanged = noLinks(o) !== before
+  if (otherChanged) db.addActivity(c.value.id, 'data', `updated ${fullName(o)}'s details`)
+  for (const s of SOCIAL) {
+    const was = linksBefore[s.field], now = o.extra?.[s.field] || ''
+    if (was !== now) db.addActivity(c.value.id, 'data', `${!was ? 'added' : !now ? 'removed' : 'changed'} ${fullName(o)}'s ${s.key === 'website' ? 'website' : s.label} link`)
+  }
+  const directChanged = otherChanged || SOCIAL.some((s) => linksBefore[s.field] !== (o.extra?.[s.field] || ''))
   // 2) sensitive changes -> approval request (APP-001)
   if (ch.length) {
     const tmp = 'tmp-' + Date.now()
@@ -124,6 +164,8 @@ function save() {
       toast.error(e.message)
     }
   } else toast.success('Saved')
+  // Referred by typed and not yet added with Enter: Save adds it (it was checked in validate)
+  if (refTyped.value.trim()) { try { setReference(c.value.id, member.value.key, refTyped.value) } catch (e) { toast.error(e.message) } }
   resetDraft()
 }
 
@@ -178,10 +220,6 @@ const removeOpen = ref(false)
 // DECISION-23 (default, confirm): an investor group holds only people registered on the Transaction Platform. New
 // members arrive by the F1 handover (same Family ID), so Add / Remove group member are not offered in Investor DMS.
 const memberMenu = computed(() => [])
-const _unusedMenu = computed(() => [
-  { label: 'Add group member', icon: 'lucide-user-plus', disabled: !!groupReq.value, onClick: () => (addOpen.value = true) },
-  { label: 'Remove group member', icon: 'lucide-user-minus', disabled: !!groupReq.value || c.value.members.length < 2, onClick: () => (removeOpen.value = true) },
-])
 const personTabs = computed(() => c.value.members.map((m, i) => ({ i, key: m.key, label: i === 0 ? 'Personal' : `Group Member-${i}`, red: removalKeys.value.includes(m.key) })))
 const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals) : f.showIf ? !!vals[f.showIf] : true)
 </script>
@@ -220,16 +258,18 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
     </div>
 
     <!-- sections -->
-    <section v-for="s in DATA_SECTIONS" :key="s.key" class="rounded-6 border">
+    <section v-for="s in DATA_SECTIONS" :key="s.key" class="scroll-mt-4 rounded-6 border" :data-section="s.key">
       <button class="flex w-full items-center justify-between rounded-t-6 bg-surface-gray-1 px-4 py-2.5 text-left" @click="toggleSection(s.key)">
         <span class="text-base font-medium text-ink-gray-8">{{ s.label }}<span v-if="s.kind === 'address'" class="block text-xs font-normal text-ink-gray-5">Repeatable row component</span></span>
         <span class="flex items-center gap-3 text-xs text-ink-gray-5"><span v-if="s.kind === 'identity'" class="text-sm text-ink-gray-6" data-testid="person-client-id">{{ clientIdLabel }}: <span class="font-medium text-ink-gray-8">{{ personClientId }}</span></span><span v-if="s.kind === 'address' && openSections.has(s.key)">Expanded</span><span :class="openSections.has(s.key) ? 'lucide-chevron-up' : 'lucide-chevron-down'" class="size-4" /></span>
       </button>
       <div v-if="openSections.has(s.key)" class="p-4">
         <!-- Identity -->
-        <div v-if="s.kind === 'identity'" class="grid grid-cols-3 gap-x-4 gap-y-3">
+        <div v-if="s.kind === 'identity'" class="grid grid-cols-1 gap-x-4 gap-y-3 min-[480px]:grid-cols-2 sm:grid-cols-3">
           <div v-for="f in IDENTITY_FIELDS" :key="f.key" class="relative">
-            <template v-if="f.type === 'relationship'">
+            <!-- Referred by: saves at once, outside the Save -->
+            <ReferenceField v-if="f.type === 'reference'" v-model:typed="refTyped" :client="c" :member="member" :disabled="disabled" :save-error="errors.referred_by" />
+            <template v-else-if="f.type === 'relationship'">
               <DataField v-if="personIdx === 0" :field="{ ...f, type: 'text' }" model-value="Primary" disabled />
               <DataField v-else v-model="draft.relationship" :field="{ ...f, type: 'select' }" :options="RELATIONSHIPS" :disabled="disabled" :error="errors.relationship" />
             </template>
@@ -310,7 +350,7 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
           <p v-if="errors.addresses" class="mt-1 text-xs text-ink-red-7">{{ errors.addresses }}</p>
         </div>
         <!-- Generic fields -->
-        <div v-else-if="s.kind === 'fields'" class="grid grid-cols-3 gap-x-4 gap-y-3">
+        <div v-else-if="s.kind === 'fields'" class="grid grid-cols-1 gap-x-4 gap-y-3 min-[480px]:grid-cols-2 sm:grid-cols-3">
           <template v-for="f in s.fields" :key="f.key">
             <DataField v-if="fieldShown(f, draft.extra)" :model-value="verifiedView ? verifiedValue(f.key) : draft.extra[f.key]" :field="{ ...f, required: f.requiredIf ? !!draft.extra[f.requiredIf] : f.required }"
               :disabled="disabled" :error="errors[f.key]" :class="f.type === 'textarea' && 'col-span-1'" @update:model-value="(v) => (draft.extra[f.key] = v)"

@@ -46,7 +46,11 @@ const fs = {
     return [...out]
   },
   // the services stream a stored file into the response: hand over the bytes in one piece
-  createReadStream(p) { const data = fs.readFileSync(p); return { pipe(res) { res.end(data); return res } } },
+  createReadStream(p, o = {}) {
+    let data = fs.readFileSync(p)
+    if (o.start != null || o.end != null) data = Buffer.from(data.subarray(o.start || 0, (o.end ?? data.length - 1) + 1)) // Range requests (media)
+    return { pipe(res) { res.end(data); return res } }
+  },
 }
 export default fs
 

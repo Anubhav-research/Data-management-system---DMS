@@ -4,6 +4,7 @@
 import { timeOptions, TIME_FORMAT, todayIso, pastReason } from '@/utils/timeOptions'
 import { ref, computed, watch } from 'vue'
 import { Dialog, Button, FormControl, toast } from 'frappe-ui'
+import PersonSelect from '@mh/core-ui/components/PersonSelect.vue'
 import { useDb } from '@/stores/db'
 import { TASK_PRIORITIES, TASK_STATUSES } from '@/data/masters'
 import { createTask, updateTask, assignableUsers } from '@/services/work'
@@ -33,7 +34,7 @@ const statusOptions = computed(() => (expired.value ? ['Expired', ...TASK_STATUS
 const userOptions = computed(() => {
   const list = assignableUsers()
   if (props.task && !list.some((u) => u.id === props.task.assignedTo)) list.push(db.userById(props.task.assignedTo))
-  return list.filter(Boolean).map((u) => ({ label: `${u.name} (${u.role})`, value: u.id }))
+  return list.filter(Boolean)
 })
 const needsRemark = computed(() => ['Completed', 'Rejected'].includes(f.value.status))
 
@@ -65,7 +66,7 @@ function save() {
       <FormControl v-model="f.description" label="Description" type="textarea" :rows="3" placeholder="Description" :disabled="detailsLocked" />
       <div class="grid grid-cols-2 gap-4">
         <FormControl v-model="f.priority" label="Priority" required type="select" :options="TASK_PRIORITIES" :disabled="detailsLocked" />
-        <FormControl v-model="f.assignedTo" label="Assigned To" required type="select" :options="userOptions" :disabled="detailsLocked" />
+        <PersonSelect v-model="f.assignedTo" label="Assigned To" required :people="userOptions" :users="db.users" :me-id="db.sessionUserId" :disabled="detailsLocked" />
         <div class="grid grid-cols-[minmax(0,1fr)_7.5rem] gap-2">
           <FormControl v-model="f.date" label="Due Date" type="date" format="MMM D, YYYY" :min="todayIso()" class="min-w-0 [&_input]:w-full" :disabled="detailsLocked" />
           <FormControl v-model="f.time" label="Time" type="time" :format="TIME_FORMAT" :options="timeOptions({ date: f.date, keep: f.time })" class="min-w-0 [&_input]:w-full" :disabled="detailsLocked" />

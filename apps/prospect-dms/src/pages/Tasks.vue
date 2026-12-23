@@ -1,7 +1,7 @@
 <script setup>
 // Tasks home (Fig 18978; D05 §3.4; TASK-001, TASK-009). Visibility: creator + assignee; self-assigned only that person (D05 §3.3).
 // Default sort Due Date ascending (X03; OPEN_QUESTIONS E5).
-import { ref, computed, onMounted } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { Button } from 'frappe-ui'
 import { useDb } from '@/stores/db'

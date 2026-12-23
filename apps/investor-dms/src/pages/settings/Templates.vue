@@ -6,9 +6,11 @@ import { Button, Dialog, Dropdown, FormControl, Switch, TabButtons, dialog, toas
 import { useDb } from '@/stores/db'
 import { WA_TEMPLATES } from '@/data/masters'
 import SettingsShell from '@/components/settings/SettingsShell.vue'
+import BroadcastTemplates from '@/components/broadcast/BroadcastTemplates.vue'
 
 const db = useDb()
 const tab = ref('email')
+const bcRef = ref(null) // Broadcast tab (docs/BROADCAST_V2.md): Admin keeps the broadcast templates here
 const edit = ref({ open: false, t: null, f: { name: '', subject: '', body: '' }, error: '' })
 function openNew() { edit.value = { open: true, t: null, f: { name: '', subject: '', body: '' }, error: '' } }
 function openEdit(t) { edit.value = { open: true, t, f: { name: t.name, subject: t.subject, body: t.body }, error: '' } }
@@ -29,8 +31,8 @@ const enabledCount = computed(() => db.emailTemplates.filter((t) => t.enabled).l
 </script>
 <template>
   <SettingsShell title="Templates" description="Ready-made messages specialists send to clients (D04 §12).">
-    <template #actions><Button v-if="tab === 'email'" variant="solid" icon-left="lucide-plus" label="New" @click="openNew" /></template>
-    <TabButtons v-model="tab" :options="[{ label: `Email (${enabledCount} enabled)`, value: 'email' }, { label: 'WhatsApp', value: 'wa' }]" />
+    <template #actions><Button v-if="tab === 'email'" variant="solid" icon-left="lucide-plus" label="New" @click="openNew" /><Button v-else-if="tab === 'broadcast'" variant="solid" icon-left="lucide-plus" label="New" data-testid="bc-tpl-new" @click="bcRef?.openNew()" /></template>
+    <TabButtons v-model="tab" :options="[{ label: `Email (${enabledCount} enabled)`, value: 'email' }, { label: 'WhatsApp', value: 'wa' }, { label: 'Broadcast', value: 'broadcast' }]" />
     <table v-if="tab === 'email'" class="mt-4 w-full text-base">
       <thead class="text-sm text-ink-gray-5"><tr class="border-b"><th class="py-2 text-left font-normal">Template Name</th><th class="text-left font-normal">Subject</th><th class="w-20 text-left font-normal">Enabled</th><th class="w-10" /></tr></thead>
       <tbody>
@@ -43,6 +45,7 @@ const enabledCount = computed(() => db.emailTemplates.filter((t) => t.enabled).l
         <tr v-if="!db.emailTemplates.length"><td colspan="4" class="py-10 text-center text-sm text-ink-gray-5">No email templates yet.</td></tr>
       </tbody>
     </table>
+    <BroadcastTemplates v-else-if="tab === 'broadcast'" ref="bcRef" />
     <template v-else>
       <p class="mt-4 rounded-4 bg-surface-gray-2 px-3 py-2 text-p-sm text-ink-gray-6">WhatsApp templates must be approved by WhatsApp (Meta) before they can be used, then they are brought into DMS. They can't be edited here (D04 §12.1).</p>
       <table class="mt-3 w-full text-base">

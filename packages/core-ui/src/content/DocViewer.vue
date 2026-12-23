@@ -104,7 +104,10 @@ defineExpose({ failed })
       <div v-if="kind === 'image'" class="mx-auto flex items-center justify-center" :style="imgFrame">
         <img :src="src" :alt="name" class="max-w-none rounded-sm bg-white shadow-md transition-transform" :style="imgStyle" @load="imgLoaded" @error="failed = true; loading = false" />
       </div>
-      <div v-if="kind !== 'pdf' && kind !== 'image'" class="flex h-full flex-col items-center justify-center gap-2 text-ink-gray-6">
+      <!-- audio and video (meeting recordings): played right here -->
+      <div v-if="kind === 'video'" class="flex h-full items-center justify-center"><video :src="src" controls preload="metadata" class="max-h-full max-w-full rounded-6 bg-black shadow-md" data-testid="viewer-video" @error="failed = true" /></div>
+      <div v-if="kind === 'audio'" class="flex h-full flex-col items-center justify-center gap-3 text-ink-gray-7"><span class="lucide-file-audio size-10 text-ink-gray-5" aria-hidden="true" /><audio :src="src" controls preload="metadata" class="w-full max-w-lg" data-testid="viewer-audio" @error="failed = true" /></div>
+      <div v-if="!['pdf', 'image', 'video', 'audio'].includes(kind)" class="flex h-full flex-col items-center justify-center gap-2 text-ink-gray-6">
         <span class="lucide-eye-off size-8" /><p class="text-base">No preview for this type of file. Download it to open it.</p>
       </div>
     </div>

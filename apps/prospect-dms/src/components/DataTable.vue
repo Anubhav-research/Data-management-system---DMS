@@ -9,6 +9,7 @@ const props = defineProps({
   rows: { type: Array, required: true },
   rowKey: { type: String, default: 'id' },
   selectable: Boolean,
+  canSelect: { type: Function, default: null }, // which rows get a checkbox (default: every row)
   pageSizes: { type: Array, default: () => [20, 50, 100] },
   totalLabel: String, // override footer text e.g. "Total rows: 15240"
   emptyText: { type: String, default: 'No records found' },
@@ -16,6 +17,7 @@ const props = defineProps({
   loading: Boolean,
   rowClass: Function,
   uppercase: Boolean,
+  dense: Boolean, // tighter cells for wide lists (Events: every column fits, 9 Dec 2026)
   bulkOptions: { type: Array, default: () => [] }, // Admin bulk "…" menu (BULK-001)
 })
 const emit = defineEmits(['row-click'])
@@ -25,37 +27,40 @@ const page = ref(1)
 watch(() => props.rows.length, () => { page.value = 1 })
 const pages = computed(() => Math.max(1, Math.ceil(props.rows.length / pageSize.value)))
 const visible = computed(() => props.rows.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
-const allChecked = computed(() => visible.value.length > 0 && visible.value.every((r) => selection.value.includes(r[props.rowKey])))
+const pickable = (r) => !props.canSelect || props.canSelect(r)
+const visiblePickable = computed(() => visible.value.filter(pickable))
+const allChecked = computed(() => visiblePickable.value.length > 0 && visiblePickable.value.every((r) => selection.value.includes(r[props.rowKey])))
 function toggleAll() {
-  const ids = visible.value.map((r) => r[props.rowKey])
+  const ids = visiblePickable.value.map((r) => r[props.rowKey])
   selection.value = allChecked.value ? selection.value.filter((x) => !ids.includes(x)) : [...new Set([...selection.value, ...ids])]
 }
 function toggle(id) { selection.value = selection.value.includes(id) ? selection.value.filter((x) => x !== id) : [...selection.value, id] }
-const allSelected = computed(() => props.rows.length > 0 && props.rows.every((r) => selection.value.includes(r[props.rowKey])))
+const rowsPickable = computed(() => props.rows.filter(pickable))
+const allSelected = computed(() => rowsPickable.value.length > 0 && rowsPickable.value.every((r) => selection.value.includes(r[props.rowKey])))
 const from = computed(() => (props.rows.length ? (page.value - 1) * pageSize.value + 1 : 0))
 const to = computed(() => Math.min(page.value * pageSize.value, props.rows.length))
 </script>
 <template>
   <div class="relative flex min-h-0 flex-1 flex-col">
     <div class="dms-scroll min-h-0 flex-1 overflow-auto">
-      <table class="w-full min-w-max border-separate border-spacing-0 text-base">
+      <table class="w-full min-w-max border-separate border-spacing-0" :class="dense ? 'text-sm' : 'text-base'">
         <thead class="sticky top-0 z-10 bg-surface-gray-2">
           <tr>
             <th v-if="selectable" class="w-10 border-b px-3 py-2 text-left">
               <Checkbox :model-value="allChecked" @update:model-value="toggleAll" />
             </th>
             <th v-for="c in columns" :key="c.key" :style="c.width ? { width: c.width, minWidth: c.width } : {}"
-              class="whitespace-nowrap border-b px-3 py-2.5 text-left text-sm font-medium text-ink-gray-6" :class="[uppercase && 'uppercase tracking-wide text-xs', c.align === 'right' && 'text-right']">
-              {{ c.label }}
+              class="whitespace-nowrap border-b py-2.5 text-left text-sm font-medium text-ink-gray-6" :class="[dense ? 'px-1.5 first:pl-4' : 'px-3', uppercase && 'uppercase tracking-wide text-xs', c.align === 'right' && 'text-right']">
+              <span v-if="c.icon" :class="c.icon" class="inline-block size-3.5 align-middle" :title="c.title" :aria-label="c.title" />{{ c.label }}
             </th>
           </tr>
         </thead>
         <tbody v-if="!loading">
           <tr v-for="row in visible" :key="row[rowKey]" class="group cursor-pointer hover:bg-surface-gray-1" :class="rowClass?.(row)" @click="emit('row-click', row)">
             <td v-if="selectable" class="border-b px-3 py-2.5" @click.stop>
-              <Checkbox :model-value="selection.includes(row[rowKey])" @update:model-value="toggle(row[rowKey])" />
+              <Checkbox v-if="pickable(row)" :model-value="selection.includes(row[rowKey])" @update:model-value="toggle(row[rowKey])" />
             </td>
-            <td v-for="c in columns" :key="c.key" class="border-b px-3 py-2.5 align-middle text-ink-gray-8" :class="[c.class, c.align === 'right' && 'text-right']">
+            <td v-for="c in columns" :key="c.key" class="border-b align-middle text-ink-gray-8" :class="[dense ? 'px-1.5 py-2 first:pl-4' : 'px-3 py-2.5', c.class, c.align === 'right' && 'text-right']">
               <slot :name="`cell-${c.key}`" :row="row" :value="row[c.key]">{{ row[c.key] ?? '-' }}</slot>
             </td>
           </tr>
@@ -74,21 +79,22 @@ const to = computed(() => Math.min(page.value * pageSize.value, props.rows.lengt
     <transition enter-active-class="duration-300 ease-out" enter-from-class="opacity-0" enter-to-class="opacity-100"
       leave-active-class="duration-300 ease-in" leave-from-class="opacity-100" leave-to-class="opacity-0">
       <div v-if="selectable && selection.length" class="absolute inset-x-0 bottom-16 z-20 mx-auto w-max max-w-[calc(100%-2rem)] text-base" data-testid="bulk-bar">
-        <div class="flex items-center gap-3 rounded-6 bg-surface-elevation-2 px-4 py-2 shadow-2xl sm:min-w-[596px]">
-          <div class="flex flex-1 items-center justify-between border-r border-outline-gray-2 text-ink-gray-9">
+        <!-- phones: the bar wraps onto two lines and reads "{n} selected" -->
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-6 bg-surface-elevation-2 px-4 py-2 shadow-2xl sm:min-w-[596px] sm:flex-nowrap">
+          <div class="flex flex-1 flex-wrap items-center justify-between gap-2 text-ink-gray-9 sm:flex-nowrap sm:border-r sm:border-outline-gray-2">
             <div class="flex items-center gap-3">
               <Checkbox :model-value="true" disabled class="text-ink-gray-9" />
-              <span>{{ selection.length }} {{ selection.length === 1 ? 'row' : 'rows' }} selected</span>
+              <span class="hidden sm:inline">{{ selection.length }} {{ selection.length === 1 ? 'row' : 'rows' }} selected</span><span class="sm:hidden">{{ selection.length }} selected</span>
             </div>
             <div class="me-3 flex items-center gap-2">
               <slot name="bulk" :selection="selection" />
               <Dropdown v-if="bulkOptions.length" :options="bulkOptions" side="top" align="end">
-                <Button variant="ghost" icon="lucide-ellipsis" aria-label="Bulk actions" />
+                <Button variant="ghost" icon="lucide-ellipsis" aria-label="Bulk actions" data-testid="bulk-more" />
               </Dropdown>
             </div>
           </div>
           <div class="flex items-center gap-1">
-            <Button variant="ghost" class="text-ink-gray-7" label="Select all" :disabled="allSelected" :class="allSelected && 'cursor-not-allowed'" @click="selection = rows.map((r) => r[rowKey])" />
+            <Button variant="ghost" class="text-ink-gray-7" label="Select all" :disabled="allSelected" :class="allSelected && 'cursor-not-allowed'" @click="selection = rowsPickable.map((r) => r[rowKey])" />
             <Button variant="ghost" icon="lucide-x" aria-label="Clear selection" @click="selection = []" />
           </div>
         </div>

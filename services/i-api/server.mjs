@@ -2,13 +2,12 @@
 // Accepts only the Investor DMS key, plus TWO routes for the bridge: the Yes/No number check (flow F3) and the
 // dashboard figures per person, counts and amounts only (flow F5, figures.mjs).
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { loadEnv, send, readBody, appendJsonl, readJsonl } from '../lib/common.mjs'
+import { loadEnv, dataDirOf, send, readBody, appendJsonl, readJsonl } from '../lib/common.mjs'
 import { startStateServer } from '../lib/state-server.mjs'
 import { investorFigures } from './figures.mjs'
 
 const env = loadEnv()
-const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'data')
+const DATA = dataDirOf('i-api')
 const F3LOG = path.join(DATA, 'f3-answers.jsonl')
 const digits = (v) => String(v || '').replace(/\D/g, '').slice(-10)
 
@@ -33,7 +32,7 @@ async function lookup(req, res, m, url, { getState }) {
 
 startStateServer({
   name: 'i-api', port: env.I_API_PORT, host: env.HOST, key: env.I_API_KEY,
-  dataDir: path.join(path.dirname(fileURLToPath(import.meta.url)), 'data'), dbFile: 'idms-db.json',
+  dataDir: DATA, dbFile: 'idms-db.json',
   extraKeys: { [env.BRIDGE_LOOKUP_KEY]: [/^\/lookup$/, /^\/figures$/] },
   extraRoutes: [
     ['POST', /^\/lookup$/, lookup],

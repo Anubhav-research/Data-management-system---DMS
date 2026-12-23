@@ -18,7 +18,6 @@ export const primaryMobile = (c) => (isInvestorMember(primary(c)) ? '' : primary
 export const cityState = (c) => { const a = primary(c)?.addresses?.[0]; return a ? [a.city, a.state].filter(Boolean).join(', ') : '-' }
 export const productShort = (c, short) => (primary(c)?.product || []).map((k) => short[k]).filter(Boolean).join(', ')
 const daysSince = (t) => (t ? Math.floor((now() - t) / DAY) : 0)
-const addMonths = (t, m) => { const d = new Date(t); d.setMonth(d.getMonth() + m); return d.getTime() }
 
 /** Prospect + Lead count for a specialist (PL-003). */
 export function plCount(userId) { return db().clients.filter((c) => c.assignedTo === userId && ['Prospect', 'Lead'].includes(c.stage)).length }

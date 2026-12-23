@@ -6,7 +6,7 @@
 import { ref, computed, watch } from 'vue'
 import { Dialog, Button, Badge, TextInput, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
-import { holdings, validateTransfer, executeTransfer, plCount } from '@/services/lifecycle'
+import { holdings, validateTransfer, executeTransfer } from '@/services/lifecycle'
 import { fmtDateTime, timeAgo } from '@/utils/format'
 import SettingsShell from '@/components/settings/SettingsShell.vue'
 import QuickSelect from '@/components/QuickSelect.vue'
@@ -58,12 +58,9 @@ const srcH = computed(() => (src.value ? holdings(src.value) : { prospects: 0, l
 const codeCount = (code) => db.clients.filter((c) => c.assignedTo === src.value && c.stage === 'Investor' && c.dataCode === code).length
 const receivers = computed(() => db.users.filter((u) => u.active && isSpecialist(u) && u.id !== src.value).map((u) => ({ label: `${u.name} (${u.mhf_id})`, value: u.id }))) // inactive can't receive [CONFIRM D06 §7.6]
 // a specialist already picked in another row of the same section is not offered again
-const receiversFor = (k, i) => receivers.value.filter((r) => !plan.value[k].some((a, j) => j !== i && a.userId === r.value))
 function openTransfer(u) { src.value = u.id; plan.value = { prospects: [{ userId: '', count: '' }], leads: [{ userId: '', count: '' }], codes: Object.fromEntries(holdings(u.id).codes.map((c) => [c, ''])) }; step.value = 'allocate'; err.value = ''; tOpen.value = true }
 const allocated = (k) => plan.value[k].reduce((s, a) => s + Number(a.count || 0), 0)
 // Each row may take at most what the other rows leave: the section total can never exceed the source's count
-const rowMax = (k, i) => Math.max(0, srcH.value[k] - plan.value[k].reduce((s, a, j) => s + (j === i ? 0 : Number(a.count || 0)), 0))
-const rowOver = (k, i) => Number(plan.value[k][i].count || 0) > rowMax(k, i)
 const overError = (k) => {
   const name = k === 'prospects' ? 'Prospects' : 'Leads'
   if (allocated(k) > srcH.value[k]) return `${uname(src.value)} has only ${srcH.value[k]} ${name}. You have allocated ${allocated(k)} — reduce it by ${allocated(k) - srcH.value[k]}.`

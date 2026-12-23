@@ -1,9 +1,10 @@
 <script setup>
 // Header line (GEN-012): "Module / List" on lists, "Module > List > Name" on records. Each crumb clickable except last.
-// Right side: the page's own actions, then the Document Repository and Circulars icons (on every page).
+// Right side: the page's own actions, then the Document Repository and Circulars icons (on every page but a client record:
+// product owner, 14 Dec 2026 - inside a client the header keeps to the client).
 import { useSlots } from 'vue'
 import HeaderTools from '@mh/core-ui/content/HeaderTools.vue'
-defineProps({ crumbs: { type: Array, default: () => [] }, separator: { type: String, default: '/' } })
+defineProps({ crumbs: { type: Array, default: () => [] }, separator: { type: String, default: '/' }, tools: { type: Boolean, default: true } })
 const slots = useSlots()
 </script>
 <template>
@@ -17,6 +18,6 @@ const slots = useSlots()
         </span>
       </template>
     </nav>
-    <div class="flex shrink-0 items-center gap-2"><slot name="right" /><span v-if="slots.right" class="mx-1 h-5 w-px bg-outline-gray-2" /><HeaderTools /></div>
+    <div class="flex shrink-0 items-center gap-2"><slot name="right" /><template v-if="tools"><span v-if="slots.right" class="mx-1 h-5 w-px bg-outline-gray-2" /><HeaderTools /></template></div>
   </header>
 </template>

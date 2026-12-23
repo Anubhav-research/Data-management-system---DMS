@@ -58,10 +58,35 @@ export function readBody(req) {
   })
 }
 
+/** Raw request body (an upload chunk), refused above `limit` bytes. */
+export function readRaw(req, limit = 16e6) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let size = 0
+    req.on('data', (c) => { size += c.length; if (size > limit) { reject(Object.assign(new Error('chunk too large'), { status: 413 })); req.destroy() } else chunks.push(c) })
+    req.on('end', () => resolve(Buffer.concat(chunks)))
+    req.on('error', reject)
+  })
+}
+
+/** Streams a stored media file, honouring a Range header so a player can seek inside long recordings. */
+export function serveFile(req, res, file, mime, extra = {}) {
+  const size = fs.statSync(file).size
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || '').trim())
+  const base = { 'content-type': mime, 'accept-ranges': 'bytes', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', ...extra }
+  if (!m || (m[1] === '' && m[2] === '')) { res.writeHead(200, { ...base, 'content-length': size }); return fs.createReadStream(file).pipe(res) }
+  let start = m[1] === '' ? Math.max(0, size - Number(m[2])) : Number(m[1])
+  let end = m[1] !== '' && m[2] !== '' ? Math.min(Number(m[2]), size - 1) : size - 1
+  if (start >= size || start > end) { res.writeHead(416, { 'content-range': `bytes */${size}` }); return res.end() }
+  res.writeHead(206, { ...base, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 })
+  fs.createReadStream(file, { start, end }).pipe(res)
+}
+
 /** Tiny router: routes = [[method, /regex/, handler(req,res,match,url)]] */
 export function serve({ name, port, host, routes, onRequest }) {
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url, 'http://x')
+    // A malformed address (LAN scanners send things like /////..%2f..%2fwindows/win.ini) is refused, never a crash.
+    let url
+    try { url = new URL(req.url, 'http://x') } catch { return send(res, 400, { error: 'bad address' }) }
     try {
       if (onRequest && (await onRequest(req, res, url)) === false) return
       for (const [method, re, fn] of routes) {
@@ -79,8 +104,16 @@ export function serve({ name, port, host, routes, onRequest }) {
   return server
 }
 
+/**
+ * Where a service keeps its data: services/<name>/data, or <DMS_DATA_ROOT>/<name> for the private copy the QA suites run
+ * on (npm run qa:all), so tests never touch the demo someone is using.
+ */
+export const dataDirOf = (name) => (process.env.DMS_DATA_ROOT ? path.join(process.env.DMS_DATA_ROOT, name) : path.join(ROOT, 'services', name, 'data'))
+/** Pid files and logs: .run, or DMS_RUN_DIR for the QA copy. */
+export const runDir = () => process.env.DMS_RUN_DIR || path.join(ROOT, '.run')
+
 export function writePid(name) {
-  const dir = path.join(ROOT, '.run'); fs.mkdirSync(dir, { recursive: true })
+  const dir = runDir(); fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, name + '.pid'), String(process.pid))
   const clean = () => { try { fs.unlinkSync(path.join(dir, name + '.pid')) } catch {} process.exit(0) }
   process.on('SIGINT', clean); process.on('SIGTERM', clean)

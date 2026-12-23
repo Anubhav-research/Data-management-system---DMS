@@ -1,7 +1,7 @@
 <script setup>
 // Standard list toolbar (GEN-005, DMS_01 §6): search + quick filters left; refresh, Filter, Sort, ⋯ right.
 // Filter and Sort are ports of Frappe CRM Filter.vue / SortBy.vue (components/list/FilterPanel, SortPanel).
-import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { Button, Dropdown, TextInput } from 'frappe-ui'
 import QuickSelect from './QuickSelect.vue'
 import FilterPanel from './list/FilterPanel.vue'
@@ -36,7 +36,7 @@ function measure() {
 }
 function nudge(dir) { strip.value?.scrollBy({ left: dir * Math.max(160, strip.value.clientWidth * 0.6), behavior: 'smooth' }) }
 let ro
-onMounted(() => { ro = new ResizeObserver(measure); if (strip.value) { ro.observe(strip.value); [...strip.value.children].forEach((c) => ro.observe(c)) } nextTick(measure) })
+onMounted(() => { ro = new ResizeObserver(measure); if (strip.value instanceof Element) { ro.observe(strip.value); [...strip.value.children].forEach((c) => c instanceof Element && ro.observe(c)) } nextTick(measure) })
 onBeforeUnmount(() => ro?.disconnect())
 watch(quickValues, () => nextTick(measure), { deep: true })
 </script>

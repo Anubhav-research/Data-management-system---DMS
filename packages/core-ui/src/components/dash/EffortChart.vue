@@ -6,7 +6,7 @@
 //  - Teams: one bubble per team (size = number of IS), with the team's pooled figures (its calls ÷ its working days,
 //    its connected calls ÷ its calls ...). Beside it, how each team's people spread over the four bands - the "why".
 // Hover shows the numbers; a click on a person shows their dashboard, a click on a team opens its people.
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { inrShort } from '../../format.js'
 
 // card: { points: [{ id, name, code, team, raw: { calls, days, ... }, x, y: { <result>: value } }], idle, teams, x, ys }
@@ -61,7 +61,10 @@ function openTeam(t) { team.value = t; view.value = 'people'; picked.value = nul
 
 // ---- drawing: real width; scales fitted to what is shown
 const box = ref(null); const width = ref(800); let ro = null
-onMounted(() => { ro = new ResizeObserver(([e]) => { width.value = Math.max(200, Math.round(e.contentRect.width)) }); ro.observe(box.value) })
+// the box can be missing at mount (shown only with data) or replaced later: observe whichever element is there
+const observeBox = (el, old) => { if (!ro) return; if (old instanceof Element) ro.unobserve(old); if (el instanceof Element) ro.observe(el) }
+onMounted(() => { ro = new ResizeObserver(([e]) => { width.value = Math.max(200, Math.round(e.contentRect.width)) }); observeBox(box.value) })
+watch(box, observeBox, { flush: 'post' })
 onBeforeUnmount(() => ro?.disconnect())
 const H = 320; const PAD = { left: 48, right: 16, top: 26, bottom: 36 }
 function niceRange(vals) {

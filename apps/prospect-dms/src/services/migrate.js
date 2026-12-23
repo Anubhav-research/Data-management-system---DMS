@@ -5,6 +5,8 @@
 //  2. Wording: no "handover" in anything a user reads (activity, notifications).
 import { reactive, toRaw } from 'vue'
 import { useDb } from '@/stores/db'
+import { workEmail } from '@mh/core-ui/meet/settings.js'
+import { EMAIL_TEMPLATES } from '@/data/masters'
 
 const HOUR = 3600000, DAY = 24 * HOUR
 const POOL_ENTRY = /^(Added to the Pool|imported it into the Pool)/
@@ -29,6 +31,65 @@ export function migrateData() {
   { const admins = new Set(db.users.filter((x) => x.role === 'Admin').map((x) => x.id)); const before = db.notifications.length; db.notifications = db.notifications.filter((n) => !(n.code === 'QUIZ' && admins.has(n.to))); changed += before - db.notifications.length }
   // new switch 'WhatsApp: Send Documents' (17 Nov 2026): on for advisors, off for Admin (as the other messaging switches)
   for (const u of db.users) if (u.switches && u.switches.wa_document === undefined) { u.switches.wa_document = u.role !== 'Admin'; changed++ }
+  // Bulk meets (docs/MEETINGS_V3_REPORT.md): monthly_meet becomes bulk_meet_invite_personal / _common, plus the other bulk meet
+  // templates; messages already sent with monthly_meet are renamed by the person's link type
+  if (db.emailTemplates?.some((x) => x.name === 'monthly_meet')) { db.emailTemplates = db.emailTemplates.filter((x) => x.name !== 'monthly_meet'); changed++ }
+  for (const m of [...db.wa, ...db.emails]) if (m.template === 'monthly_meet') {
+    const inv = (db.meetInvites || []).find((i) => i.id === m.meetInviteId)
+    m.template = inv?.linkType === 'common' ? 'bulk_meet_invite_common' : 'bulk_meet_invite_personal'; changed++
+  }
+  // Recording uploads (docs/MEETINGS_V3_REPORT.md, DECISION-MEET-20): 5 GB per file, no length limit
+  if (db.settings?.meetings) { const m = db.settings.meetings; if (m.uploadMaxGb === 2) { m.uploadMaxGb = 5; changed++ } if ('uploadMaxHours' in m) { delete m.uploadMaxHours; changed++ } }
+  // Bulk Meet events (docs/MEETINGS_V3_REPORT.md): every interest becomes the group's Bulk Meet event for that meet. Sources: V1
+  // "Monthly meet" events, V2 interest ticks (on any event or from the right panel), and registrations without a tick.
+  // Registrations, links, messages and attendance stay as they are and point at the new event. Safe to run again.
+  {
+    const meets = new Map((db.meetCache || []).map((m) => [m.meetId, m]))
+    const wants = new Map()
+    const want = (meetId, clientId, by, at, from) => { if (!meetId || !clientId) return; const k = `${meetId}|${clientId}`; if (!wants.has(k)) wants.set(k, { meetId, clientId, by, at, from }) }
+    // a V1 "Monthly meet" event (raw, or already turned into a Call Follow-up by the V2 step) IS the group's Bulk Meet event;
+    // a second one for the same group and meet is closed as merged, so the meet shows once on the calendar
+    for (const e of db.events) {
+      if (e.meeting?.kind === 'monthly') { e.v1Meeting = e.meeting; delete e.meeting; changed++ }
+      const mid = e.v1Meeting?.kind === 'monthly' ? e.v1Meeting.meetId : null
+      if (!mid || e.cancelled || e.type === 'Bulk Meet' || !e.clientId) continue
+      const other = db.events.find((x) => x !== e && x.type === 'Bulk Meet' && x.bulkMeetId === mid && x.clientId === e.clientId && !x.cancelled)
+      if (other) Object.assign(e, { cancelled: true, closedReason: 'Merged into the Bulk Meet event', closedAt: Date.now() })
+      else {
+        const m = meets.get(mid)
+        Object.assign(e, { type: 'Bulk Meet', bulkMeetId: mid, ...(m ? { title: m.topic, start: m.start, end: m.start + m.duration * 60000 } : {}), notifications: [], reminders: [] })
+        delete e.bulkMeetIds
+      }
+      changed++
+    }
+    for (const x of db.$state?.meetInterests || db.meetInterests || []) if (!x.removedAt) want(x.meetId, x.clientId, x.markedBy, x.markedAt, x.eventId) // read the saved state itself
+    for (const e of db.events) {
+      if (!('bulkMeetIds' in e)) continue
+      if (!e.cancelled) for (const mid of e.bulkMeetIds || []) want(mid, e.clientId, e.createdBy, e.createdAt || e.start, e.id)
+      delete e.bulkMeetIds; changed++ // the old event is again just what it was (a Call Follow-up stays a plain follow-up)
+    }
+    for (const i of db.meetInvites || []) if (i.state !== 'cancelled') want(i.meetId, i.clientId, i.invitedBy, i.invitedAt, i.eventId)
+    for (const w of wants.values()) {
+      let e = db.events.find((x) => x.type === 'Bulk Meet' && x.bulkMeetId === w.meetId && x.clientId === w.clientId && !x.cancelled)
+      if (!e) {
+        const m = meets.get(w.meetId); const start = m?.start ?? db.events.find((x) => x.id === w.from)?.start ?? w.at
+        e = { id: db.nextId('EV'), type: 'Bulk Meet', bulkMeetId: w.meetId, title: m?.topic || 'Bulk meet', allDay: false, start, end: start + (m?.duration || 60) * 60000,
+          clientId: w.clientId, clientNames: [], attendees: [w.by].filter(Boolean), createdBy: w.by || null, createdAt: w.at || start, description: 'Added from an earlier interest tick', notifications: [], reminders: [] }
+        db.events.push(e); changed++
+      }
+      for (const i of db.meetInvites || []) if (i.meetId === w.meetId && i.clientId === w.clientId && i.eventId !== e.id) { i.eventId = e.id; changed++ }
+    }
+    if (db.$state && 'meetInterests' in db.$state) { delete db.$state.meetInterests; changed++ }
+  }
+  // Meetings (3 Dec 2026): the meeting email templates, once
+  for (const t of EMAIL_TEMPLATES.filter((x) => x.meeting)) if (db.emailTemplates && !db.emailTemplates.some((x) => x.name === t.name)) { db.emailTemplates.push({ id: db.nextId('ET'), ...t, enabled: true }); changed++ }
+  // Meetings (3 Dec 2026): two new switches and a work email for every user (docs/MEETINGS_V3_REPORT.md, DECISION-MEET-V1-25)
+  for (const u of db.users) {
+    if (u.switches && u.switches.create_meeting_link === undefined) { u.switches.create_meeting_link = true; changed++ }
+    // Bulk meets (docs/MEETINGS_V3_REPORT.md): creating a meet is fixed to Admin in Prospect DMS; the switch is gone
+    if (u.switches && 'create_monthly_meet' in u.switches) { delete u.switches.create_monthly_meet; changed++ }
+    if (!u.email) { u.email = workEmail(u.name); changed++ }
+  }
   const byClient = new Map()
   for (const a of db.activities) { if (!byClient.has(a.clientId)) byClient.set(a.clientId, []); byClient.get(a.clientId).push(a) }
   const add = (c, at, actor, text) => { db.activities.push({ id: db.nextId('A'), clientId: c.id, at, actor, type: 'stage', text }); changed++ }

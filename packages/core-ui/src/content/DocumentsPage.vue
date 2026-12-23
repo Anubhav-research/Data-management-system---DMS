@@ -5,14 +5,15 @@
 //   right  - the open folder: sub-folders, then files; or, while searching, matches from every folder with their path
 //   a file - click to preview; "Copy" puts it on the DMS clipboard -> paste in a client's WhatsApp chat in the DMS -> Send;
 //            Download is always there too
-//   Admin  - New Folder, Upload (button or drop files on the page), Edit / Move / Audience / Delete.
+//   Admin  - New Folder, Upload (button or drop files on the page), Edit / Move / Audience / Replace file / Delete.
 //            Every item has an audience (All teams, B2C only, B2B only); a website shows only what fits its team.
 import { ref, computed, onMounted, watch } from 'vue'
 import { Button, TextInput, Dropdown, Dialog, FormControl, Tooltip, toast, dialog } from 'frappe-ui'
 import DocIcon from './DocIcon.vue'
 import DocPreview from './DocPreview.vue'
 import HeaderTools from './HeaderTools.vue'
-import { copiedToast, library, loadLibrary, api, copyDoc, copiedDoc, download, readFile, folderPath, fmtSize, kindOf, KIND_LABEL, AUDIENCE, audienceShort } from './hub.js'
+import { copiedToast, library, loadLibrary, api, copyDoc, copiedDoc, download, readFile, folderPath, fmtSize, kindOf, KIND_LABEL, AUDIENCE, audienceShort, maxFileBytes } from './hub.js'
+import { useRoute, useRouter } from 'vue-router'
 import { fmtDate } from '../format.js'
 
 const RECENT = '__recent'; const RECENT_DAYS = 30
@@ -99,7 +100,7 @@ function startUpload(fileList) {
   const list = [...fileList]; if (!list.length) return
   const folderId = current.value && current.value !== RECENT ? current.value : null
   const aud = folders.value.find((f) => f.id === folderId)?.audience || 'All'
-  up.value = { open: true, folderId, busy: false, items: list.map((file) => ({ file, name: file.name, description: '', audience: aud, error: file.size > 10 * 1024 * 1024 ? 'Larger than 10 MB' : '' })) }
+  up.value = { open: true, folderId, busy: false, items: list.map((file) => ({ file, name: file.name, description: '', audience: aud, error: file.size > maxFileBytes(file.name) ? `Larger than ${maxFileBytes(file.name) / 1024 / 1024} MB` : '' })) }
 }
 async function doUpload() {
   const u = up.value; if (!u.folderId) return toast.error('Choose a folder.')
@@ -127,13 +128,32 @@ function deleteDoc(d) {
   dialog.confirm({ title: `Delete "${d.name}"?`, message: 'It disappears from the Document Repository in every DMS. Copies already sent to clients stay in their chats.', confirmLabel: 'Delete', theme: 'red',
     onConfirm: async () => { try { await api.deleteDoc(d.id); toast.success('Document deleted') } catch (e) { toast.error(e.message) } } })
 }
+// ---- Admin: replace the file (14 Dec 2026), e.g. a meet recording edited and uploaded again. Same document, so every link
+// to it (a meet, a notification, the dashboard) opens the new version.
+const replaceInput = ref(null); const replacing = ref(null)
+function pickReplacement(d) { replacing.value = d; replaceInput.value?.click() }
+async function doReplace(file) {
+  const d = replacing.value; replacing.value = null; if (!d || !file) return
+  if (file.size > maxFileBytes(file.name)) return toast.error(`The file is larger than ${maxFileBytes(file.name) / 1024 / 1024} MB.`)
+  const t = toast.loading ? toast.loading(`Uploading ${file.name}…`) : null
+  try { const f = await readFile(file); await api.updateDoc(d.id, { data: f.data, fileName: file.name }); toast.success(`"${d.name}" replaced with the new file`) } catch (e) { toast.error(e.message) } finally { if (t && toast.dismiss) toast.dismiss(t) }
+}
 // Admin only (clicking the row already opens the preview, so nobody else needs a menu)
 const docMenu = (d) => [
   { label: 'Edit / Move / Audience', icon: 'lucide-pencil', onClick: () => editDoc(d) },
+  { label: 'Replace file', icon: 'lucide-upload', onClick: () => pickReplacement(d) },
   { label: 'Delete', icon: 'lucide-trash-2', theme: 'red', onClick: () => deleteDoc(d) },
 ]
 
-onMounted(loadLibrary)
+// ?doc=<id>: open one document (a notification, the dashboard's "Watch recording"): its folder, then its preview
+const route = useRoute(); const router = useRouter()
+onMounted(async () => {
+  await loadLibrary()
+  const id = route.query.doc; if (!id) return
+  const d = docs.value.find((x) => x.id === id)
+  if (d) { current.value = d.folderId; openPreview(d) } else toast.error('This document is not available to you.')
+  router.replace({ query: { ...route.query, doc: undefined } })
+})
 watch(q, (v) => { if (v && current.value === RECENT) current.value = null })
 const audTone = { B2C: 'bg-surface-blue-1 text-ink-blue-7', B2B: 'bg-surface-violet-1 text-ink-violet-7', All: 'bg-surface-gray-2 text-ink-gray-6' }
 </script>
@@ -157,6 +177,7 @@ const audTone = { B2C: 'bg-surface-blue-1 text-ink-blue-7', B2B: 'bg-surface-vio
         <Button label="New Folder" icon-left="lucide-folder-plus" data-testid="new-folder" @click="newFolder" />
         <Button variant="solid" label="Upload" icon-left="lucide-upload" data-testid="upload" @click="pickFiles" />
         <input ref="fileInput" type="file" multiple class="hidden" data-testid="upload-input" @change="startUpload($event.target.files); $event.target.value = ''" />
+        <input ref="replaceInput" type="file" class="hidden" data-testid="replace-input" @change="doReplace($event.target.files[0]); $event.target.value = ''" />
         <span class="mx-1 h-5 w-px bg-outline-gray-2" />
         <HeaderTools />
       </div>
@@ -298,7 +319,7 @@ const audTone = { B2C: 'bg-surface-blue-1 text-ink-blue-7', B2B: 'bg-surface-vio
           </div>
           <FormControl v-model="it.description" placeholder="Short description: what is it, when to send it (helps search)" :disabled="it.done" data-testid="upload-desc" />
         </div>
-        <p class="text-xs text-ink-gray-5">Published once, shown in every DMS website of the chosen audience. Up to 10 MB a file.</p>
+        <p class="text-xs text-ink-gray-5">Published once, shown in every DMS website of the chosen audience. Up to 10 MB a file; audio and video up to 100 MB.</p>
       </div>
       <template #actions>
         <div class="flex justify-end gap-2"><Button label="Cancel" :disabled="up.busy" @click="up.open = false" /><Button variant="solid" :loading="up.busy" :label="`Upload ${up.items.filter((x) => !x.done && !x.error).length || ''}`" :disabled="!up.folderId || !up.items.some((x) => !x.done && !x.error)" data-testid="upload-save" @click="doUpload" /></div>

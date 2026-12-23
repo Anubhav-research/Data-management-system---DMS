@@ -45,25 +45,25 @@ const drawn = (c) => c.segments.filter((s) => (s.value || 0) > 0)
 </script>
 <template>
   <div>
-    <div v-if="legend.length || average != null" class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-gray-6">
-      <span v-for="(l, i) in legend" :key="l.label" class="flex items-center gap-1.5"><span class="size-2.5 rounded-[3px]" :style="{ background: toneColor(l.tone, i) }" />{{ l.label }}</span>
-      <span v-if="average != null" class="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span class="flex items-center gap-1.5"><span class="w-4 border-t-[1.5px] border-dashed" style="border-color: var(--viz-muted)" />Avg <b class="font-semibold tabular-nums text-ink-gray-8">{{ fmt(average) }}</b> / {{ per }}</span>
-        <span v-if="best" class="flex items-center gap-1"><span class="lucide-trophy size-3 text-ink-gray-5" />Best <b class="font-semibold text-ink-gray-8">{{ best.title || best.label }}</b> · <b class="font-semibold tabular-nums text-ink-gray-8">{{ fmt(total(best)) }}</b></span>
+    <div v-if="legend.length || average != null" class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs dv-muted">
+      <span v-for="(l, i) in legend" :key="l.label" class="flex items-center gap-1.5"><span class="size-2 rounded-full" :style="{ background: toneColor(l.tone, i) }" />{{ l.label }}</span>
+      <span v-if="average != null" class="ml-auto flex flex-wrap items-center gap-1.5">
+        <span class="inline-flex h-6 items-center gap-1.5 rounded-full px-2.5" style="background: var(--dv-line)"><span class="w-3.5 border-t-[1.5px] border-dashed" style="border-color: var(--dv-faint)" />Avg <b class="font-semibold dv-num dv-ink">{{ fmt(average) }}</b> / {{ per }}</span>
+        <span v-if="best" class="inline-flex h-6 items-center gap-1 rounded-full px-2.5" style="background: var(--dv-line)"><span class="lucide-trophy size-3 dv-faint" />Best <b class="font-semibold dv-ink">{{ best.title || best.label }}</b> · <b class="font-semibold dv-num dv-ink">{{ fmt(total(best)) }}</b></span>
       </span>
     </div>
     <div class="flex gap-2">
       <!-- number scale -->
-      <div class="relative w-9 shrink-0 text-right text-[10px] tabular-nums text-ink-gray-5" :style="{ height: `${height}px` }" aria-hidden="true">
+      <div class="relative w-9 shrink-0 text-right text-[11px] tabular-nums dv-faint" :style="{ height: `${height}px` }" aria-hidden="true">
         <span v-for="t in scale.ticks" :key="t" class="absolute right-0 -translate-y-1/2 leading-none" :style="{ top: `${TOP + plot - px(t)}px` }" data-testid="dash-axis-tick">{{ tick(t) }}</span>
       </div>
       <div class="relative min-w-0 flex-1" @mouseleave="hover = null">
         <!-- guide lines: solid hairlines, the baseline one step stronger -->
-        <div v-for="t in scale.ticks" :key="t" class="pointer-events-none absolute inset-x-0 h-px" :style="{ top: `${TOP + plot - px(t)}px`, background: t ? 'var(--viz-grid)' : 'var(--viz-axis)' }" />
+        <div v-for="t in scale.ticks" :key="t" class="pointer-events-none absolute inset-x-0 h-px" :style="{ top: `${TOP + plot - px(t)}px`, background: t ? 'var(--dv-line)' : 'var(--dv-border)' }" />
         <!-- the average of the finished days (a reference line, so dashed) -->
-        <div v-if="average != null" class="pointer-events-none absolute inset-x-0 z-[1] border-t-[1.5px] border-dashed" :style="{ top: `${TOP + plot - px(average)}px`, borderColor: 'var(--viz-muted)' }" data-testid="dash-col-avg" />
+        <div v-if="average != null" class="pointer-events-none absolute inset-x-0 z-[1] border-t-[1.5px] border-dashed" :style="{ top: `${TOP + plot - px(average)}px`, borderColor: 'var(--dv-faint)' }" data-testid="dash-col-avg" />
         <div class="relative flex items-end" :style="{ height: `${height}px` }">
-          <div v-for="(c, i) in columns" :key="c.key" class="flex h-full min-w-0 flex-1 flex-col items-center justify-end rounded-t-md transition-colors" :class="hover === i && 'bg-surface-gray-1'" @mouseenter="hover = i">
+          <div v-for="(c, i) in columns" :key="c.key" class="flex h-full min-w-0 flex-1 flex-col items-center justify-end rounded-t-md transition-colors" :style="{ opacity: hover == null || hover === i ? 1 : 0.45 }" style="transition: opacity 0.14s ease" @mouseenter="hover = i">
             <div class="flex w-[62%] max-w-[24px] flex-col-reverse gap-[2px]" :class="c.partial && 'opacity-70'">
               <component :is="clickable(s) ? 'button' : 'div'" v-for="(s, si) in drawn(c)" :key="s.key" type="button" class="block w-full transition-[filter] hover:brightness-110"
                 :class="[si === drawn(c).length - 1 && 'rounded-t-[4px]', c.partial && 'dash-stripes']"
@@ -73,7 +73,7 @@ const drawn = (c) => c.segments.filter((s) => (s.value || 0) > 0)
           </div>
         </div>
         <!-- the hover card -->
-        <div v-if="hover != null && columns[hover]" class="pointer-events-none absolute top-0 z-10 w-52 rounded-xl border bg-surface-modal px-3 py-2.5 text-xs shadow-xl" :style="{ left: tipLeft(hover) }" data-testid="dash-col-tip">
+        <div v-if="hover != null && columns[hover]" class="dv-pop pointer-events-none absolute top-0 z-10 w-52 px-3 py-2.5 text-xs" :style="{ left: tipLeft(hover) }" data-testid="dash-col-tip">
           <div class="mb-1.5 flex items-center justify-between font-semibold text-ink-gray-9">{{ columns[hover].title || columns[hover].label }}<span v-if="columns[hover].partial" class="rounded-full bg-surface-gray-2 px-1.5 py-px text-[10px] font-medium text-ink-gray-6">so far</span></div>
           <div v-for="(s, i) in columns[hover].segments" :key="s.key" class="flex items-center gap-2 py-0.5">
             <span class="size-2.5 shrink-0 rounded-[3px]" :style="{ background: toneColor(s.tone || 'dark', i) }" /><span class="flex-1 text-ink-gray-7">{{ segLabel(s, i) }}</span><b class="font-semibold tabular-nums text-ink-gray-9">{{ fmt(s.value || 0) }}</b>
@@ -83,7 +83,7 @@ const drawn = (c) => c.segments.filter((s) => (s.value || 0) > 0)
           <div v-if="columns[hover].segments.some(clickable)" class="mt-1.5 text-[10.5px] text-ink-gray-5">Click a part to open its records</div>
         </div>
         <div class="mt-1.5 flex">
-          <span v-for="(c, i) in columns" :key="c.key" class="min-w-0 flex-1 overflow-visible whitespace-nowrap text-center text-[10px]" :class="c.partial ? 'font-semibold text-ink-gray-8' : 'text-ink-gray-5'">{{ c.partial && per === 'day' ? 'Today' : i % every === 0 ? c.label : '' }}</span>
+          <span v-for="(c, i) in columns" :key="c.key" class="min-w-0 flex-1 overflow-visible whitespace-nowrap text-center text-[11px]" :class="c.partial || hover === i ? 'font-semibold dv-ink' : 'dv-faint'">{{ hover === i ? c.label : c.partial && per === 'day' ? 'Today' : i % every === 0 ? c.label : '' }}</span>
         </div>
       </div>
     </div>

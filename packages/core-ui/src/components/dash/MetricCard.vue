@@ -4,10 +4,10 @@
 //   figures - a few numbers as tiles (an icon, the change vs the previous period, status colours per §2.5)
 //   steps   - a path from left to right (first call to deal), each step's share of the step before it
 //   bars    - ranked bars, one per group (outcome, product, template, source ...); the count opens that group
-//   donut   - a share of a whole with a few parts (DonutChart)
+//   donut   - a share of a whole with a few parts (ProportionBlocks)
 //   columns - a column chart, e.g. calls per day (ColumnChart)
 //   heatmap - weekday × hour, coloured by connect rate or by calls (HeatmapChart)
-//   gauge   - a rate against its target (GaugeChart)
+//   gauge   - a rate against its target: the figure and a pill
 //   table   - one row per person, A–Z, no sorting by numbers, totals at the bottom (§2.4)
 //   list    - a short list of records
 //   actions - "Focus today": things to act on (ActionList)
@@ -19,11 +19,11 @@ import { ref, computed } from 'vue'
 import ActionList from './ActionList.vue'
 import ColumnChart from './ColumnChart.vue'
 import BarList from './BarList.vue'
-import DonutChart from './DonutChart.vue'
 import TableCell from './TableCell.vue'
 import EffortChart from './EffortChart.vue'
 import HeatmapChart from './HeatmapChart.vue'
-import GaugeChart from './GaugeChart.vue'
+import ProportionBlocks from './ProportionBlocks.vue'
+import Pill from './Pill.vue'
 import { Tooltip, TextInput } from 'frappe-ui'
 import { inrShort, fmtTalk } from '../../format.js'
 import { cat } from '../../dash/tones.js'
@@ -81,17 +81,19 @@ const tid = (it, i) => `dash-${props.card.key}-${it.key ?? i}`
 const ratio = (i) => { const pa = props.card.items[i - 1]; const pb = props.card.items[i]; if (!pa?.unit || pa.unit !== pb?.unit) return null; const a = Number(pa.value); const b = Number(pb.value); return a && !Number.isNaN(b) ? Math.round((b / a) * 1000) / 10 : null }
 </script>
 <template>
-  <section class="dash-card flex min-w-0 flex-col border bg-surface-base" :data-testid="`dash-card-${card.key}`">
-    <header class="flex items-start justify-between gap-2 px-5 pt-4">
+  <section class="dv-card flex min-w-0 flex-col !p-0" :data-testid="`dash-card-${card.key}`">
+    <header class="flex min-h-[48px] items-start justify-between gap-2 px-5 pt-5">
       <div class="min-w-0">
-        <h3 class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] font-semibold text-ink-gray-9">
-          <span v-if="card.icon" class="flex size-6 items-center justify-center rounded-md" style="background: var(--viz-accent-wash); color: var(--viz-accent)"><span :class="card.icon" class="size-3.5" /></span>{{ card.title }}
-          <span v-if="card.count != null" class="rounded-full bg-surface-gray-2 px-1.5 text-xs font-medium tabular-nums text-ink-gray-7">{{ card.count }}</span>
-          <span v-if="card.site" class="inline-flex items-center gap-1 rounded-full border px-2 py-px text-[10.5px] font-medium text-ink-gray-6"><span class="size-1.5 rounded-full" :style="{ background: SITE[card.site].color }" />{{ SITE[card.site].label }}</span>
-          <span v-if="card.badge" class="rounded-full bg-surface-gray-2 px-2 py-px text-[10.5px] font-medium text-ink-gray-6">{{ card.badge }}</span>
+        <h3 class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px] font-semibold leading-5 dv-ink">
+          <span v-if="card.icon" :class="card.icon" class="size-4 dv-muted" aria-hidden="true" />{{ card.title }}
+          <span v-if="card.count != null" class="rounded-full px-1.5 text-xs font-medium dv-num" style="background: var(--dv-line); color: var(--dv-ink-2)">{{ card.count }}</span>
+          <span v-if="card.site" class="inline-flex h-5 items-center gap-1 rounded-full px-2 text-[11px] font-medium" style="background: var(--dv-line); color: var(--dv-muted)"><span class="size-1.5 rounded-full" :style="{ background: SITE[card.site].color }" />{{ SITE[card.site].label }}</span>
+          <span v-if="card.badge" class="inline-flex h-5 items-center rounded-full px-2 text-[11px] font-medium" style="background: var(--dv-line); color: var(--dv-muted)">{{ card.badge }}</span>
         </h3>
-        <p v-if="card.sub" class="mt-0.5 text-xs text-ink-gray-5">{{ card.sub }}</p>
+        <p v-if="card.sub" class="mt-0.5 text-xs dv-muted">{{ card.sub }}</p>
       </div>
+      <!-- a card can carry one action next to its title (e.g. Meetings: "Watch recording", docs/MEETINGS_V3_REPORT.md) -->
+      <button v-if="card.action" type="button" class="ml-auto inline-flex shrink-0 items-center gap-1 rounded-4 px-2 py-0.5 text-sm text-ink-gray-8 hover:bg-surface-gray-2" data-testid="dash-card-action" @click="emit('open', card.action.drill, $event)"><span v-if="card.action.icon" :class="card.action.icon" class="size-3.5" />{{ card.action.label }}</button>
       <Tooltip v-if="card.info" :text="card.info" placement="top">
         <button type="button" class="flex size-6 shrink-0 items-center justify-center rounded-full text-ink-gray-4 hover:bg-surface-gray-2 hover:text-ink-gray-8" :aria-label="`About: ${card.info}`" data-testid="dash-info">
           <span class="lucide-info size-4" />
@@ -99,12 +101,19 @@ const ratio = (i) => { const pa = props.card.items[i - 1]; const pb = props.card
       </Tooltip>
     </header>
 
-    <div class="min-h-0 flex-1 px-5 pb-5 pt-3" :class="card.kind === 'actions' && 'dms-scroll overflow-y-auto'">
+    <div class="min-h-0 flex-1 px-5 pb-5 pt-4" :class="card.kind === 'actions' && 'dms-scroll overflow-y-auto'">
       <ActionList v-if="card.kind === 'actions'" :items="card.items" @open="(d, e) => emit('open', d, e)" />
       <EffortChart v-else-if="card.kind === 'effort'" :card="card" @scope="(id) => emit('scope', id)" />
       <ColumnChart v-else-if="card.kind === 'columns'" :columns="card.columns" :legend="card.legend || []" :height="card.height || 150" :unit="card.unit || ''" :avg="!!card.avg" :per="card.per || 'day'" @open="(d, e) => emit('open', d, e)" />
       <HeatmapChart v-else-if="card.kind === 'heatmap'" :card="card" @open="(d, e) => emit('open', d, e)" />
-      <GaugeChart v-else-if="card.kind === 'gauge'" :card="card" @open="(d, e) => emit('open', d, e)" />
+      <!-- a rate against its benchmark: the figure and a pill (no gauge, DV-08) -->
+      <div v-else-if="card.kind === 'gauge'" data-testid="dash-rate">
+        <div class="flex flex-wrap items-center gap-2">
+          <component :is="clickable(card) ? 'button' : 'span'" type="button" class="dv-drill text-[28px] font-semibold leading-8 dv-num" :style="{ color: card.value != null && card.value >= (card.target ?? 75) ? 'var(--dv-green)' : 'var(--dv-ink)' }" @click="open(card, $event)">{{ card.value == null ? '–' : `${card.value}%` }}</component>
+          <Pill v-if="card.value != null" :tone="card.value >= (card.target ?? 75) ? 'green' : 'gray'">{{ card.value >= (card.target ?? 75) ? `${card.target ?? 75}% or more` : `Below ${card.target ?? 75}%` }}</Pill>
+        </div>
+        <p v-if="card.label" class="mt-2 text-xs dv-muted">{{ card.label }}</p>
+      </div>
       <template v-else-if="card.kind === 'choice'">
         <div class="mb-4 inline-flex max-w-full overflow-x-auto rounded-lg bg-surface-gray-2 p-0.5" role="tablist">
           <button v-for="(c, i) in card.choices" :key="c.label" type="button" role="tab" :aria-selected="pickIx === i" class="whitespace-nowrap rounded-md px-3 py-1 text-xs"
@@ -115,9 +124,10 @@ const ratio = (i) => { const pa = props.card.items[i - 1]; const pb = props.card
             :class="variantIx === i ? 'border-outline-gray-4 bg-surface-gray-2 font-medium text-ink-gray-9' : 'text-ink-gray-6 hover:bg-surface-gray-1'" :data-testid="`dash-variant-${card.key}-${i}`" @click="variantIx = i">{{ v.label }}</button>
         </div>
         <BarList v-if="chosen.kind === 'bars'" :items="barItems(chosen.items)" :legend="chosen.legend || []" :empty="chosen.empty" :tone="chosen.tone" @open="(d, e) => emit('open', d, e)" />
-        <DonutChart v-else-if="chosen.kind === 'donut'" :slices="chosen.items" :caption="chosen.caption" :empty="chosen.empty" @open="(d, e) => emit('open', d, e)" />
+        <ProportionBlocks v-else-if="chosen.kind === 'donut' && chosen.items.some((x) => x.value)" :items="chosen.items.map((x, i) => ({ ...x, key: String(x.key ?? i) }))" :height="48" :label="chosen.label" @open="(d, e) => emit('open', d, e)" />
+        <p v-else-if="chosen.kind === 'donut'" class="text-[13px] dv-muted">{{ chosen.empty || 'Nothing in this period.' }}</p>
         <div v-else class="grid gap-2" :style="{ gridTemplateColumns: `repeat(${Math.min(chosen.items.length, card.cols || 3)}, minmax(0, 1fr))` }">
-          <component :is="clickable(it) ? 'button' : 'div'" v-for="(it, i) in chosen.items" :key="it.key ?? i" type="button" class="min-w-0 rounded-xl bg-surface-gray-1 px-3 py-2.5 text-left" :class="clickable(it) && 'hover:bg-surface-gray-2'"
+          <component :is="clickable(it) ? 'button' : 'div'" v-for="(it, i) in chosen.items" :key="it.key ?? i" type="button" class="min-w-0 rounded-[10px] bg-[var(--dv-page)] px-3 py-2.5 text-left" :class="clickable(it) && 'hover:bg-[var(--dv-line)]'"
             :data-testid="tid(it, i)" :data-count="clickable(it) ? it.listCount ?? it.value : undefined" @click="open(it, $event)">
             <div class="text-xs leading-tight text-ink-gray-6">{{ it.label }}</div>
             <div class="dash-num mt-1 text-xl font-semibold text-ink-gray-9" data-value>{{ show(it.value, it.fmt) }}</div>
@@ -129,7 +139,7 @@ const ratio = (i) => { const pa = props.card.items[i - 1]; const pb = props.card
            second's share of the first (counts in the period, not the same people) -->
       <ol v-else-if="card.kind === 'steps'" class="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:gap-x-11 lg:[grid-template-columns:repeat(var(--steps),minmax(0,1fr))]" :style="{ '--steps': card.items.length }">
         <li v-for="(it, i) in card.items" :key="it.key" class="relative min-w-0">
-          <component :is="clickable(it) ? 'button' : 'div'" type="button" class="group relative flex h-full w-full flex-col overflow-hidden rounded-xl border bg-surface-base px-4 pb-3.5 pt-4 text-left transition-all"
+          <component :is="clickable(it) ? 'button' : 'div'" type="button" class="group relative flex h-full w-full flex-col overflow-hidden rounded-[10px] border bg-[var(--dv-card)] px-4 pb-3.5 pt-4 text-left transition-all"
             :class="clickable(it) && 'hover:-translate-y-0.5 hover:border-outline-gray-3 hover:shadow-md'" :data-testid="tid(it, i)" :data-count="clickable(it) ? it.listCount ?? it.value : undefined" @click="open(it, $event)">
             <span class="absolute inset-x-0 top-0 h-[3px]" :style="{ background: SITE[it.site]?.color || 'var(--viz-accent)' }" aria-hidden="true" />
             <span class="flex items-center gap-2 text-xs font-medium text-ink-gray-6">
@@ -146,7 +156,7 @@ const ratio = (i) => { const pa = props.card.items[i - 1]; const pb = props.card
       <!-- figures: number tiles -->
       <div v-else-if="card.kind === 'figures'" class="grid gap-2.5" :style="{ gridTemplateColumns: `repeat(${Math.min(card.items.length, card.cols || 3)}, minmax(0, 1fr))` }">
         <component :is="clickable(it) ? 'button' : 'div'" v-for="(it, i) in card.items" :key="it.key ?? i" type="button"
-          class="group relative min-w-0 overflow-hidden rounded-xl bg-surface-gray-1 px-3.5 py-3 text-left transition-colors" :class="clickable(it) && 'hover:bg-surface-gray-2'"
+          class="group relative min-w-0 overflow-hidden rounded-[10px] bg-[var(--dv-page)] px-3.5 py-3 text-left transition-colors" :class="clickable(it) && 'hover:bg-[var(--dv-line)]'"
           :data-testid="tid(it, i)" :data-count="clickable(it) && (!it.fmt || it.fmt === 'n') ? it.listCount ?? it.value : undefined" :data-tone="it.tone || undefined" @click="open(it, $event)">
           <span v-if="it.tone === 'amber' || it.tone === 'red'" class="absolute inset-y-0 left-0 w-[3px]" :style="{ background: it.tone === 'red' ? 'var(--viz-crit)' : 'var(--viz-warn)' }" aria-hidden="true" />
           <div class="flex items-start justify-between gap-2">
@@ -155,9 +165,9 @@ const ratio = (i) => { const pa = props.card.items[i - 1]; const pb = props.card
           </div>
           <div class="mt-1 flex flex-wrap items-baseline gap-x-1.5">
             <span class="dash-num text-2xl font-semibold" :class="TONE[it.tone] || 'text-ink-gray-9'" data-value>{{ show(it.value, it.fmt) }}</span>
-            <span v-if="it.delta != null" class="flex items-center gap-0.5 text-xs font-medium tabular-nums" :title="caption"
-              :class="good(it) === null ? 'text-ink-gray-5' : good(it) ? 'text-ink-green-7' : 'text-ink-red-6'">
-              <span :class="it.delta > 0 ? 'lucide-arrow-up' : it.delta < 0 ? 'lucide-arrow-down' : 'lucide-minus'" class="size-3" />{{ Math.abs(it.delta) }}%
+            <span v-if="it.delta != null" class="inline-flex h-5 items-center gap-0.5 rounded-full px-1.5 text-[11px] font-medium dv-num" :title="caption"
+              :style="good(it) === null ? { background: 'var(--dv-gray-wash)', color: 'var(--dv-gray)' } : good(it) ? { background: 'var(--dv-green-wash)', color: 'var(--dv-green)' } : { background: 'var(--dv-red-wash)', color: 'var(--dv-red)' }">
+              <span :class="it.delta > 0 ? 'lucide-arrow-up-right' : it.delta < 0 ? 'lucide-arrow-down-right' : 'lucide-minus'" class="size-3" />{{ Math.abs(it.delta) }}%
             </span>
           </div>
           <div v-if="it.sub" class="mt-0.5 flex items-center gap-1 truncate text-xs text-ink-gray-5"><span v-if="it.site" class="size-1.5 shrink-0 rounded-full" :style="{ background: SITE[it.site].color }" />{{ it.sub }}</div>
@@ -170,7 +180,11 @@ const ratio = (i) => { const pa = props.card.items[i - 1]; const pb = props.card
         <BarList :items="barItems(card.items.filter((it) => hit({ name: it.label, code: it.code })))" :legend="card.legend || []" :empty="card.empty" :tone="card.tone" @open="(d, e) => emit('open', d, e)" />
       </div>
       <!-- donut -->
-      <DonutChart v-else-if="card.kind === 'donut'" :slices="card.items" :caption="card.caption" :empty="card.empty" @open="(d, e) => emit('open', d, e)" />
+      <!-- a share of a whole: proportion blocks (no donut, DV-08) -->
+      <template v-else-if="card.kind === 'donut'">
+        <ProportionBlocks v-if="card.items.some((x) => x.value)" :items="card.items.map((x, i) => ({ ...x, key: String(x.key ?? i) }))" :height="56" :label="card.title" @open="(d, e) => emit('open', d, e)" />
+        <p v-else class="text-[13px] dv-muted">{{ card.empty || 'Nothing in this period.' }}</p>
+      </template>
 
       <!-- list of records -->
       <div v-else-if="card.kind === 'list'" class="divide-y">

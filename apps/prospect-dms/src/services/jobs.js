@@ -1,5 +1,6 @@
 // Background jobs of Prospect DMS while a browser has it open (simulating the server-side workers):
 // flow switches, the F1 outbox, the F2 family log, self-registrations on the platform (DECISION-21), F4 busy blocks.
+import { demoOffset } from './demoClock'
 import { useDb } from '@/stores/db'
 import { now } from '@/utils/format'
 import { refreshSwitches } from './bridge'
@@ -10,6 +11,8 @@ import { publishBusy } from './busy'
 import { notify } from './notify'
 import { fullName, runClocks, familyReminders } from './lifecycle'
 import { workableMembers, normalize } from './family'
+import { refreshMeets, pullMeetingData, publishDirectory, runBulkJobs, runLiveNudges } from './meetings'
+import { runJobs as runBroadcastJobs } from './broadcasts'
 
 const db = () => useDb()
 const running = {}
@@ -49,12 +52,18 @@ export function startBackgroundJobs() {
   every('familyLog', 10000, pullFamilyLog, 2500)
   every('registrations', 15000, pullRegistrations, 3500)
   every('busy', 60000, publishBusy, 5000)
+  every('meets', 60000, refreshMeets, 4000) // the company's bulk meets and settings: new, moved or cancelled (docs/MEETINGS_V3_REPORT.md)
+  every('meetDirectory', 300000, publishDirectory, 6000) // this website's employees for "Who can invite" (no client data)
+  every('bulkSchedule', 60000, runBulkJobs, 8000) // each meet's reminders and automatic client messages, then the counts (docs/MEETINGS_V3_REPORT.md)
+  every('liveNudge', 60000, runLiveNudges, 10000) // a running meet: tell each IS who has not joined, 10 minutes in (9 Dec 2026)
+  every('broadcasts', 3000, runBroadcastJobs, 7000) // broadcasts: send what is due (in the send window), move message statuses, replies, waiting requests
+  every('meetPulls', 60000, pullMeetingData, 9000) // attendance and recordings after meetings; the missing-recording reminder (§6, §8)
 }
 
 /** "Run daily jobs" on the Data Boundary page (demo): clocks, Pool family-number scan, 12-month family reminders,
  *  the family log, a forced F4 refresh and the outbox. */
 export async function runDailyJobs() {
-  runClocks()
+  if (!demoOffset.value) runClocks() // not while the demo clock is moved (Pool moves stay on real time)
   for (const u of db().users) familyReminders(u.id)
   const f2 = await pullFamilyLog()
   const f4 = await publishBusy(true)

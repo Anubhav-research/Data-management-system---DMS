@@ -2,16 +2,22 @@
 // Client record (D03 §2; GEN-012, GEN-013; X04 STAGE_TAB_AVAILABILITY; Fig 5234, 8474, 13881).
 // Trail shows the client's CURRENT stage. Convert on Pool/Prospect/Lead only. Deals tab only on Investor.
 // Fresh view (POOL-016): after a return to Pool, history before `freshViewAfter` is hidden from non-Admin users.
+import RecordTags from '@/components/tags/RecordTags.vue'
+import TagPill from '@mh/core-ui/components/TagPill.vue'
+import { tagsOf, canTag } from '@/services/tags'
 import { initials } from '@/utils/format'
 import { computed, watch, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Button } from 'frappe-ui'
+import { Button, Dropdown } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { STAGE_MODULE, STAGE_ROUTE } from '@/data/masters'
-import { canActOn, isAdmin, isSupervisor, visibleUserIds } from '@/services/access'
+import { canActOn, canOpenClient, isAdmin, isSupervisor } from '@/services/access'
 import { clientName } from '@/services/lifecycle'
 import PageHeader from '@/components/PageHeader.vue'
 import RecordSidePanel from '@/components/record/RecordSidePanel.vue'
+import AddToListDialog from '@/components/broadcast/AddToListDialog.vue'
+import { canAddFromRecord } from '@/services/broadcasts'
+import { addedToast } from '@/composables/useBroadcastAdd'
 import ActivityTab from '@/components/record/ActivityTab.vue'
 import EmailsTab from '@/components/record/EmailsTab.vue'
 import DataTab from '@/components/record/DataTab.vue'
@@ -29,12 +35,7 @@ const client = computed(() => db.clientById(props.id))
 route.meta.stage = client.value?.stage
 
 // Visibility: owner + downline + Admin; Pool records: batch holder, Admin, or supervisors of the holder.
-const visible = computed(() => {
-  const c = client.value; if (!c) return false
-  if (isAdmin()) return true
-  if (['Unassigned', 'Junk'].includes(c.stage)) return false
-  return visibleUserIds().includes(c.assignedTo)
-})
+const visible = computed(() => canOpenClient(client.value))
 const readonly = computed(() => !canActOn(client.value))
 const since = computed(() => (isAdmin() ? 0 : client.value?.freshViewAfter || 0))
 
@@ -51,7 +52,8 @@ const TABS = [
 ]
 const tabs = computed(() => TABS.filter((t) => !t.investorOnly || client.value?.stage === 'Investor'))
 const active = computed({
-  get: () => (tabs.value.some((t) => t.value === route.query.tab) ? route.query.tab : 'activity'),
+  // a record opens on Data (product owner, 14 Dec 2026); a link that names a tab still opens that tab
+  get: () => (tabs.value.some((t) => t.value === route.query.tab) ? route.query.tab : 'data'),
   set: (v) => router.replace({ query: { ...route.query, tab: v } }),
 })
 const current = computed(() => tabs.value.find((t) => t.value === active.value))
@@ -68,11 +70,26 @@ const owner = computed(() => {
 const canConvert = computed(() => false) // no Convert in Investor DMS (split prompt §7.2.2)
 const convertOpen = ref(false)
 watch(() => client.value?.stage, (s) => { route.meta.stage = s })
+
+// Broadcasts (docs/BROADCAST_V2.md): one "Add to broadcast list" dialog. One place to add the family (product owner,
+// 21 Dec 2026): the right panel's "Broadcast lists · + Add" (primary pre-ticked); a Group member's "⋯" adds only that member.
+// Phones have no right panel, so there (only) the header "⋯" offers it.
+const bcCan = computed(() => canAddFromRecord(client.value?.id))
+const bcOpen = ref(false); const bcMember = ref('')
+function openBroadcast(memberKey = '') { bcMember.value = memberKey || ''; bcOpen.value = true }
+// phones: the header's "⋯" holds Add to broadcast list and Tags… (§5.5)
+const tagsRef = ref(null)
+const myTagList = computed(() => tagsOf(client.value))
+const moreMenu = computed(() => [
+  ...(bcCan.value ? [{ label: 'Add to broadcast list…', icon: 'lucide-megaphone', onClick: () => openBroadcast() }] : []),
+  ...(canTag(client.value) ? [{ label: 'Tags…', icon: 'lucide-tag', onClick: () => tagsRef.value?.openSheet() }] : []),
+])
+function bcAdded(r) { addedToast(r, router) } // V2: added, or sent for approval
 </script>
 <template>
   <Invalid v-if="!client || !visible" />
   <div v-else class="flex h-full flex-col">
-    <PageHeader :crumbs="crumbs" separator="›">
+    <PageHeader :crumbs="crumbs" separator="›" :tools="false">
       <template #right>
         <span v-if="client.stage === 'Junk'" class="rounded-4 bg-surface-red-2 px-2 py-1 text-sm text-ink-red-7">This record is in Junk (read-only)</span>
         <span v-else-if="client.stage === 'Unassigned'" class="rounded-4 bg-surface-amber-2 px-2 py-1 text-sm text-ink-amber-8">Unassigned Investor (Admin view)</span>
@@ -84,9 +101,14 @@ watch(() => client.value?.stage, (s) => { route.meta.stage = s })
           <span class="truncate text-ink-gray-8">{{ owner.name }}</span>
           <span v-if="owner.mhf && !owner.mhf.startsWith('was')" class="shrink-0 text-sm tabular text-ink-gray-5">{{ owner.mhf }}</span>
         </div>
+        <!-- owner, then Tags, then Convert (product owner, 23 Dec 2026) -->
+        <RecordTags ref="tagsRef" :client="client" />
         <Button v-if="canConvert" variant="solid" label="Convert" @click="convertOpen = true" />
+        <div v-if="moreMenu.length" class="md:hidden"><Dropdown :options="moreMenu" align="end"><Button variant="ghost" icon="lucide-ellipsis" aria-label="More actions" data-testid="record-more" /></Dropdown></div>
       </template>
     </PageHeader>
+    <!-- phones: the person's own tags under the header (the button is in "⋯") -->
+    <div v-if="myTagList.length" class="flex flex-wrap gap-1 border-b px-5 py-1.5 md:hidden" data-testid="record-tags-phone"><TagPill v-for="t in myTagList" :key="t.id" :tag="t" size="xs" /></div>
     <div class="flex min-h-0 flex-1">
       <div class="flex min-w-0 flex-1 flex-col">
         <nav class="dms-toolbar-scroll flex h-[46px] shrink-0 items-end gap-6 overflow-x-auto overflow-y-hidden border-b px-5">
@@ -99,7 +121,8 @@ watch(() => client.value?.stage, (s) => { route.meta.stage = s })
           <component :is="current.comp" :key="client.id + current.value" :client="client" :readonly="readonly" :since="since" />
         </div>
       </div>
-      <RecordSidePanel :client="client" :readonly="readonly" @open-tab="(t) => (active = t)" />
+      <RecordSidePanel :client="client" :readonly="readonly" @open-tab="(t) => (active = t)" @broadcast="openBroadcast" />
     </div>
+    <AddToListDialog v-model:open="bcOpen" :client-id="client.id" :member-key="bcMember" @added="bcAdded" />
   </div>
 </template>

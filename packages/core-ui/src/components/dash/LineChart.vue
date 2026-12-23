@@ -2,7 +2,7 @@
 // A line chart for comparing a few teams or people over the days of the period: one coloured line each, and an
 // optional dashed line (e.g. the Money Honey average). A number scale with faint guide lines runs down the left;
 // hovering shows every line's value for that day. Drawn in SVG at the real width, so lines stay sharp.
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 
 const props = defineProps({
   labels: { type: Array, default: () => [] }, // x-axis labels (days or hours)
@@ -14,7 +14,10 @@ const props = defineProps({
 
 const box = ref(null); const width = ref(600)
 let ro = null
-onMounted(() => { ro = new ResizeObserver(([e]) => { width.value = Math.max(120, Math.round(e.contentRect.width)) }); ro.observe(box.value) })
+// the box can be missing at mount (shown only with data) or replaced later: observe whichever element is there
+const observeBox = (el, old) => { if (!ro) return; if (old instanceof Element) ro.unobserve(old); if (el instanceof Element) ro.observe(el) }
+onMounted(() => { ro = new ResizeObserver(([e]) => { width.value = Math.max(120, Math.round(e.contentRect.width)) }); observeBox(box.value) })
+watch(box, observeBox, { flush: 'post' })
 onBeforeUnmount(() => ro?.disconnect())
 
 const PAD = { left: 44, right: 12, top: 10, bottom: 22 }

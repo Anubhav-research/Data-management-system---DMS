@@ -28,7 +28,7 @@ for (const site of SITES) {
       // dashboard (docs/DASHBOARD_SPEC.md): the sections each role may see, nothing more (DB-01..DB-03)
       if (r === '/dashboard') {
         const got = await page.locator('[data-testid^=dash-section-]').evaluateAll((l) => l.map((e) => e.dataset.testid.replace('dash-section-', '')).join(','))
-        const L = site.tag === 'P' ? ['overview,calling,messaging,follow', ',team', ',sources'] : ['overview,deals,investments,book,calling', ',team', ',sources,ops']
+        const L = site.tag === 'P' ? ['overview,pipeline,meetings,clients,calling,messaging', ',team', ',sources'] : ['overview,deals,meetings,book,calling', ',team', ',ops']
         const want = role === 'Admin' ? L.join('') : role === 'IS' ? L[0] : L[0] + L[1]
         const picker = (await page.locator('[data-testid=dash-scope]').count()) > 0
         const ok = got === want && picker === (role !== 'IS')

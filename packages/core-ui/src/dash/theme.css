@@ -33,6 +33,45 @@
 }
 [data-theme='dark'] .dash-root[data-accent='i'] { --viz-heat-0: #132420; --viz-heat-1: #15392b; --viz-heat-2: #147a57; --viz-heat-3: #199e70; --viz-heat-4: #3fbf8b; --viz-heat-5: #8fdbbb; }
 
+/* ---- Dashboard V2 tokens (docs/DASHBOARD_SPEC.md) ----
+   Series A = the website accent, Series B = one orange for both websites; categorical = A, A tint, B, B tint, grey;
+   status colours only on pills, deltas and proportion blocks (text on a 12% wash of itself, AA in both themes). */
+.dash-root {
+  --dv-page: var(--dms-page, #f5f8fd);
+  --dv-card: #ffffff; --dv-border: #e7e9ee; --dv-line: #eef0f3; --dv-pop: #ffffff;
+  --dv-shadow-pop: 0 8px 24px rgba(16, 24, 40, 0.12), 0 2px 6px rgba(16, 24, 40, 0.06);
+  --dv-ink: #16181d; --dv-ink-2: #3d4149; --dv-muted: #5f646c; --dv-faint: #6f747c;
+  --dv-a: var(--viz-accent); --dv-a-tint: #9ec5f4; --dv-a-wash: #eef5fd; --dv-a-ink: #1f62b3;
+  --dv-b: #d9701f; --dv-b-tint: #f6c39a; --dv-b-wash: #fdf1e7;
+  --dv-grey: #c9cdd4; --dv-dot-off: #e3e6eb;
+  --dv-red: #c02e2e; --dv-red-wash: #fbe9e9; --dv-amber: #8f5200; --dv-amber-wash: #fdf2de;
+  --dv-green: #0f7352; --dv-green-wash: #e5f4ee; --dv-slate: #4a5b73; --dv-slate-wash: #eaeef3; --dv-gray: #5f6368; --dv-gray-wash: #eff0f2;
+  --dv-radius: 12px; --dv-pad: 20px; --dv-gap: 16px;
+}
+.dash-root[data-accent='i'] { --dv-a-tint: #8fdbbb; --dv-a-wash: #ecf8f2; --dv-a-ink: #0b7a52; }
+[data-theme='dark'] .dash-root {
+  --dv-card: #1b1b1d; --dv-border: #2a2a2d; --dv-line: #252528; --dv-pop: #232326;
+  --dv-shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --dv-ink: #f1f2f4; --dv-ink-2: #c9ccd1; --dv-muted: #a3a7af; --dv-faint: #8d929a;
+  --dv-a-tint: #8db8ee; --dv-a-wash: #16222f; --dv-a-ink: #8db8ee;
+  --dv-b: #e08a4b; --dv-b-tint: #f0b083; --dv-b-wash: #2c2016;
+  --dv-grey: #45474d; --dv-dot-off: #2e2f33;
+  --dv-red: #f07a7a; --dv-red-wash: #3a1f1f; --dv-amber: #f2b552; --dv-amber-wash: #352a14;
+  --dv-green: #4fc79a; --dv-green-wash: #15302a; --dv-slate: #a9b8cc; --dv-slate-wash: #242c37; --dv-gray: #b4b8bf; --dv-gray-wash: #2a2b2f;
+}
+[data-theme='dark'] .dash-root[data-accent='i'] { --dv-a-tint: #7fcfae; --dv-a-wash: #132420; --dv-a-ink: #7fcfae; }
+.dv-card { background: var(--dv-card); border: 1px solid var(--dv-border); border-radius: var(--dv-radius); padding: var(--dv-pad); }
+.dv-num { font-variant-numeric: tabular-nums; font-feature-settings: 'tnum' 1; }
+.dv-ink { color: var(--dv-ink); } .dv-ink-2 { color: var(--dv-ink-2); } .dv-muted { color: var(--dv-muted); } .dv-faint { color: var(--dv-faint); }
+.dv-pop { background: var(--dv-pop); box-shadow: var(--dv-shadow-pop); border: 1px solid var(--dv-border); border-radius: 10px; }
+/* a clickable number: underline and a tiny arrow on hover / focus (prompt §7) */
+.dv-drill { border-radius: 4px; outline: none; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.dv-drill:hover, .dv-drill:focus-visible { text-decoration-line: underline; }
+.dv-drill:focus-visible, .dv-focus:focus-visible { box-shadow: 0 0 0 2px var(--dv-card), 0 0 0 4px var(--dv-a); }
+.dv-drill .dv-arrow { opacity: 0; transition: opacity 0.14s ease; }
+.dv-drill:hover .dv-arrow, .dv-drill:focus-visible .dv-arrow { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .dv-drill .dv-arrow { transition: none; } }
+
 /* cards */
 .dash-card { border-radius: 14px; box-shadow: var(--card-shadow); transition: box-shadow 0.2s ease; }
 .dash-card:hover { box-shadow: var(--card-shadow-hover); }

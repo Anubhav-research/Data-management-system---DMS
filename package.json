@@ -4,8 +4,13 @@
   "version": "0.1.0",
   "type": "module",
   "description": "Money Honey DMS split demo: Prospect DMS and Investor DMS, two separate websites joined only by the bridge.",
-  "workspaces": ["apps/*", "packages/*"],
-  "engines": { "node": ">=20.19.0" },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "scripts": {
     "dev:all": "node scripts/dev-all.mjs",
     "build:all": "npm run build -w apps/prospect-dms && npm run build -w apps/investor-dms",
@@ -22,7 +27,12 @@
     "start:tp-sim": "node scripts/service.mjs start tp-sim",
     "stop:content": "node scripts/service.mjs stop content",
     "start:content": "node scripts/service.mjs start content",
-    "market:feed": "node scripts/market-feed.mjs"
+    "stop:meet-sim": "node scripts/service.mjs stop meet-sim",
+    "start:meet-sim": "node scripts/service.mjs start meet-sim",
+    "market:feed": "node scripts/market-feed.mjs",
+    "demo:meetings": "node scripts/demo-meetings.mjs",
+    "demo:live": "node scripts/demo-live.mjs",
+    "demo:broadcast": "node scripts/demo-broadcast.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.49.1"

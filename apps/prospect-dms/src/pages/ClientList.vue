@@ -28,8 +28,15 @@ import DataTable from '@/components/DataTable.vue'
 import UserChip from '@/components/UserChip.vue'
 import StatusDot from '@/components/StatusDot.vue'
 import SilentFilterBar from '@/components/SilentFilterBar.vue'
+import TagFilter from '@/components/tags/TagFilter.vue'
+import BulkTag from '@/components/tags/BulkTag.vue'
+import TagDots from '@mh/core-ui/components/TagDots.vue'
+import { myTagIndex, tagsOf, isTagSection } from '@/services/tags'
+import { tagFilterMatch } from '@mh/core-ui/clients/tags.js'
 import PersonFormModal from '@/components/modals/PersonFormModal.vue'
 import AdvisorPicker from '@/components/modals/AdvisorPicker.vue'
+import AddToListDialog from '@/components/broadcast/AddToListDialog.vue'
+import { useBroadcastAdd } from '@/composables/useBroadcastAdd'
 
 const props = defineProps({ stage: String })
 const db = useDb(); const router = useRouter(); const route = useRoute()
@@ -38,20 +45,24 @@ const title = { Prospect: 'Prospects', Lead: 'Leads', 'Investor Family': 'Invest
 const isFamily = props.stage === 'Investor Family'
 
 // each client's next event / scheduled deal, worked out once per list build (thousands of rows)
-const nextEvents = () => { const t = now(); return earliestPer(db.events, (e) => e.clientId, (e) => e.start, (e) => !e.cancelled && e.start > t) }
+const nextEvents = () => { const t = now(); return earliestPer(db.events, (e) => e.clientId, (e) => e.start, (e) => !e.cancelled && e.type !== 'Bulk Meet' && e.start > t) } // bulk meet interest is not an event (10 Dec 2026)
 /** Investor Family: the first member who is not an investor (the person the specialist still works with). */
 const contactOf = (c) => workableMembers(c)[0] || null
 const DAY = 86400000
+/** A row's tags: the signed-in person's own (personal, DECISION-ST-04); "Tag" sorts by the first one, untagged last. */
+const tagFields = (c, ix) => { const t = tagsOf(c, ix); return { tags: t, tagIds: t.map((x) => x.id), tagNames: t.map((x) => x.name).join(', '), tagSort: t[0] ? t[0].name.toLowerCase() : null } }
 const sod = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime() }
 const daysAgo = (t) => (t ? Math.round((sod(Date.now()) - sod(t)) / DAY) : null) // calendar days
 const source = () => {
-  const ids = visibleUserIds(); const next = nextEvents()
-  // Investor Family: a complete family (last member accepted by Investor DMS) is no longer listed
-  return db.clients.filter((c) => c.stage === props.stage && (isAdmin() || ids.includes(c.assignedTo)) && !(isFamily && isFamilyComplete(c) && !String(route.query.ids || '').split(',').includes(c.id))).map((c) => {
+  const ids = visibleUserIds(); const next = nextEvents(); const tix = myTagIndex()
+  // Investor Family: a complete family (last member accepted by Investor DMS) is no longer listed, unless the list was
+  // opened to show it (a notification, the Dashboard or Find a client)
+  const shown = new Set(L.silentIds.value || []) // L: the list below (rows are built only after it exists)
+  return db.clients.filter((c) => c.stage === props.stage && (isAdmin() || ids.includes(c.assignedTo)) && !(isFamily && isFamilyComplete(c) && !shown.has(c.id))).map((c) => {
     const ct = isFamily ? contactOf(c) : null
     return {
     lastCalledDays: daysAgo(c.lastCallAt),
-    id: c.id, c, name: clientName(c), mobile: primaryMobile(c), primaryInvestor: isInvestorMember(c.members[0]), language: c.members[0].language || '-',
+    id: c.id, c, ...tagFields(c, tix), name: clientName(c), mobile: primaryMobile(c), primaryInvestor: isInvestorMember(c.members[0]), language: c.members[0].language || '-',
     familyId: c.familyId, convertedOn: c.convertedAt || null, fully: isFullyConverted(c),
     contact: ct ? fullName(ct) : '', contactRel: ct?.relationship || '', contactMobile: ct?.contacts?.find((x) => x.mobile && !x.pendingAdd)?.mobile || '',
     contactCity: ct?.addresses?.[0]?.city || '', remaining: workableMembers(c).length, total: c.members.length,
@@ -66,13 +77,14 @@ const L = useList(source, {
   searchKeys: isFamily ? ['allNames', 'contactMobile', 'familyId'] : ['name', 'mobile', 'familyId'],
   defaultSort: isFamily ? { key: 'convertedOn', dir: 'desc' } : { key: 'rem', dir: 'asc' },
   quickMatch: {
+    tags: (r, v) => tagFilterMatch(r.tagIds, v), // Tags filter (§5.4): any / all of the picked tags, or No tag
     product: (r, v) => r.productKeys.includes(v), fully: (r, v) => (v === 'Yes') === r.fully,
     convertedOn: (r, v) => r.convertedOn && r.convertedOn >= v.from && r.convertedOn <= v.to,
     lastCalled: (r, v) => r.lastCalled && r.lastCalled >= v.from && r.lastCalled <= v.to,
     event: (r, v) => r.event && r.event >= v.from && r.event <= v.to,
   },
 })
-const { search, quickValues, advanced, sort, rows, silentIds, clearSilent, loading, refresh } = L
+const { search, quickValues, advanced, sort, rows, silentIds, clearSilent, openRecord, loading, refresh } = L
 // Last Called (Prospects, Leads and Investor Family; product owner, 23 Nov 2026): the date, then how many days ago (amber over 30 days, red over 60: the business periods)
 const ageClass = (d) => (d > 60 ? 'text-ink-red-6' : d > 30 ? 'text-ink-amber-7' : 'text-ink-gray-5')
 const ageText = (d) => (d === 0 ? 'Today' : d === 1 ? 'Yesterday' : `${d} days ago`)
@@ -106,7 +118,7 @@ const quick = computed(() => {
     ...(isSupervisor() ? [assignedQuick()] : []),
   ]
 })
-const columns = computed(() => {
+const baseColumns = computed(() => {
   const sup = isSupervisor()
   if (isFamily) return [
     { key: 'familyId', label: 'Family ID' }, { key: 'contact', label: 'Contact person', width: '220px' }, { key: 'contactMobile', label: 'Mobile No.' },
@@ -120,8 +132,10 @@ const columns = computed(() => {
     ...(sup ? [{ key: 'assignedTo', label: 'Assigned to' }] : []),
   ]
 })
-const filterFields = computed(() => columns.value.map((c) => ({ key: c.key === 'assignedTo' ? 'assignedName' : c.key, label: c.label })))
-const sortFields = computed(() => columns.value.map((c) => ({ key: c.key, label: c.label })))
+// broadcasts (§3): a trailing cell for the rows still highlighted after an add (primary has no WhatsApp number)
+const columns = computed(() => [...baseColumns.value, ...(bc.anyFlagged.value ? [{ key: 'bcNoWa', label: '' }] : [])])
+const filterFields = computed(() => [...baseColumns.value.map((c) => ({ key: c.key === 'assignedTo' ? 'assignedName' : c.key, label: c.label })), { key: 'tagNames', label: 'Tags' }])
+const sortFields = computed(() => [...baseColumns.value.map((c) => ({ key: c.key, label: c.label })), { key: 'tagSort', label: 'Tag' }])
 const statusTheme = { Followup: 'blue', 'Not Interested': 'red', Disconnected: 'gray', 'Wrong Number': 'amber' }
 const remClass = (d) => (d <= 7 ? 'text-ink-red-6 font-semibold' : d <= 30 ? 'text-ink-amber-7' : '')
 
@@ -134,9 +148,20 @@ const pendingNew = computed(() => (props.stage === 'Prospect' ? myPendingApprova
 function openReview(req) { reviewReq.value = req; reviewOpen.value = true }
 onMounted(() => { if (route.query.review) { const r = db.approvals.find((a) => a.id === route.query.review); if (r) openReview(r) } })
 const myRequests = computed(() => db.approvals.filter((a) => a.category === 'New Prospect' && a.requestedBy === db.sessionUserId && a.status === 'Pending'))
+// the approval banners close with × (10 Dec 2026): hidden for this session until a new request comes in
+const hiddenBanners = ref((() => { try { return JSON.parse(sessionStorage.getItem('dms-banners-hidden') || '{}') } catch { return {} } })())
+const bannerKey = (list) => list.map((r) => r.id).sort().join(',')
+const bannerShown = (name, list) => list.length > 0 && hiddenBanners.value[name] !== bannerKey(list)
+function hideBanner(name, list) { hiddenBanners.value = { ...hiddenBanners.value, [name]: bannerKey(list) }; try { sessionStorage.setItem('dms-banners-hidden', JSON.stringify(hiddenBanners.value)) } catch { /* storage blocked */ } }
 
 // Admin bulk actions (X04 BULK_ACTIONS, D06 §6.2.1)
 const selection = ref([])
+// family tags (docs/SEARCH_TAGS_DATA.md): each row carries the signed-in person's own tags; Tag… in the selection bar
+const tagOpen = ref(false)
+const tagItem = () => (isTagSection(props.stage) ? [{ label: 'Tag…', icon: 'lucide-tag', onClick: () => (tagOpen.value = true) }] : [])
+// Broadcasts (docs/BROADCAST_V2.md; V2): everyone picks rows here to add their primaries to a broadcast list, from the
+// selection bar's "⋯" (first item); Admin's bulk actions follow it in the same menu
+const bc = useBroadcastAdd(selection, L)
 const pickOpen = ref(false)
 function bulkReassign(advisorId) {
   try { adminAssign(selection.value, advisorId); toast.success(`${selection.value.length} record(s) assigned to ${db.userById(advisorId).name}`); selection.value = [] }
@@ -145,12 +170,13 @@ function bulkReassign(advisorId) {
 const junkOpen = ref(false)
 function doJunk(comment) { try { adminJunk(selection.value, comment); toast.success('Moved to Junk'); selection.value = [] } catch (e) { toast.error(e.message) } }
 // D02 §4.12 (Prospects/Leads: assign, move Prospects to Lead, release, Junk). Investor Family: Junk only (Admin)
-const bulkMenu = computed(() => (isFamily ? [{ label: 'Junk', icon: 'lucide-trash-2', theme: 'red', onClick: () => (junkOpen.value = true) }] : [
+const bcItem = { label: 'Add to broadcast list', icon: 'lucide-megaphone', onClick: () => bc.start() }
+const bulkMenu = computed(() => [bcItem, ...tagItem(), ...(!isAdmin() ? [] : isFamily ? [{ label: 'Junk', icon: 'lucide-trash-2', theme: 'red', onClick: () => (junkOpen.value = true) }] : [
   { label: 'Assign to', icon: 'lucide-user-plus', onClick: () => (pickOpen.value = true) },
   ...(props.stage === 'Prospect' ? [{ label: 'Move to Lead', icon: 'lucide-arrow-right', onClick: () => { selection.value.forEach((id) => moveToLead(db.clientById(id))); toast.success('Moved to Lead'); selection.value = [] } }] : []),
   { label: 'Release to Pool', icon: 'lucide-undo-2', onClick: () => dialog.confirm({ title: 'Release to Pool?', message: `${selection.value.length} record(s) will return to the Pool.`, onConfirm: () => { adminRelease(selection.value); toast.success('Released to Pool'); selection.value = [] } }) },
   { label: 'Junk', icon: 'lucide-trash-2', theme: 'red', onClick: () => (junkOpen.value = true) },
-]))
+])])
 </script>
 <template>
   <div class="flex h-full flex-col">
@@ -159,25 +185,33 @@ const bulkMenu = computed(() => (isFamily ? [{ label: 'Junk', icon: 'lucide-tras
         <Button v-if="canCreate" variant="solid" icon-left="lucide-plus" label="Create" @click="createOpen = true" />
       </template>
     </PageHeader>
-    <div v-if="pendingNew.length" class="flex flex-wrap items-center gap-2 border-b bg-surface-amber-1 px-5 py-2 text-sm text-ink-amber-8">
+    <div v-if="bannerShown('pending', pendingNew)" class="flex flex-wrap items-center gap-2 border-b bg-surface-amber-1 px-5 py-2 text-sm text-ink-amber-8" data-testid="banner-pending">
       <span class="lucide-badge-check size-4" />{{ pendingNew.length }} new Prospect request(s) pending your approval:
       <Button v-for="r in pendingNew" :key="r.id" size="sm" :label="`Review ${r.payload.client.members[0].first_name}`" @click="openReview(r)" />
+      <button type="button" class="ml-auto rounded p-1 hover:bg-surface-amber-2" aria-label="Close" title="Not now" data-testid="banner-close" @click="hideBanner('pending', pendingNew)"><span class="lucide-x block size-4" /></button>
     </div>
-    <div v-if="myRequests.length" class="flex flex-wrap items-center gap-2 border-b bg-surface-gray-1 px-5 py-1.5 text-sm text-ink-gray-6">
+    <div v-if="bannerShown('mine', myRequests)" class="flex flex-wrap items-center gap-2 border-b bg-surface-gray-1 px-5 py-1.5 text-sm text-ink-gray-6">
       <span class="lucide-hourglass size-3.5" />Your Prospect requests awaiting approval:
       <button v-for="r in myRequests" :key="r.id" class="underline" @click="openReview(r)">{{ r.payload.client.members[0].first_name }}</button>
+      <button type="button" class="ml-auto rounded p-1 hover:bg-surface-gray-3" aria-label="Close" title="Not now" @click="hideBanner('mine', myRequests)"><span class="lucide-x block size-3.5" /></button>
     </div>
     <ListToolbar v-model:search="search" v-model:quick-values="quickValues" v-model:advanced="advanced" v-model:sort="sort"
-      placeholder="Search Name or Mobile" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="refresh" />
+      placeholder="Search Name or Mobile" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="refresh">
+      <template #extra><TagFilter v-if="isTagSection(stage)" :model-value="quickValues.tags" :section="stage" @update:model-value="(x) => (quickValues = { ...quickValues, tags: x })" /></template>
+    </ListToolbar>
     <SilentFilterBar v-if="silentIds" :count="rows.length" @clear="clearSilent" />
-    <DataTable :bulk-options="bulkMenu" v-model:selection="selection" :columns="columns" :rows="rows" :loading="loading" :selectable="isAdmin()"
-      :empty-text="`No ${title.toLowerCase()} found`" @row-click="(r) => router.push(`/record/${r.id}`)">
-      <template #cell-name="{ row }"><UserChip :name="row.name" /><span class="sr-only">{{ row.name }}</span><span v-if="row.primaryInvestor" class="ml-1.5 rounded-4 border border-outline-green-3 bg-surface-green-1 px-1 text-2xs font-semibold text-ink-green-7">INVESTOR</span></template>
+    <DataTable :bulk-options="bulkMenu" v-model:selection="selection" :columns="columns" :rows="rows" :loading="loading" selectable :row-class="bc.rowClass"
+      :empty-text="`No ${title.toLowerCase()} found`" @row-click="openRecord">
+      <template #bulk><BulkTag v-if="isTagSection(stage)" v-model:open="tagOpen" :selection="selection" :section="stage" @done="selection = []" /></template>
+      <template #cell-name="{ row }"><span class="flex min-w-0 items-center gap-2" data-testid="name-cell"><span class="flex items-center"><UserChip :name="row.name" /><span class="sr-only">{{ row.name }}</span><span v-if="row.primaryInvestor" class="ml-1.5 rounded-4 border border-outline-green-3 bg-surface-green-1 px-1 text-2xs font-semibold text-ink-green-7">INVESTOR</span></span><TagDots :tags="row.tags" /></span></template>
       <template #cell-mobile="{ row }"><span class="tabular" :class="row.primaryInvestor && 'text-ink-gray-5'">{{ row.primaryInvestor ? MASK : fmtMobile(row.mobile) }}</span></template>
       <template #cell-familyId="{ row }"><span class="tabular text-ink-gray-7">{{ row.familyId }}</span></template>
       <template #cell-contact="{ row }">
-        <span v-if="row.contact" class="flex min-w-0 items-center gap-1.5"><UserChip :name="row.contact" full /><span v-if="row.contactRel" class="shrink-0 text-sm text-ink-gray-5">· {{ row.contactRel }}</span></span>
-        <span v-else class="text-sm text-ink-gray-5">All converted</span>
+        <span class="flex min-w-0 items-center gap-2" data-testid="name-cell">
+          <span v-if="row.contact" class="flex min-w-0 items-center gap-1.5"><UserChip :name="row.contact" full /><span v-if="row.contactRel" class="shrink-0 text-sm text-ink-gray-5">· {{ row.contactRel }}</span></span>
+          <span v-else class="text-sm text-ink-gray-5">All converted</span>
+          <TagDots :tags="row.tags" />
+        </span>
       </template>
       <template #cell-contactMobile="{ row }"><span class="tabular" :class="!row.contactMobile && 'text-ink-gray-5'">{{ row.contactMobile ? fmtMobile(row.contactMobile) : row.contact ? '-' : 'All converted' }}</span></template>
       <template #cell-remaining="{ row }"><span class="tabular" :class="!row.remaining && 'text-ink-gray-5'" :title="`${row.remaining} of ${row.total} members are not investors yet`">{{ row.remaining }} of {{ row.total }}</span></template>
@@ -196,7 +230,14 @@ const bulkMenu = computed(() => (isFamily ? [{ label: 'Junk', icon: 'lucide-tras
       <template #cell-event="{ row }"><span class="text-sm text-ink-gray-7">{{ row.event ? fmtDateTime(row.event) : '-' }}</span></template>
       <template #cell-rem="{ row }"><span class="tabular" :class="remClass(row.rem)">{{ row.rem ?? '-' }}</span></template>
       <template #cell-assignedTo="{ row }"><UserChip :user-id="row.assignedTo" /></template>
+      <template #cell-bcNoWa="{ row }">
+        <span v-if="bc.isFlagged(row)" class="flex items-center gap-2 whitespace-nowrap" data-testid="bc-nowa-row">
+          <span class="rounded-full bg-surface-amber-2 px-2 py-0.5 text-xs text-ink-amber-8">No WhatsApp or email</span>
+          <button type="button" class="text-sm font-medium text-ink-amber-8 underline" @click.stop="bc.openData(row)">Add in Data</button>
+        </span>
+      </template>
     </DataTable>
+    <AddToListDialog v-model:open="bc.open.value" :client-ids="bc.ids.value" @added="bc.added" />
     <PersonFormModal v-model:open="createOpen" mode="prospect" />
     <PersonFormModal v-if="reviewReq" v-model:open="reviewOpen" mode="prospect" :request="reviewReq" />
     <AdvisorPicker v-model:open="pickOpen" :count="selection.length" title="Assign to" @pick="bulkReassign" />

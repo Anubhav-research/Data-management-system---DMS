@@ -114,14 +114,21 @@ function previewAtt(a) { preview.value = { ...a, id: a.docId }; previewOpen.valu
 async function copyAtt(a) { toast.success(copiedToast(a, await copyDoc({ ...a, id: a.docId }))) }
 
 // ---------------------------------------------------------------- Admin: new / edit / delete
-const blank = () => ({ open: false, id: null, type: '', title: '', audience: 'All', html: '', attachment: null, file: null, market: null, page: null, pagePreview: false, busy: false })
+const blank = () => ({ open: false, id: null, type: '', title: '', audience: 'All', html: '', attachment: null, file: null, market: null, page: null, pagePreview: false, busy: false, people: [] })
 const form = ref(blank())
 const pickerOpen = ref(false); const fileInput = ref(null); const pageInput = ref(null)
 const marketForm = computed(() => form.value.type === MARKET)
 function newCircular() { pickerOpen.value = false; form.value = { ...blank(), open: true } }
 /** A new Market Update, ready to type: the rows of the last one, the time of day from the clock. */
 function newMarket() { form.value = { ...blank(), open: true, type: MARKET, market: fromLast(latestMarket.value, sessionAt()) } }
-function editCircular(c) { pickerOpen.value = false; form.value = { ...blank(), open: true, id: c.id, type: c.type, title: c.title, audience: c.audience, html: c.html, attachment: c.attachment, page: c.page || null, market: c.market ? JSON.parse(JSON.stringify(c.market)) : null } }
+function editCircular(c) { pickerOpen.value = false; form.value = { ...blank(), open: true, id: c.id, type: c.type, title: c.title, audience: c.audience, html: c.html, attachment: c.attachment, page: c.page || null, market: c.market ? JSON.parse(JSON.stringify(c.market)) : null, people: [...(c.people || [])] } }
+/** A circular another screen prepared (the bulk meet success panel): New circular, pre-filled; Admin edits and publishes it. */
+function openPrepared() {
+  let d = null; try { d = JSON.parse(sessionStorage.getItem('mh-circular-draft') || 'null'); sessionStorage.removeItem('mh-circular-draft') } catch { /* no storage */ }
+  if (!d) return
+  form.value = { ...blank(), open: true, type: 'Others', title: d.title || '', html: d.html || '', people: d.people || [] }
+  router.replace({ query: { ...route.query, new: undefined } })
+}
 function onFile(e) { const f = e.target.files[0]; e.target.value = ''; if (!f) return; if (f.size > 10 * 1024 * 1024) return toast.error('The file is larger than 10 MB.'); form.value.file = f; form.value.attachment = { name: f.name, mime: f.type, size: f.size } }
 function onPick(d) { pickerOpen.value = false; form.value.file = null; form.value.attachment = { docId: d.id, name: d.name, mime: d.mime, size: d.size } }
 /** An HTML page (e.g. a designed NFO note) shown as it is inside the circular. */
@@ -141,7 +148,7 @@ async function save() {
     const attachment = market ? null : f.file ? { ...(await readFile(f.file)), mime: f.file.type } : f.attachment
     const body = market
       ? { type: MARKET, title: `Market Update · ${f.market.session}`, audience: f.audience, html: f.html, attachment: null, market: f.market }
-      : { type: f.type, title: f.title, audience: f.audience, html: f.html, attachment, market: null, page: f.page ? { name: f.page.name, html: f.page.html } : null }
+      : { type: f.type, title: f.title, audience: f.audience, html: f.html, attachment, market: null, page: f.page ? { name: f.page.name, html: f.page.html } : null, people: f.people || [] }
     const c = f.id ? await api.updateCircular(f.id, body) : await api.publishCircular(body)
     const what = market ? 'Market Update' : 'Circular'
     toast.success(f.id ? `${what} updated` : `${what} published to ${audienceShort(f.audience).toLowerCase()} in every DMS`)
@@ -155,7 +162,7 @@ function remove(c) {
     onConfirm: async () => { try { await api.deleteCircular(c.id); if (market) marketId.value = null; else selectedId.value = null; toast.success(market ? 'Market Update deleted' : 'Circular deleted') } catch (e) { toast.error(e.message) } } })
 }
 
-onMounted(async () => { await loadCirculars(); const first = list.value.find(isUnread) || list.value[0]; if (first && window.innerWidth >= 1024) openCircular(first) })
+onMounted(async () => { await loadCirculars(); if (route.query.new === '1') { openPrepared(); return } const first = list.value.find(isUnread) || list.value[0]; if (first && window.innerWidth >= 1024) openCircular(first) })
 </script>
 <template>
   <div class="flex h-full flex-col">
@@ -360,6 +367,7 @@ onMounted(async () => { await loadCirculars(); const first = list.value.find(isU
         </template>
         <div class="grid grid-cols-[260px_1fr] items-end gap-3">
           <FormControl v-model="form.audience" label="Who can see it" type="select" :options="AUDIENCE" />
+          <p v-if="form.people?.length" class="col-span-2 flex flex-wrap items-center gap-2 rounded-4 bg-surface-gray-2 px-2 py-1 text-sm text-ink-gray-7" data-testid="circ-form-people">Only these people: {{ form.people.length }} (the meet's "Who can invite")<button type="button" class="underline" @click="form.people = []">Send to everyone in the audience instead</button></p>
           <p class="pb-1.5 text-xs text-ink-gray-5">{{ marketForm ? 'Shown in every DMS website of this audience as the latest Market Update. It does not add to the red count.' : 'Shown in every DMS website of this audience, with a red "new" count on the Circulars icon.' }}</p>
         </div>
       </div>

@@ -53,6 +53,7 @@ export const NAV = [
   { key: 'prospects', label: 'Prospects', icon: 'lucide-users', to: '/prospects' },
   { key: 'leads', label: 'Leads', icon: 'lucide-user', to: '/leads' },
   { key: 'investor-family', label: 'Investor Family', icon: 'lucide-house', to: '/investor-family' },
+  { key: 'broadcasts', label: 'Broadcasts', icon: 'lucide-megaphone', to: '/broadcasts' }, // docs/BROADCAST_V2.md; badge: requests waiting for me
   { key: 'notes', label: 'Notes', icon: 'lucide-file-text', to: '/notes' },
   { key: 'tasks', label: 'Tasks', icon: 'lucide-circle-check', to: '/tasks' },
   { key: 'events', label: 'Events', icon: 'lucide-calendar-clock', to: '/events' },
@@ -73,6 +74,10 @@ export const SETTINGS_TABS = [
   { label: 'System Configuration', admin: true, items: [
     { key: 'defaults', label: 'Defaults', icon: 'lucide-monitor-cog' },
     { key: 'calendar', label: 'Calendar', icon: 'lucide-calendar' },
+    { key: 'broadcasts', label: 'Broadcasts', icon: 'lucide-megaphone' }, // docs/BROADCAST_V2.md
+    { key: 'meetings', label: 'Meetings', icon: 'lucide-video' },
+    // docs/MEETINGS_V3_REPORT.md: opens the Bulk Meets page (Admin; in Investor DMS read-only, while a meet reaches investors)
+    { key: 'bulk-meets', label: 'Bulk Meets', icon: 'lucide-presentation', to: '/bulk-meets', when: 'bulkMeets' },
   ] },
   { label: 'User Management', admin: true, items: [
     { key: 'users', label: 'User Access', icon: 'lucide-user-cog' },
@@ -101,13 +106,23 @@ export function canAccessPath(path) {
     return !!page && (!page.admin || u.role === 'Admin')
   }
   if (path.startsWith('/unassigned-family') || path.startsWith('/junk')) return u.role === 'Admin'
-  if (path.startsWith('/dashboard-lab')) return u.role === 'Admin' // design review page
+  if (path === '/bulk-meets' || path.startsWith('/bulk-meets?')) return u.role === 'Admin' // Settings → Bulk Meets (docs/MEETINGS_V3_REPORT.md)
   if (path.startsWith('/exceptions')) return u.role === 'Admin' // Dashboard drill-down, Admin operations
   return true
 }
 
 /** Per-user switch (D06 §9.6). Switches of the acting person count (§9.7). */
 export function hasSwitch(key) { const u = me(); return !!(u?.switches?.dms && u.switches[key]) }
+
+/** Can the signed-in user open a client's record (the record page, Referred by, Find a client): owner + downline + Admin;
+ * Pool: the batch holder, Admin or the holder's seniors (an unbatched Pool record: anyone); Junk and Unassigned Family: Admin. */
+export function canOpenClient(c) {
+  if (!c) return false
+  if (isAdmin()) return true
+  if (['Unassigned Family', 'Junk'].includes(c.stage)) return false
+  if (c.stage === 'Pool') return !c.batchOf || visibleUserIds().includes(c.batchOf)
+  return visibleUserIds().includes(c.assignedTo)
+}
 
 /** Can the signed-in user act on a client (owner, senior in chain, Admin, or holder of the Pool batch). */
 export function canActOn(client) {

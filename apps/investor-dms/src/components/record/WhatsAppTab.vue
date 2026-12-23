@@ -16,6 +16,12 @@ import { copiedDoc, docFromPaste, clearCopied, api as content, library, loadLibr
 import DocIcon from '@mh/core-ui/content/DocIcon.vue'
 import AttachMenu from '@mh/core-ui/content/AttachMenu.vue'
 import DocPreview from '@mh/core-ui/content/DocPreview.vue'
+// meeting links (docs/MEETINGS_V3_REPORT.md): the two meeting templates carry ONE person's own link and go only to that person
+import SendLinkComposer from '@/components/meetings/SendLinkComposer.vue'
+import { meetingTemplateFor, memberKeyOfNumber, bulkTemplatesFor, autoSentOf } from '@/services/meetings'
+import { useRouter, useRoute } from 'vue-router'
+import { bulkMeetEventOf } from '@/services/meetings'
+import { dayMonth } from '@mh/core-ui/meet/bulk.js'
 
 const props = defineProps({ client: Object, readonly: Boolean, since: Number })
 const db = useDb()
@@ -37,7 +43,36 @@ const customBlock = computed(() => (props.readonly ? 'View only' : noNumber.valu
 const docBlock = computed(() => (props.readonly ? 'View only' : noNumber.value || messagingBlockReason(props.client, 'wa', 'document')))
 const text = ref('')
 const box = ref(null)
+// bulk meet templates: only those allowed for the person of the chosen number, now (§5.1); never to someone who doesn't want them
+const bulkNow = computed(() => { const key = memberKeyOfNumber(props.client, selected.value); return key ? bulkTemplatesFor(props.client, key) : [] })
+const waTemplates = computed(() => WA_TEMPLATES.filter((t) => t.meeting !== 'bulk' || bulkNow.value.some((x) => x.name === t.name)))
+const needsReg = (t) => t.meeting === 'bulk' && bulkNow.value.find((x) => x.name === t.name)?.needsRegistration
+const autoNote = (t) => { if (t.meeting !== 'bulk') return ''; const key = memberKeyOfNumber(props.client, selected.value); const a = key && autoSentOf(props.client.id, key, t.name); return a ? `Already sent automatically on ${dayMonth(a.at)}` : '' }
+// V3 §5.3: a person not registered yet is registered in the client's Bulk Meet event
+const router = useRouter(); const route = useRoute()
+function goRegister(meetId) {
+  const e = bulkMeetEventOf(meetId, props.client.id)
+  router.push({ path: `/record/${props.client.id}`, query: e ? { tab: 'events', event: e.id } : { tab: 'events', new: '1' } })
+}
+function registerFirst(t, close) { const x = bulkNow.value.find((y) => y.name === t.name); close?.(); if (x) goRegister(x.meet.meetId) }
+/** Why a meeting template cannot go to the chosen number (null = it can). */
+function tplHint(t) {
+  if (!t.meeting) return null
+  if (needsReg(t)) return 'Register first to create the personal link. Click to open the bulk meet of this client.'
+  const key = memberKeyOfNumber(props.client, selected.value)
+  if (!key) return 'Choose the number of the person the link is for.'
+  const ctx = meetingTemplateFor({ client: props.client, template: t.name, memberKey: key, channel: 'wa' })
+  return ctx.ok ? null : ctx.block
+}
 function sendTemplate(t, close) {
+  if (needsReg(t)) return registerFirst(t, close)
+  if (t.meeting) {
+    // V3 §7: a meeting link goes through the Send meeting link composer (the person of the chosen number)
+    const key = memberKeyOfNumber(props.client, selected.value); close?.()
+    if (!key) { toast.error('Choose the number of the person the link is for.'); return }
+    router.replace({ query: { ...route.query, tpl: t.name, person: key } })
+    return
+  }
   try {
     sendWhatsApp(props.client, selected.value, { template: t.name, body: t.body.replace('{name}', props.client.members[0].first_name) }, 'template')
     toast.success('Template sent'); close?.()
@@ -95,9 +130,11 @@ const statusIcon = { Sent: 'lucide-check', Delivered: 'lucide-check-check', Read
           </template>
           <template #default="{ close }">
             <div class="w-80 p-1">
-              <button v-for="t in WA_TEMPLATES" :key="t.name" class="w-full rounded-4 px-2 py-2 text-left hover:bg-surface-gray-2" @click="sendTemplate(t, close)">
-                <div class="text-sm font-medium text-ink-gray-8">{{ t.name }}</div>
+              <button v-for="t in waTemplates" :key="t.name" class="w-full rounded-4 px-2 py-2 text-left enabled:hover:bg-surface-gray-2 disabled:cursor-not-allowed" :disabled="!!tplHint(t) && !needsReg(t)" :data-testid="`wa-tpl-${t.name}`" @click="sendTemplate(t, close)">
+                <div class="text-sm font-medium" :class="tplHint(t) ? 'text-ink-gray-5' : 'text-ink-gray-8'">{{ t.name }}</div>
                 <div class="line-clamp-2 text-xs text-ink-gray-5">{{ t.body }}</div>
+                <div v-if="tplHint(t)" class="mt-0.5 text-xs text-ink-amber-8" data-testid="wa-tpl-hint">{{ tplHint(t) }}</div>
+                <div v-else-if="autoNote(t)" class="mt-0.5 text-xs text-ink-gray-6" data-testid="wa-tpl-auto">{{ autoNote(t) }}</div>
               </button>
             </div>
           </template>
@@ -106,6 +143,7 @@ const statusIcon = { Sent: 'lucide-check', Delivered: 'lucide-check-check', Read
       </div>
     </div>
 
+    <SendLinkComposer v-if="!readonly" :client="client" from-route />
     <div class="dms-scroll flex-1 space-y-2 overflow-y-auto py-2">
       <div v-if="!msgs.length" class="flex h-full flex-col items-center justify-center gap-2 py-16 text-center">
         <span class="icon-whatsapp size-8" />
@@ -114,6 +152,8 @@ const statusIcon = { Sent: 'lucide-check', Delivered: 'lucide-check-check', Read
       </div>
       <div v-for="m in msgs" :key="m.id" class="flex" :class="m.direction === 'Sent' ? 'justify-end' : 'justify-start'">
         <div class="max-w-[70%] rounded-6 px-3 py-2 text-sm shadow-sm" :class="m.direction === 'Sent' ? 'bg-dms-wasent text-ink-gray-8' : 'border bg-surface-base text-ink-gray-8'">
+          <!-- a broadcast (docs/BROADCAST_V2.md): tagged, and the tag opens its report -->
+          <RouterLink v-if="m.broadcastId" :to="`/broadcasts/report/${m.broadcastId}`" class="mb-1 inline-flex items-center gap-1 rounded-full bg-surface-violet-2 px-2 py-0.5 text-2xs font-medium text-ink-violet-7 hover:underline" data-testid="wa-broadcast-tag"><span class="lucide-megaphone size-3" />{{ m.direction === 'Received' ? 'Reply to ' : '' }}Broadcast · {{ m.broadcastList }}</RouterLink>
           <div v-if="m.template" class="mb-0.5 text-2xs font-medium uppercase tracking-wide text-ink-gray-5">Template · {{ m.template }}</div>
           <button v-if="m.doc" type="button" class="mb-1 flex w-64 max-w-full items-center gap-2.5 rounded-4 bg-surface-base p-2 text-left ring-1 ring-outline-gray-2 hover:ring-outline-gray-3" data-testid="wa-doc" @click="openDoc(m.doc)">
             <DocIcon :mime="m.doc.mime" :name="m.doc.name" />

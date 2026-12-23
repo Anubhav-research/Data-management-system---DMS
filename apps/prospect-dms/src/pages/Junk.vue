@@ -4,7 +4,7 @@
 // (advisor pick, 1500 all-or-nothing).
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { Button, Dropdown, dialog, toast } from 'frappe-ui'
+import { Button, dialog, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { useList } from '@/composables/useList'
 import { fullName } from '@/services/lifecycle'
@@ -32,7 +32,7 @@ const source = () => db.clients.filter((c) => c.stage === 'Junk').map((c) => {
     source: c.source || '-', movedFrom: c.movedFrom || '-', movedOn: c.movedOn, movedBy: c.movedBy, totalCalls: c.totalCalls || 0,
   }
 })
-const { search, quickValues, advanced, sort, rows, loading, refresh, silentIds, clearSilent } = useList(source, {
+const { search, quickValues, advanced, sort, rows, loading, refresh, silentIds, clearSilent, openRecord } = useList(source, {
   searchKeys: ['name', 'mobile'],
   defaultSort: { key: 'movedOn', dir: 'desc' },
   quickMatch: { movedOn: (r, v) => r.movedOn && Date.now() - r.movedOn <= Number(v) * DAY },
@@ -100,7 +100,7 @@ const otherMenu = computed(() => [
       placeholder="Name / Mobile No." :quick="quick" :filter-fields="columns.map((c) => ({ key: c.key, label: c.label }))"
       :sort-fields="columns.map((c) => ({ key: c.key, label: c.label }))" @refresh="refresh" />
     <DataTable :bulk-options="bulkMenu" v-model:selection="selection" :columns="columns" :rows="rows" :loading="loading" selectable
-      :total-label="`Total rows: ${rows.length}`" empty-text="The Junk folder is empty" @row-click="(r) => router.push(`/record/${r.id}`)">
+      :total-label="`Total rows: ${rows.length}`" empty-text="The Junk folder is empty" @row-click="openRecord">
       <template #cell-name="{ row }"><span class="flex min-w-0 items-center gap-1.5"><UserChip :name="row.name" :full="!!row.familyId" /><span v-if="row.rel" class="shrink-0 text-sm text-ink-gray-5">· {{ row.rel }}</span></span></template>
       <template #cell-mobile="{ row }"><span class="tabular">{{ row.mobile ? fmtMobile(row.mobile) : '-' }}</span></template>
       <template #cell-movedOn="{ row }"><span class="text-sm">{{ fmtDateTime(row.movedOn) }}</span><span class="ml-1 text-xs text-ink-gray-5">· {{ row.movedBy }}</span></template>

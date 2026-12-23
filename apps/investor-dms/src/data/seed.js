@@ -4,6 +4,7 @@
 // All names, numbers, emails and PANs are generated. Dates are relative to "now".
 import { DAY, now } from '@/utils/format'
 import { CITIES, LANGUAGES, DEFAULT_SWITCHES, PRODUCT_INTEREST } from './masters'
+import { workEmail } from '@mh/core-ui/meet/settings.js'
 
 function rng(seed) { return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
 const r = rng(20261105)
@@ -22,7 +23,7 @@ function pan(letter = 'P') { const L = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; return `${pic
 
 // ---------------- Users / hierarchy (D01 §4.1) ----------------
 const U = (id, name, mhf, role, reportsTo, extra = {}) => ({
-  id, name, mhf_id: mhf, role, reportsTo,
+  id, name, mhf_id: mhf, role, reportsTo, email: workEmail(name), // DECISION-MEET-V1-25 (default, confirm): fictional work email
   active: true, availability: 'Present', dataCodes: [], switches: { ...DEFAULT_SWITCHES[role] }, ...extra,
 })
 export const seedUsers = () => [

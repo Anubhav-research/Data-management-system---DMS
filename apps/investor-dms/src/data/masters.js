@@ -1,3 +1,4 @@
+import { BULK_TEMPLATES } from '@mh/core-ui/meet/bulk.js'
 // Master / dropdown values. Source: DMS_X06_Dropdown_and_Status_Master, DMS_X02_Field_Dictionary,
 // DMS_X01 TIMERS_LIMITS. Where sources conflict, see 03_Analysis/OPEN_QUESTIONS.md (ID in comment).
 
@@ -48,7 +49,12 @@ export const CALL_OUTCOMES = {
   Investor: ['Disconnected', 'Followup', 'Not Interested', 'Passive Communication', 'Interested'],
 }
 export const EVENT_REQUIRED_OUTCOMES = ['Followup', 'Interested'] // CALL-013
+// A call about a bulk meet (product owner, 14 Dec 2026): one outcome, "Bulk meet", offered on the call log only for a family
+// in a meet, 5 days before to 3 days after it - see services/meetings.js callMeetOptions. No new event is needed: the bulk meet is the next step.
+export const MEET_CALL_OUTCOMES = { bulkMeet: 'Bulk meet' }
 export const WINDOW_OUTCOMES = { Investor: ['Followup', 'Passive Communication', 'Interested'] } // MSG-001
+// the link is sent right after the call: "Bulk meet" opens the 12-hour message window like a Followup (MSG-001)
+for (const k of Object.keys(WINDOW_OUTCOMES)) WINDOW_OUTCOMES[k].push(MEET_CALL_OUTCOMES.bulkMeet)
 
 // No Convert in Investor DMS: there is no path back to Prospect DMS (split prompt §7.2.2)
 export const CONVERT_OPTIONS = {}
@@ -90,6 +96,7 @@ export const EVENT_TYPES = [
   { value: 'Call Follow-up', color: 'blue' },
   { value: 'Video Conference', color: 'violet' },
   { value: 'In-Person Meeting', color: 'green' },
+  { value: 'Bulk Meet', color: 'teal' }, // docs/MEETINGS_V3_REPORT.md: offered only while a meet is open for the client (services/meetings.js)
   { value: 'Internal Meeting', color: 'orange' },
   { value: 'Other', color: 'gray' },
 ]
@@ -119,9 +126,18 @@ export const WA_TEMPLATES = [
   { name: 'followup_intro_v1', body: 'Hello {name}, thank you for speaking with Money Honey today. Your Investment Specialist will share the details discussed.' },
   { name: 'portfolio_rebalance_v2', body: 'Dear {name}, as discussed, here is a summary of the portfolio review options. Reply to this message for any queries.' },
   { name: 'sip_reminder_alert', body: 'Hi {name}, a gentle reminder about the SIP discussion we had. Your specialist is available for any questions.' },
+  // 1-1 meeting link (docs/MEETINGS_V3_REPORT.md). Text listed in docs/COPY_FOR_APPROVAL.md; real WhatsApp templates need Meta approval. Filled
+  // with ONE person's own link and can go only to that person (services/meetings.js).
+  // Bulk meet (docs/MEETINGS_V3_REPORT.md) [draft – for approval]: Meta-approved fixed text, DMS fills the variables
+  ...BULK_TEMPLATES.map((t) => ({ name: t.name, meeting: 'bulk', category: 'Bulk meet', approved: true, body: t.wa })),
+  { name: 'instant_meeting', meeting: 'one', body: 'Dear {client_name}, {is_name} has set up a video meeting with you on {meeting_date} at {meeting_time}. Join here: {meeting_link}' },
 ]
 export const EMAIL_TEMPLATES = [
   { name: 'q3_portfolio_statement', subject: 'Your Portfolio Summary', body: 'Dear {name},\n\nPlease find the summary of our discussion attached.\n\nRegards,\nMoney Honey Financial Services' },
+  // Meeting links (docs/MEETINGS_V3_REPORT.md), text listed in docs/COPY_FOR_APPROVAL.md
+  // Bulk meet (docs/MEETINGS_V3_REPORT.md) [draft – for approval]; the invitation's subject, opening and agenda are set per meet
+  ...BULK_TEMPLATES.map((t) => ({ name: t.name, meeting: 'bulk', category: 'Bulk meet', subject: t.subject, body: t.email })),
+  { name: 'instant_meeting', meeting: 'one', subject: 'Video meeting with Money Honey, {meeting_date}', body: 'Dear {client_name},\n\n{is_name} has set up a video meeting with you on {meeting_date} at {meeting_time}.\n\nJoin here: {meeting_link}\n\nRegards,\nMoney Honey Financial Services' },
   { name: 'meeting_followup', subject: 'Follow-up on our call', body: 'Dear {name},\n\nThank you for your time today. As discussed, we will connect again at the scheduled time.\n\nRegards,\nMoney Honey Financial Services' },
 ]
 
@@ -134,13 +150,15 @@ export const USER_SWITCHES = [
   { key: 'email_custom', label: 'Email: Send Custom Message', desc: 'Authorizes composing customized raw emails to customers.' },
   { key: 'create_prospect', label: 'Create Prospect', desc: 'Ability to add new prospects.' },
   { key: 'play_recordings', label: 'Play Call Recordings', desc: 'Access and stream recorded audit and support calls.' },
+  // Meetings (docs/MEETINGS_V3_REPORT.md). "Create monthly meet" is Admin only in this release: shown, locked for other roles.
+  { key: 'create_meeting_link', label: 'Create 1-1 Meeting Link', desc: 'Create Google Meet links for 1-1 meetings with clients.' },
 ]
 export const DEFAULT_SWITCHES = {
-  IS: { dms: true, wa_template: true, wa_custom: false, wa_document: true, email_template: true, email_custom: false, create_prospect: true, play_recordings: false },
-  TL: { dms: true, wa_template: true, wa_custom: false, wa_document: true, email_template: true, email_custom: false, create_prospect: true, play_recordings: true },
-  VP: { dms: true, wa_template: true, wa_custom: false, wa_document: true, email_template: true, email_custom: false, create_prospect: true, play_recordings: true }, // own (personal) Prospects only
-  President: { dms: true, wa_template: true, wa_custom: false, wa_document: true, email_template: true, email_custom: false, create_prospect: true, play_recordings: true }, // own (personal) Prospects only
-  Admin: { dms: true, wa_template: false, wa_custom: false, wa_document: false, email_template: false, email_custom: false, create_prospect: true, play_recordings: true },
+  IS: { dms: true, wa_template: true, wa_custom: false, wa_document: true, email_template: true, email_custom: false, create_prospect: true, play_recordings: false, create_meeting_link: true },
+  TL: { dms: true, wa_template: true, wa_custom: false, wa_document: true, email_template: true, email_custom: false, create_prospect: true, play_recordings: true, create_meeting_link: true },
+  VP: { dms: true, wa_template: true, wa_custom: false, wa_document: true, email_template: true, email_custom: false, create_prospect: true, play_recordings: true, create_meeting_link: true }, // own (personal) Prospects only
+  President: { dms: true, wa_template: true, wa_custom: false, wa_document: true, email_template: true, email_custom: false, create_prospect: true, play_recordings: true, create_meeting_link: true }, // own (personal) Prospects only
+  Admin: { dms: true, wa_template: false, wa_custom: false, wa_document: false, email_template: false, email_custom: false, create_prospect: true, play_recordings: true, create_meeting_link: true },
 }
 
 export const CITIES = [
@@ -148,3 +166,4 @@ export const CITIES = [
   ['New Delhi', 'Delhi'], ['Ahmedabad', 'Gujarat'], ['Lucknow', 'Uttar Pradesh'], ['Chandigarh', 'Punjab'], ['Bhopal', 'Madhya Pradesh'],
   ['Hyderabad', 'Telangana'], ['Kochi', 'Kerala'], ['Bengaluru', 'Karnataka'], ['Indore', 'Madhya Pradesh'], ['Kolkata', 'West Bengal'],
 ]
+

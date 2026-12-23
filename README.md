@@ -176,9 +176,12 @@ The two websites share **no runtime data**: no store, no database and no API. Ev
 │   ├── i-api/                 # Investor DMS back end (port 4102)
 │   ├── tp-sim/                # Transaction Platform simulator + console (port 4103)
 │   ├── bridge/                # the only link between the websites (port 4104) + contract/
-│   └── content/               # Content Hub (port 4105): seed.mjs + seed-files/
-├── scripts/                   # dev-all, reset-all, service start/stop, market feed, content seed
-├── qa/                        # Playwright QA suites (smoke, journeys, junk rules, responsive, split)
+│   ├── content/               # Content Hub (port 4105): seed.mjs + seed-files/
+│   └── meet-sim/              # Zoom / Google Meet simulator + console (port 4106)
+├── scripts/                   # dev-all, reset-all, service start/stop, market feed, content seed, demo data
+├── qa/                        # Playwright QA suites (npm run qa:all); screenshots go to qa/shots/ (not committed)
+├── pages/                     # GitHub Pages build: both websites with their services in the browser
+├── docs/                      # project notes: decisions, wording for approval, demo guides (kept locally, not published)
 ├── .env.example               # ports, demo keys and flow switches
 ├── package.json               # npm workspaces and scripts
 └── README.md
@@ -237,14 +240,24 @@ Settings are read from `.env.example` first and then from `.env`, if it exists. 
 | `HOST` | `0.0.0.0` | Bind address (`0.0.0.0` makes the sites reachable on the local network) |
 | `FLOW_F1`, `FLOW_F1_ACK`, `FLOW_F2`, `FLOW_F3`, `FLOW_F4` | `on` | Starting state of the five bridge flows |
 | `INVESTOR_DATA_IN_PDMS` | `remove` | What happens to an investor's personal data in Prospect DMS after the handover is accepted: `remove` or `hide` |
+| `DEMO_MODE` | `true` | Shows the Admin's **Demo clock** (user menu) to move the time for meetings demos. Set to `false` outside demos |
 
 > The keys in `.env.example` are **demo placeholders**. For any shared or deployed environment, set your own random values in `.env`.
+
+### Meetings demo
+
+- `npm run demo:meetings` loads meetings demo data into both websites (open each website once after `npm run reset:all` first):
+  - meets in every state
+  - Bulk Meet events, 1-1 and in-person meetings
+  - recordings, busy time and notifications
+- The project notes (`docs/MEETINGS_DEMO_GUIDE.md`, `docs/COPY_FOR_APPROVAL.md`, kept locally) walk through 8 click-by-click scenarios and list all new text for business approval.
+- With `DEMO_MODE=true`, Admin has **Demo clock** in the user menu to jump to the reminder day or meet day, start or end a meet, and run due messages. Always finish with **Back to real time**.
 
 ---
 
 ## How to Run
 
-Start all five services and both websites with one command:
+Start all six services and both websites with one command:
 
 ```bash
 npm run dev:all
@@ -265,11 +278,11 @@ On Windows, the firewall asks once per port whether to allow network access. Cho
 | `npm run dev:all` | Start every service and both websites |
 | `npm run build:all` | Production build of both websites (`apps/*/dist`) |
 | `npm run reset:all` | Return both websites, the bridge, the simulator and the Content Hub to their seed data (the audit log is archived, never edited). **This erases all current data.** |
-| `npm run stop:<service>` / `npm run start:<service>` | Stop or start one service: `p-api`, `i-api`, `tp-sim`, `bridge`, `content` (for example, to demo "bridge down") |
+| `npm run stop:<service>` / `npm run start:<service>` | Stop or start one service: `p-api`, `i-api`, `tp-sim`, `bridge`, `content`, `meet-sim` (for example, to demo "bridge down") |
 | `npm run market:feed -- <file.xlsx \| file.json>` | Publish a Market Update through the automation feed |
-| `node qa/dashboard.mjs [quick]` | Dashboard tests DB-01…DB-14 on both websites (read-only; needs `dev:all`). DB-12 runs on a throwaway copy: `node qa/dashboard-handover.mjs <served pages-dist URL>` |
-| `npm run build:pages` | Build the GitHub Pages demo into `pages-dist/`: both websites, with the five services running inside the visitor's browser and this PC's current demo data as the starting data (`pages/`) |
-| `npm run qa:all` | Build and run every QA suite and write `qa/REPORT.md`. Needs `dev:all` running. **It resets the data.** |
+| `npm run qa:all -- dashboard` | Dashboard tests DB-01…DB-14 on both websites (on the private QA copy). DB-12 runs on a throwaway copy: `node qa/dashboard-handover.mjs <served pages-dist URL>` |
+| `npm run build:pages` | Build the GitHub Pages demo into `pages-dist/`: both websites, with the six services running inside the visitor's browser and this PC's current demo data as the starting data (`pages/`) |
+| `npm run qa:all` | Build and run every QA suite on a **private copy** of the system (ports 5185/5186 and 4111–4116, data in `.qa/`), write `qa/REPORT.md` and stop the copy. The demo on 5175/5176 and its data are never touched, so it can stay open. One suite: `npm run qa:all -- meetings`. |
 
 To run a single website only: `npm run dev -w apps/prospect-dms` (the services must be running for data).
 
@@ -286,7 +299,7 @@ The demo runs on **GitHub Pages**, with no server:
 
 Sign in with any demo MHF ID from the login screen (see [Demo Users](#demo-users)); any password works.
 
-How it works: GitHub Pages can only serve files, so the five back-end services (p-api, i-api, tp-sim, content, bridge) run **inside the visitor's browser** in a service worker (`pages/sw.js`), using the same service code as on a PC. Both websites share that worker, so the bridge works between them when they are open in two tabs of the same browser. The data starts from the published demo data, and each visitor's changes stay in their own browser.
+How it works: GitHub Pages can only serve files, so the six back-end services (p-api, i-api, tp-sim, content, bridge, meet-sim) run **inside the visitor's browser** in a service worker (`pages/sw.js`), using the same service code as on a PC. Both websites share that worker, so the bridge works between them when they are open in two tabs of the same browser. The data starts from the published demo data, and each visitor's changes stay in their own browser.
 
 To update the demo: run `npm run build:pages` (it takes this PC's current demo data as the starting data) and publish `pages-dist/` on the `gh-pages` branch.
 

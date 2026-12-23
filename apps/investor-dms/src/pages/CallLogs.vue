@@ -42,7 +42,7 @@ const quick = computed(() => [
   { key: 'direction', label: 'Call Type', options: ['Inbound', 'Outbound'] },
   { key: 'stage', label: 'Client Stage', options: ['Pool', 'Prospect', 'Lead', 'Investor'] },
   { key: 'status', label: 'Status', options: ['Connected', 'Not Connected'] },
-  { key: 'subStatus', label: 'Sub Status', options: ['Disconnected', 'Followup', 'Wrong Number', 'Not Interested', 'Passive Communication', 'Interested', ...NOT_CONNECTED_REASONS] },
+  { key: 'subStatus', label: 'Sub Status', options: ['Disconnected', 'Followup', 'Wrong Number', 'Not Interested', 'Passive Communication', 'Interested', 'Live meet', 'Bulk meet', ...NOT_CONNECTED_REASONS] },
   { key: 'when', label: 'Date and time', options: [{ label: 'Today', value: 1 }, { label: 'Last 7 days', value: 7 }, { label: 'Last 30 days', value: 30 }] },
   ...(isSupervisor() && teamLeads.value.length ? [{ key: 'team', label: 'Team', options: teamLeads.value.map((u) => ({ label: `${u.name} (${u.role})`, value: u.id })) }] : []),
 ])

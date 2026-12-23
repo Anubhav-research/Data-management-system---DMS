@@ -8,7 +8,9 @@ import { useRouter } from 'vue-router'
 import { Button, Dialog, Popover, Tooltip, toast } from 'frappe-ui'
 import { RANGES } from '../../dash/rules.js'
 import MetricCard from './MetricCard.vue'
-import KpiStrip from './KpiStrip.vue'
+import KpiRow from './KpiRow.vue'
+import DashHeader from './DashHeader.vue'
+import OverviewGrid from './OverviewGrid.vue'
 import CompareView from './CompareView.vue'
 import '../../dash/theme.css'
 
@@ -26,8 +28,10 @@ const props = defineProps({
   // sentences the services write from the numbers ({ key, icon, tone: good | warn | bad | info, title, text, drill })
   accent: { type: String, default: 'p' },
   insights: { type: Array, default: null },
+  // V2 header (docs/DASHBOARD_SPEC.md): + New choices [{ key, label, icon }] and the unread notifications count
+  newItems: { type: Array, default: () => [] },
 })
-const emit = defineEmits(['change'])
+const emit = defineEmits(['change', 'new'])
 const router = useRouter()
 // short, still readable period labels (Stripe / Google Analytics style); the full name shows on hover and in the line
 // under the greeting. Single letters (T, W, M) were avoided: T could be Today or Tuesday, M Month or Monday.
@@ -94,8 +98,32 @@ watch(() => props.filters.scope, async (v, was) => {
   const n = (x) => (String(x || '').match(/^(users|teams):(.+)$/)?.[2].split(',').filter(Boolean).length || 0)
   if (n(v) > 1 && n(v) !== n(was)) { await nextTick(); setTimeout(() => document.querySelector('[data-testid=dash-section-compare]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150) }
 })
-const hello = computed(() => { const h = new Date().getHours(); return `${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}${props.name ? `, ${props.name}` : ''}` })
 
+// ---- V2 header: the action sentence (the two most urgent to-do items with a number), the period pill and its menu
+// how each to-do item reads in the sentence: [one, many]
+const PHRASE = { fuOverdue: ['follow-up is overdue', 'follow-ups are overdue'], backToPool: ['record goes back to Pool soon', 'records go back to Pool soon'], running: ['Prospect Investor is running out of time', 'Prospect Investors are running out of time'],
+  near: ['investor goes to Unassigned soon', 'investors go to Unassigned soon'], dealsToday: ['deal is due today', 'deals are due today'], meetSend: ['meeting link to send', 'meeting links to send'], fuToday: ['follow-up due today', 'follow-ups due today'],
+  missed: ['missed call to return', 'missed calls to return'], window: ['client you can message now', 'clients you can message now'], tasks: ['task due', 'tasks due'], meetClose: ['meeting to close', 'meetings to close'], dealsUpdate: ['deal to update', 'deals to update'] }
+const phrase = (x, n) => PHRASE[x.key]?.[n === 1 ? 0 : 1] || String(x.label).replace(/^./, (c) => c.toLowerCase())
+const URGENT = ['fuOverdue', 'backToPool', 'running', 'near', 'dealsToday', 'meetSend', 'fuToday', 'missed', 'window', 'tasks', 'meetClose']
+const sentence = computed(() => {
+  const v2 = props.sections.find((x) => x.key === 'overview' && x.sentence)
+  if (v2) return v2.sentence
+  const side = props.sections.find((x) => x.kind === 'overview')?.side
+  const items = (side?.items || []).filter((x) => Number(x.value) > 0 && (x.drill || []).some((d) => d.count))
+  const top = [...items].sort((a, b) => ((URGENT.indexOf(a.key) + 99) % 99) - ((URGENT.indexOf(b.key) + 99) % 99)).slice(0, 2)
+  const out = []
+  top.forEach((x, i) => { const n = Number(x.value); const say = phrase(x, n); if (i) out.push({ t: ' and ' }); out.push({ n, drill: x.drill, label: `${n} ${say}, opens the list` }); out.push({ t: ` ${say}` }) })
+  return out
+})
+const PRESET = { Today: '1D', 'This week': 'WTD', 'This month': 'MTD', 'Last 30 days': '30D', 'Last 60 days': '60D', 'Last 90 days': '90D', Custom: 'Custom' }
+const periodDates = computed(() => {
+  const r = props.filters.range; const d = new Date(); const f = (x) => x.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  if (r === 'Custom') return customText.value || 'Custom dates'
+  const from = new Date(d); if (r === 'This week') from.setDate(d.getDate() - ((d.getDay() + 6) % 7)); else if (r === 'This month') from.setDate(1); else if (/(\d+) days/.test(r)) from.setDate(d.getDate() - Number(r.match(/(\d+)/)[1]) + 1)
+  return r === 'Today' ? f(d) : `${f(from)} – ${f(d)}`
+})
+const customOpen = ref(false)
 // drill-down: one place -> go there; several -> choose
 const menu = ref({ open: false, items: [], x: 0, y: 0 })
 function open(drill, e) {
@@ -143,7 +171,9 @@ function trendCard(s) {
 // ---- the section navigator (sticky under the filters): one pill per section; the one in view is highlighted
 const scroller = ref(null)
 const NAV_ICON = { overview: 'lucide-layout-dashboard' }
-const nav = computed(() => props.sections.filter((x) => x.title || x.kind === 'overview').map((x) => ({ key: x.key, label: x.title || 'Overview', icon: x.icon || NAV_ICON[x.key] || 'lucide-circle' })))
+const nav = computed(() => props.sections.filter((x) => x.title || x.key === 'overview').map((x) => ({ key: x.key, label: x.title || 'Overview', icon: x.icon || NAV_ICON[x.key] || 'lucide-circle' })))
+/** A card's ↗ opens its deep dive: the section it summarises (prompt §4.2). */
+function more(c) { if (c?.more && props.sections.some((x) => x.key === c.more)) jump(c.more) }
 const current = ref('')
 let raf = 0
 let lockUntil = 0 // after a click on a pill, keep that pill lit while the page scrolls to it
@@ -166,62 +196,49 @@ function jump(key) {
 onMounted(() => { scroller.value?.addEventListener('scroll', spy, { passive: true }); spy() })
 onBeforeUnmount(() => scroller.value?.removeEventListener('scroll', spy))
 watch(() => props.sections.length, () => nextTick(spy))
-const INSIGHT = { good: { bg: 'var(--viz-accent-wash)', fg: 'var(--viz-good)' }, warn: { bg: 'var(--viz-warn-wash)', fg: 'var(--viz-warn)' }, bad: { bg: 'var(--viz-crit-wash)', fg: 'var(--viz-crit)' }, info: { bg: 'var(--viz-accent-wash)', fg: 'var(--viz-accent)' } }
-const insightClickable = (x) => !!(x.drill && x.drill.some((d) => d.count && d.to))
 function scopeTo(uid) { set({ scope: `user:${uid}` }); document.querySelector('[data-testid=dash-scroll]')?.scrollTo({ top: 0, behavior: 'smooth' }) }
 </script>
 <template>
-  <div ref="scroller" class="dash-root dms-scroll flex-1 overflow-y-auto bg-dms-page" :data-accent="accent" data-testid="dash-scroll" @pointerdown="menu.open = false">
-    <!-- the filters: who and what on the left; period and person on the right; under them, the sections -->
-    <div class="sticky top-0 z-20 border-b bg-dms-page px-5 pt-3" data-testid="dash-filters">
-      <div class="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-3 gap-y-2">
-        <div class="mr-auto min-w-0">
-          <h1 class="text-lg font-semibold leading-tight tracking-tight text-ink-gray-9">{{ hello }}</h1>
-          <p class="mt-0.5 text-xs text-ink-gray-5">{{ filters.range === 'Custom' && customText ? customText : filters.range }}<template v-if="showScope"> · {{ scopeLabel }}</template> · changes {{ caption }}</p>
-        </div>
-        <!-- period: short labels with an underline on the chosen one (market-chart style); full name on hover -->
-        <div class="dms-scroll flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg bg-surface-gray-2 p-0.5" role="tablist" aria-label="Period">
-          <template v-for="r in RANGES" :key="r">
-            <Tooltip v-if="r !== 'Custom'" :text="r" placement="bottom">
-              <button type="button" role="tab" :aria-selected="filters.range === r" :aria-label="r" class="shrink-0 rounded-md px-2.5 py-1 text-xs font-medium tabular-nums transition-colors"
-                :class="filters.range === r ? 'bg-surface-base text-ink-gray-9 shadow-sm' : 'text-ink-gray-6 hover:text-ink-gray-9'" :data-testid="`dash-range-${r}`" @click="set({ range: r })">
-                {{ SHORT[r] }}
-              </button>
-            </Tooltip>
-            <!-- custom: a small pop-up with two dates (Salesforce style), applied together -->
-            <Tooltip v-else :text="filters.range === 'Custom' && customText ? `Custom: ${customText}` : 'Custom dates'" placement="bottom">
-            <Popover side="bottom" align="end" @open="draft = { from: filters.from || '', to: filters.to || '' }">
-              <template #trigger>
-                <button type="button" role="tab" :aria-selected="filters.range === r" aria-label="Custom dates" class="flex shrink-0 items-center rounded-md px-2 py-1 text-xs font-medium transition-colors"
-                  :class="filters.range === r ? 'bg-surface-base text-ink-gray-9 shadow-sm' : 'text-ink-gray-6 hover:text-ink-gray-9'" :data-testid="`dash-range-${r}`">
-                  <span class="lucide-calendar-range size-3.5" /><span v-if="filters.range === r && customText" class="ml-1 tabular-nums">{{ customText }}</span>
+  <div ref="scroller" class="dash-root dms-scroll flex-1 overflow-y-auto" style="background: var(--dv-page)" :data-accent="accent" data-testid="dash-scroll" @pointerdown="menu.open = false">
+    <!-- the header (docs/DASHBOARD_SPEC.md): greeting, one useful sentence, the period pill, the person picker,
+         the bell with the requests count, + New; underline tabs under it -->
+    <DashHeader :name="name" :sentence="sentence" :period="{ text: periodDates, preset: PRESET[filters.range] || filters.range, ranges: [], current: filters.range }"
+      :new-items="newItems" :tabs="nav.map((n) => ({ key: n.key, label: n.label }))" :tab="current" @open="open" @tab="jump" @new="(k) => emit('new', k)">
+      <template #period>
+        <Popover placement="bottom-end" @open="draft = { from: filters.from || '', to: filters.to || '' }">
+          <template #trigger>
+            <button type="button" class="dv-focus inline-flex h-8 items-center gap-2 rounded-lg border px-3 text-[13px] font-medium dv-ink" style="background: var(--dv-card); border-color: var(--dv-border)" :title="`${filters.range} · changes ${caption}`" data-testid="dash-period">
+              <span class="lucide-calendar size-4 dv-muted" aria-hidden="true" /><span class="dv-num">{{ periodDates }}</span><span class="dv-muted">· {{ PRESET[filters.range] || filters.range }}</span><span class="lucide-chevron-down size-3.5 dv-muted" aria-hidden="true" />
+            </button>
+          </template>
+          <template #default="{ close }">
+            <div class="w-60 p-1" role="menu" aria-label="Period" data-testid="dash-period-menu">
+              <template v-if="!customOpen">
+                <button v-for="r in RANGES.filter((x) => x !== 'Custom')" :key="r" type="button" role="menuitemradio" :aria-checked="filters.range === r" :aria-selected="filters.range === r"
+                  class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] dv-ink hover:bg-[var(--dv-line)]" :data-testid="`dash-range-${r}`" @click="set({ range: r }); close()">
+                  <span class="w-9 text-xs font-medium dv-muted dv-num">{{ SHORT[r] }}</span><span class="flex-1">{{ r }}</span><span v-if="filters.range === r" class="lucide-check size-4" />
+                </button>
+                <button type="button" role="menuitemradio" :aria-checked="filters.range === 'Custom'" :aria-selected="filters.range === 'Custom'" class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] dv-ink hover:bg-[var(--dv-line)]" data-testid="dash-range-Custom" @click="customOpen = true">
+                  <span class="lucide-calendar-range w-9 size-4 dv-muted" /><span class="flex-1">Custom dates…</span><span v-if="filters.range === 'Custom'" class="lucide-check size-4" />
                 </button>
               </template>
-              <template #default="{ close }">
-                <div class="w-60 p-1" data-testid="dash-custom">
-                  <p class="mb-2 text-sm font-semibold text-ink-gray-9">Custom range</p>
-                  <label class="mb-1 block text-xs text-ink-gray-5">From</label>
-                  <input v-model="draft.from" type="date" :max="draft.to || today" class="h-8 w-full rounded border-0 bg-surface-gray-2 px-2 text-base text-ink-gray-8 focus:bg-surface-white focus:ring-2 focus:ring-outline-gray-3" data-testid="dash-from" />
-                  <label class="mb-1 mt-2 block text-xs text-ink-gray-5">To</label>
-                  <input v-model="draft.to" type="date" :min="draft.from" :max="today" class="h-8 w-full rounded border-0 bg-surface-gray-2 px-2 text-base text-ink-gray-8 focus:bg-surface-white focus:ring-2 focus:ring-outline-gray-3" data-testid="dash-to" />
-                  <p v-if="draftError" class="mt-2 text-xs text-ink-red-6">{{ draftError }}</p>
-                  <div class="mt-3 flex justify-end gap-2">
-                    <Button label="Cancel" @click="close()" />
-                    <Button variant="solid" label="Apply" :disabled="!!draftError || !draft.from || !draft.to" data-testid="dash-custom-apply" @click="set({ range: 'Custom', from: draft.from, to: draft.to }); close()" />
-                  </div>
+              <div v-else class="p-1" data-testid="dash-custom">
+                <p class="mb-2 text-sm font-semibold text-ink-gray-9">Custom range</p>
+                <label class="mb-1 block text-xs text-ink-gray-5">From</label>
+                <input v-model="draft.from" type="date" :max="draft.to || today" class="h-8 w-full rounded border-0 bg-surface-gray-2 px-2 text-base text-ink-gray-8 focus:bg-surface-base focus:ring-2 focus:ring-outline-gray-3" data-testid="dash-from" />
+                <label class="mb-1 mt-2 block text-xs text-ink-gray-5">To</label>
+                <input v-model="draft.to" type="date" :min="draft.from" :max="today" class="h-8 w-full rounded border-0 bg-surface-gray-2 px-2 text-base text-ink-gray-8 focus:bg-surface-base focus:ring-2 focus:ring-outline-gray-3" data-testid="dash-to" />
+                <p v-if="draftError" class="mt-2 text-xs text-ink-red-6">{{ draftError }}</p>
+                <div class="mt-3 flex justify-end gap-2">
+                  <Button label="Back" @click="customOpen = false" />
+                  <Button variant="solid" label="Apply" :disabled="!!draftError || !draft.from || !draft.to" data-testid="dash-custom-apply" @click="set({ range: 'Custom', from: draft.from, to: draft.to }); customOpen = false; close()" />
                 </div>
-              </template>
-            </Popover>
-            </Tooltip>
+              </div>
+            </div>
           </template>
-        </div>
-        <!-- approval requests: an icon with how many wait for this person's decision -->
-        <Tooltip v-if="requests" :text="requests.waiting.length ? `${requests.waiting.length} request${requests.waiting.length === 1 ? '' : 's'} waiting for you` : 'Requests'">
-          <span class="relative inline-flex">
-            <Button :variant="requests.waiting.length ? 'subtle' : 'outline'" icon="lucide-inbox" aria-label="Requests" data-testid="dash-requests-btn" @click="reqOpen = true" />
-            <span v-if="requests.waiting.length" class="pointer-events-none absolute -right-1.5 -top-1.5 min-w-[18px] rounded-full bg-surface-red-7 px-1 text-center text-[11px] font-semibold leading-[18px] text-white tabular-nums" data-testid="dash-requests-count">{{ requests.waiting.length }}</span>
-          </span>
-        </Tooltip>
+        </Popover>
+      </template>
+      <template #scope>
         <div v-if="showScope" class="flex items-center">
         <Popover placement="bottom-end">
           <template #trigger>
@@ -287,50 +304,48 @@ function scopeTo(uid) { set({ scope: `user:${uid}` }); document.querySelector('[
           </button>
         </Tooltip>
         </div>
-      </div>
-      <nav class="dms-scroll mx-auto mt-2.5 flex max-w-[1400px] gap-1 overflow-x-auto pb-2" aria-label="Sections" data-testid="dash-nav">
-        <button v-for="n in nav" :key="n.key" type="button" class="flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors"
-          :class="current === n.key ? 'bg-surface-base text-ink-gray-9 shadow-sm ring-1 ring-outline-gray-2' : 'text-ink-gray-6 hover:bg-surface-gray-2 hover:text-ink-gray-8'" :aria-current="current === n.key || undefined" :data-testid="`dash-nav-${n.key}`" @click="jump(n.key)">
-          <span :class="n.icon" class="size-3.5" :style="current === n.key ? { color: 'var(--viz-accent)' } : null" />{{ n.label }}
-        </button>
-      </nav>
-    </div>
+      </template>
+      <template #bell>
+        <!-- Requests (product owner, 8 Dec 2026): only for people who decide approvals (TL and above); one button with the
+             count of what waits for this person, opening the requests list. Notifications stay in the left panel. -->
+        <Tooltip v-if="requests" :text="requests.waiting.length ? `${requests.waiting.length} request${requests.waiting.length === 1 ? '' : 's'} waiting for you` : 'No requests waiting for you'" placement="bottom">
+          <!-- an icon only (product owner 8 Dec 2026); a red count on its corner when something waits -->
+          <button type="button" class="dv-focus relative flex size-8 items-center justify-center rounded-lg border" style="background: var(--dv-card); border-color: var(--dv-border)"
+            :aria-label="`Requests · ${requests.waiting.length} waiting for you`" data-testid="dash-requests-btn" @click="reqOpen = true">
+            <span class="lucide-inbox size-4 dv-ink-2" aria-hidden="true" />
+            <span v-if="requests.waiting.length" class="absolute -right-1.5 -top-1.5 min-w-[18px] rounded-full px-1 text-center text-[11px] font-semibold leading-[18px] text-white dv-num" style="background: var(--dv-red)" data-testid="dash-requests-count">{{ requests.waiting.length }}</span>
+          </button>
+        </Tooltip>
+      </template>
+    </DashHeader>
 
-    <div class="mx-auto max-w-[1400px] space-y-8 px-5 pb-10 pt-5">
-      <!-- highlights: what the numbers say, in a sentence each; a click opens the records behind -->
-      <div v-if="insights?.length" class="dash-enter grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" data-testid="dash-insights">
-        <component :is="insightClickable(x) ? 'button' : 'div'" v-for="x in insights" :key="x.key" type="button" class="dash-card group flex items-start gap-3 border bg-surface-base px-4 py-3.5 text-left"
-          :class="insightClickable(x) && 'hover:border-outline-gray-3'" :data-testid="`dash-insight-${x.key}`" @click="insightClickable(x) && open(x.drill, $event)">
-          <span class="flex size-9 shrink-0 items-center justify-center rounded-xl" :style="{ background: INSIGHT[x.tone || 'info'].bg, color: INSIGHT[x.tone || 'info'].fg }"><span :class="x.icon || 'lucide-sparkles'" class="size-[18px]" /></span>
-          <span class="min-w-0 flex-1">
-            <span class="block text-sm font-semibold leading-snug text-ink-gray-9">{{ x.title }}</span>
-            <span class="mt-0.5 block text-xs leading-snug text-ink-gray-5">{{ x.text }}</span>
-          </span>
-          <span v-if="insightClickable(x)" class="lucide-arrow-up-right size-4 shrink-0 text-ink-gray-4 transition group-hover:text-ink-gray-8" />
-        </component>
-      </div>
+    <div class="mx-auto max-w-[1440px] space-y-6 px-6 pb-12 pt-6">
       <section v-for="s in sections" :key="s.key" class="dash-enter scroll-mt-32" :data-testid="`dash-section-${s.key}`">
         <div v-if="s.title" class="mb-3.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-          <span v-if="s.icon" class="flex size-8 items-center justify-center rounded-xl" style="background: var(--viz-accent-wash); color: var(--viz-accent)"><span :class="s.icon" class="size-4" /></span>
-          <h2 class="text-[19px] font-semibold tracking-tight text-ink-gray-9">{{ s.title }}</h2>
-          <span v-if="s.badge" class="rounded-full border bg-surface-base px-2 py-0.5 text-[11px] font-medium text-ink-gray-6">{{ s.badge }}</span>
-          <span v-if="s.sub" class="w-full text-sm text-ink-gray-5 sm:ml-1 sm:w-auto">{{ s.sub }}</span>
+          <h2 class="text-[15px] font-semibold dv-ink">{{ s.title }}</h2>
+          <span v-if="s.badge" class="rounded-full px-2 py-0.5 text-[11px] font-medium" style="background: var(--dv-line); color: var(--dv-muted)">{{ s.badge }}</span>
+          <span v-if="s.sub" class="w-full text-[13px] dv-muted sm:ml-1 sm:w-auto">{{ s.sub }}</span>
         </div>
         <!-- a line about the page itself (e.g. the other website's numbers are still on their way) -->
         <div v-if="s.message" class="flex items-center gap-2.5 rounded-xl border px-4 py-2.5 text-sm" :class="s.message.tone === 'amber' ? 'border-outline-amber-2 bg-surface-amber-1 text-ink-amber-8' : 'bg-surface-base text-ink-gray-6'" data-testid="dash-notice">
           <span :class="s.message.icon || 'lucide-info'" class="size-4 shrink-0" :data-spin="s.message.loading || undefined" />{{ s.message.text }}
         </div>
-        <KpiStrip v-else-if="s.kind === 'kpis'" :items="s.items" :caption="caption" @open="open" />
+        <KpiRow v-else-if="s.kind === 'kpis'" :items="s.items" :caption="caption" @open="open" />
+        <!-- V2 Overview (docs/DASHBOARD_SPEC.md): the KPI row without boxes, then the rows of cards -->
+        <template v-else-if="s.kind === 'v2'">
+          <div v-if="s.items?.length" class="pb-5"><KpiRow :items="s.items" :caption="caption" :selected="metric ?? s.items[0]?.key" @open="open" @select="(k) => (metric = k)" /></div>
+          <OverviewGrid :rows="s.rows" :caption="caption" @open="open" @more="more" @person="scopeTo" />
+        </template>
         <CompareView v-else-if="s.kind === 'compare'" :key="filters.scope" :section="s" />
         <!-- overview: the headline cards choose what the big chart shows; beside it, the day's to-do list -->
         <template v-else-if="s.kind === 'overview'">
-          <KpiStrip :items="s.items" :caption="caption" :selected="metric ?? s.items[0]?.key" @open="open" @select="(k) => (metric = k)" />
-          <div class="mt-3 grid grid-cols-1 gap-3 xl:grid-cols-3">
+          <div class="pb-5"><KpiRow :items="s.items" :caption="caption" :selected="metric ?? s.items[0]?.key" @open="open" @select="(k) => (metric = k)" /></div>
+          <div class="grid grid-cols-1 gap-4 xl:grid-cols-3">
             <MetricCard :key="metric" :card="trendCard(s)" :caption="caption" class="xl:col-span-2" @open="open" />
             <MetricCard v-if="s.side" :card="s.side" :caption="caption" class="xl:max-h-[352px]" @open="open" @scope="scopeTo" />
           </div>
         </template>
-        <div v-else class="grid grid-cols-1 gap-3 md:grid-cols-2" :class="s.cols !== 2 && 'xl:grid-cols-3'">
+        <div v-else class="grid grid-cols-1 gap-4 md:grid-cols-2" :class="s.cols !== 2 && 'xl:grid-cols-3'">
           <MetricCard v-for="c in s.cards" :key="c.key" :card="c" :caption="caption" :class="[c.wide && 'md:col-span-2 xl:col-span-3', c.span2 && 'md:col-span-2']" @open="open" @scope="scopeTo" />
         </div>
       </section>

@@ -12,7 +12,7 @@ import { useDb } from '@/stores/db'
 import { perRun, byPerson, plainStore } from '@mh/core-ui/dash/data.js'
 import { visibleUserIds, isAdmin, isSupervisor, downline } from './access'
 import { myPendingApprovals, approve, reject } from './approvals'
-import { STAGE_ROUTE, LIMITS, PRODUCT_INTEREST, CALL_OUTCOMES } from '@/data/masters'
+import { STAGE_ROUTE, LIMITS, PRODUCT_INTEREST, CALL_OUTCOMES, MEET_CALL_OUTCOMES } from '@/data/masters'
 import { clientName, fullName } from './lifecycle'
 import { windowOpen, replyOpen } from './calls'
 import { DEF } from '@/data/dashboardDefinitions'
@@ -21,6 +21,7 @@ import { fmtTalk, inrShort } from '@mh/core-ui/format.js'
 import { teamOf } from '@mh/core-ui/dash/admin.js'
 import { investorFacts } from './dashboardInvestor'
 import { weekHeat } from '@mh/core-ui/dash/cards.js'
+import { meetingsSection, meetingTodo } from './meetings' // docs/MEETINGS_V3_REPORT.md
 
 // While the dashboard is worked out it reads the plain data (fast with thousands of records); see core-ui dash/data.js
 const { db, run } = plainStore(useDb)
@@ -74,7 +75,6 @@ const dTasks = (l, t) => R.drill('/tasks', 'Tasks', l, t)
 const dWa = (l, t) => R.drill('/whatsapp-logs', 'WhatsApp Logs', l, t)
 const dEm = (l, t) => R.drill('/email-logs', 'Email Logs', l, t)
 /** WhatsApp and email messages together: one link per log. */
-const dMsgs = (wa, em, t) => [...(wa.length ? dWa(wa, t) : []), ...(em.length ? dEm(em, t) : [])]
 /** Records can sit in different lists (Prospects, Leads ...): one link per list. Pool and Junk lists are Admin only;
  *  records a person may not open are named in the menu, so the total always adds up. */
 export function dClients(list, l) {
@@ -299,15 +299,15 @@ function overview(p, prev, users, X) {
       { key: 'v', tone: 'green', label: 'Planned', value: lakh(I.n(`${k}Amt`)), listCount: I.n(k), drill: X.drill(I.n(k), `pipelineAhead.${label}`, 'Deals') }] })) },
   }
   const items = [
-    { key: 'calls', icon: 'lucide-phone', label: 'Calls', value: calls, delta: change(calls, callsPrev), sub: `${connN.toLocaleString('en-IN')} connected`, parts: parts(c.length, I.t('calls'), X),
+    { key: 'calls', icon: 'lucide-phone', label: 'Calls', value: calls, prev: callsPrev, delta: change(calls, callsPrev), sub: `${connN.toLocaleString('en-IN')} connected`, parts: parts(c.length, I.t('calls'), X),
       spark: bs.map((b, i) => dayCalls(b).length + I.at('calls', i)), listCount: calls, drill: callLinks(ids(c), I.t('calls'), 'Calls') },
-    { key: 'rate', icon: 'lucide-signal', label: 'Connect rate', value: rate, fmt: 'pct', tone: R.connectTone(rate), delta: change(rate, ratePrev), sub: `${connN.toLocaleString('en-IN')} of ${calls.toLocaleString('en-IN')} calls`,
+    { key: 'rate', icon: 'lucide-signal', label: 'Connect rate', value: rate, fmt: 'pct', tone: R.connectTone(rate), prev: ratePrev, delta: change(rate, ratePrev), sub: `${connN.toLocaleString('en-IN')} of ${calls.toLocaleString('en-IN')} calls`,
       spark: bs.map((b, i) => { const n = dayCalls(b).length + I.at('calls', i); return n ? ((dayCalls(b).filter(isConnected).length + I.at('conn', i)) / n) * 100 : null }), drill: callLinks(ids(c), I.t('calls'), 'All calls') },
-    { key: 'talk', icon: 'lucide-timer', label: 'Talk time', value: talk, fmt: 'time', delta: change(talk, talkPrev), sub: talkSub, spark: bs.map((b, i) => (R.talkTime(dayCalls(b)) + I.at('talk', i)) / 60),
+    { key: 'talk', icon: 'lucide-timer', label: 'Talk time', value: talk, fmt: 'time', prev: talkPrev, delta: change(talk, talkPrev), sub: talkSub, spark: bs.map((b, i) => (R.talkTime(dayCalls(b)) + I.at('talk', i)) / 60),
       drill: [...here(dCalls(ids(conn), 'Connected calls (talk time)')), ...X.drill(I.t('conn'), 'talk', 'Call Logs')] },
-    { key: 'converted', icon: 'lucide-user-check', label: 'Converted', value: indiv(acc), delta: change(indiv(acc), indiv(accP)), sub: `individuals · ${new Set(acc.map((h) => h.familyId)).size} groups`,
+    { key: 'converted', icon: 'lucide-user-check', label: 'Converted', value: indiv(acc), prev: indiv(accP), delta: change(indiv(acc), indiv(accP)), sub: `individuals · ${new Set(acc.map((h) => h.familyId)).size} groups`,
       spark: series(bs, acc, (x) => x.ackAt, (x) => x.memberCount), listCount: new Set(acc.map((h) => h.clientId)).size, drill: here(dClients(acc.map((h) => h.clientId), 'Converted to Investor')) },
-    { key: 'won', icon: 'lucide-badge-indian-rupee', label: 'Deals closed', value: X.ok ? wonAmt : null, fmt: 'money', delta: X.ok ? change(wonAmt, I.pv('wonAmt')) : null, sub: X.ok ? `${won} deal${won === 1 ? '' : 's'} · win rate ${pct(won, I.t('decided')) ?? 0}%` : 'From Investor DMS',
+    { key: 'won', icon: 'lucide-badge-indian-rupee', label: 'Deals closed', value: X.ok ? wonAmt : null, fmt: 'money', prev: X.ok ? I.pv('wonAmt') : null, delta: X.ok ? change(wonAmt, I.pv('wonAmt')) : null, sub: X.ok ? `${won} deal${won === 1 ? '' : 's'} · win rate ${pct(won, I.t('decided')) ?? 0}%` : 'From Investor DMS',
       spark: bs.map((b, i) => I.at('wonAmt', i)), listCount: won, drill: X.drill(won, 'won', 'Deals closed') },
     { key: 'pipeline', icon: 'lucide-calendar-clock', label: 'Pipeline (planned)', value: X.ok ? I.n('pipelineAmt') : null, fmt: 'money', sub: X.ok ? `${I.n('pipelineN')} deals ahead · not certain` : 'From Investor DMS',
       spark: SLOTS.map(([, k]) => I.n(`${k}Amt`)), listCount: I.n('pipelineN'), drill: X.drill(I.n('pipelineN'), 'pipeline', 'Deals ahead') },
@@ -344,6 +344,8 @@ function todo(users, X) {
     a('near', 'lucide-user-x', 'About to go to Unassigned', 'Inactive investors, 7 days or less left', [], null, I.n('nearUnassigned'), 'amber'),
     a('window', 'lucide-message-circle', 'Can message now', 'After a Followup call, or they replied', ids(s.clients.filter((c) => mine(c) && (windowOpen(c) || replyOpen(c)))), dClients, null),
   ].filter((x) => x.site !== 'I' || X.ok)
+  // meetings (docs/MEETINGS_V3_REPORT.md): this website's own rows, shown only when there is something to do
+  items.push(...meetingTodo(users).map((r) => a(r.key, r.icon, r.label, r.hint, r.ids, r.open, null)))
   if (pending) items.unshift({ key: 'unsaved', icon: 'lucide-file-warning', label: 'Call log not saved', hint: 'Save the log of your last call', value: 1, drill: pending.clientId ? [{ label: 'Record', count: 1, to: { path: `/record/${pending.clientId}` } }] : null })
   const n = items.filter((x) => x.value).length
   return { key: 'actions', title: 'Focus today', icon: 'lucide-list-checks', sub: n ? `${n} thing${n === 1 ? '' : 's'} to act on${X.ok ? ' · both websites' : ''}` : 'Nothing waiting', kind: 'actions', info: DEF.today, items }
@@ -444,7 +446,7 @@ function heatOf(p, users, X) {
 function calling(p, users, X) {
   const c = callsIn(p, users); const conn = c.filter(isConnected); const I = X.of(users)
   const calls = c.length + I.t('calls'); const connN = conn.length + I.t('conn')
-  const names = uniq([...CALL_OUTCOMES.Prospect, ...Object.keys(I.outcomes)])
+  const names = uniq([...CALL_OUTCOMES.Prospect, ...Object.values(MEET_CALL_OUTCOMES), ...Object.keys(I.outcomes)])
   const ended = [...names.map((o) => ({ label: o, p: ids(conn.filter((x) => x.subStatus === o)), i: I.outcomes[o] || 0 })),
     { label: 'Not connected', p: ids(c.filter((x) => !isConnected(x))), i: I.t('calls') - I.t('conn') }]
     .filter((x) => x.p.length || x.i).sort((a, b) => b.p.length + b.i - (a.p.length + a.i))
@@ -735,7 +737,7 @@ function build(f, inv) {
   const tl = isSupervisor() || isAdmin()
   const X = investorFacts(inv, f, whoFor(f.scope, users), (id) => db().userById(id)?.mhf_id)
   const sections = X.ok ? [] : [notice(X)]
-  sections.push(overview(p, prev, users, X), pipeline(p, users, tl, X), clientsNow(users, tl, X), calling(p, users, X), messaging(p, users, X))
+  sections.push(overview(p, prev, users, X), pipeline(p, users, tl, X), meetingsSection(p, users, { tl, outcomeLabel: 'Converted' }), clientsNow(users, tl, X), calling(p, users, X), messaging(p, users, X))
   if (tl) sections.push(team(p, users, X))
   if (isAdmin()) sections.push(sources(p))
   // two or more teams (or people) chosen: their comparison at the bottom (the page scrolls to it)

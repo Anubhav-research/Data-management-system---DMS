@@ -4,23 +4,28 @@
 // profile (Transaction Platform, Investor only - OPEN_QUESTIONS A1/D5).
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { Popover, Tooltip, toast } from 'frappe-ui'
+import { Popover, Tooltip, Dropdown, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { CUSTOMER_TYPE_BY_PAN } from '@/data/masters'
 import { phoneBook, startCall, windowOpen } from '@/services/calls'
-import { clientName, fullName, remDays } from '@/services/lifecycle'
+import { clientName, fullName } from '@/services/lifecycle'
 import { isSupervisor, isAdmin } from '@/services/access'
 import { fmtPanelDate, now } from '@/utils/format'
+import { clientMeetingsLine } from '@/services/meetings'
+import { canAddFromRecord } from '@/services/broadcasts'
+import PanelBroadcastLists from '@/components/broadcast/PanelBroadcastLists.vue'
+import PanelSocialLinks from './PanelSocialLinks.vue'
 
 const props = defineProps({ client: Object, readonly: Boolean })
-const emit = defineEmits(['open-tab'])
+const emit = defineEmits(['open-tab', 'broadcast'])
 const db = useDb(); const router = useRouter()
 const c = computed(() => props.client)
 const p = computed(() => c.value.members[0])
 const openSec = ref({ primary: true, group: true, owner: true })
 const customerType = computed(() => { const pan = p.value.pan || p.value.extra?.pan; return pan && pan.length >= 4 ? CUSTOMER_TYPE_BY_PAN[pan[3].toUpperCase()] || '-' : '-' })
 const mobiles = computed(() => p.value.contacts.filter((x) => x.mobile && !x.pendingAdd))
-const nextEvent = computed(() => db.events.filter((e) => e.clientId === c.value.id && !e.cancelled && e.start > now()).sort((a, b) => a.start - b.start)[0])
+const nextEvent = computed(() => db.events.filter((e) => e.clientId === c.value.id && !e.cancelled && e.type !== 'Bulk Meet' && !e.meeting?.tba && e.start > now()).sort((a, b) => a.start - b.start)[0])
+const meetingsLine = computed(() => clientMeetingsLine(c.value)) // DECISION-MEET-V1-12 (default, confirm)
 const canCall = computed(() => !props.readonly && ['Pool', 'Prospect', 'Lead', 'Investor'].includes(c.value.stage))
 const book = computed(() => phoneBook(c.value))
 const showPool = computed(() => c.value.stage === 'Pool')
@@ -31,6 +36,20 @@ function dial(mobile, name, close) {
 const allNumbers = computed(() => book.value.flatMap((b) => b.numbers.map((n) => ({ n, name: b.name }))))
 function callClick(open) { if (allNumbers.value.length === 1) dial(allNumbers.value[0].n, allNumbers.value[0].name) } // single number dials directly (D04 §2.1)
 const tagClass = (t) => (t === 'PRIMARY' ? 'border-outline-blue-3 bg-surface-blue-1 text-ink-blue-7' : 'border-outline-gray-2 bg-surface-gray-1 text-ink-gray-6')
+
+// Group member rows (docs/BROADCAST_V2.md; V2): the name and a
+// "⋯" (on hover; always shown on touch screens) with Add {name} to broadcast list… · Call · Send WhatsApp. Call and
+// Send WhatsApp keep their existing rules.
+const canBroadcast = computed(() => canAddFromRecord(c.value.id))
+function memberMenu(m) {
+  const nums = m.contacts.filter((x) => x.mobile && !x.pendingAdd).map((x) => x.mobile)
+  const shown = (n) => (showPool.value ? n.slice(0, 5) + 'XXXXX' : n)
+  return [
+    ...(canBroadcast.value ? [{ label: `Add ${m.first_name || fullName(m)} to broadcast list…`, icon: 'lucide-megaphone', onClick: () => emit('broadcast', m.key) }] : []),
+    ...nums.map((n) => ({ label: nums.length > 1 ? `Call ${shown(n)}` : 'Call', icon: 'lucide-phone', disabled: !canCall.value, onClick: () => dial(n, fullName(m)) })),
+    { label: 'Send WhatsApp', icon: 'lucide-message-circle', onClick: () => emit('open-tab', 'whatsapp') },
+  ]
+}
 </script>
 <template>
   <aside class="dms-scroll hidden w-[310px] shrink-0 overflow-y-auto border-l bg-surface-base md:block">
@@ -76,12 +95,14 @@ const tagClass = (t) => (t === 'PRIMARY' ? 'border-outline-blue-3 bg-surface-blu
             <span class="lucide-phone size-3" />{{ showPool ? m.mobile.slice(0, 5) + 'XXXXX' : m.mobile }}
           </button>
         </dd>
+        <PanelSocialLinks :member="p" />
         <dt class="text-ink-gray-6">Customer Type</dt><dd class="text-right text-ink-gray-7">{{ customerType }}</dd>
         <dt class="text-ink-gray-6">Language</dt><dd class="text-right text-ink-gray-7">{{ p.language || '-' }}</dd>
         <template v-if="!showPool">
           <dt class="text-ink-gray-6">Call Status</dt><dd class="text-right text-ink-gray-7">{{ c.callStatus || '-' }}</dd>
           <dt class="text-ink-gray-6">Last Called</dt><dd class="text-right text-ink-gray-7">{{ fmtPanelDate(c.lastCallAt) }}</dd>
           <dt class="text-ink-gray-6">Event</dt><dd class="text-right text-ink-gray-7">{{ nextEvent ? fmtPanelDate(nextEvent.start) : '-' }}</dd>
+          <template v-if="meetingsLine"><dt class="text-ink-gray-6">Meetings</dt><dd class="text-right text-ink-gray-7" data-testid="panel-meetings">{{ meetingsLine }}</dd></template>
         </template>
         <template v-if="c.stage === 'Investor' || c.stage === 'Unassigned'">
           <dt class="text-ink-gray-6">Inv. Status</dt><dd class="text-right text-ink-gray-7">{{ c.invStatus || '-' }}</dd>
@@ -93,15 +114,18 @@ const tagClass = (t) => (t === 'PRIMARY' ? 'border-outline-blue-3 bg-surface-blu
     <div class="border-t px-5 py-3">
       <button class="flex w-full items-center gap-1.5 py-1 text-lg text-ink-gray-8" @click="openSec.group = !openSec.group"><span :class="openSec.group ? 'lucide-chevron-down' : 'lucide-chevron-right'" class="size-4" />Group</button>
       <div v-if="openSec.group" class="mt-1 space-y-3 pl-5 text-sm">
-        <dl v-for="m in c.members.slice(1)" :key="m.key" class="grid grid-cols-[110px_1fr] gap-y-1.5">
-          <dt class="text-ink-gray-6">Name</dt><dd class="text-right text-ink-gray-8">{{ fullName(m) }}</dd>
+        <dl v-for="m in c.members.slice(1)" :key="m.key" class="group/m grid grid-cols-[110px_1fr] gap-y-1.5" :data-member="fullName(m)">
+          <dt class="text-ink-gray-6">Name</dt>
+          <dd class="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 text-right text-ink-gray-8"><span>{{ fullName(m) }}</span><Dropdown :options="memberMenu(m)" align="end"><button type="button" class="flex size-5 items-center justify-center rounded-4 text-ink-gray-6 hover:bg-surface-gray-2 hover:text-ink-gray-9 focus-visible:opacity-100 group-hover/m:opacity-100 data-[state=open]:opacity-100 [@media(hover:hover)]:opacity-0" :aria-label="`Actions for ${fullName(m)}`" data-testid="member-more"><span class="lucide-ellipsis size-4" /></button></Dropdown></dd>
           <dt class="text-ink-gray-6">RWP</dt><dd class="text-right text-ink-gray-7">{{ m.relationship }}</dd>
           <dt class="text-ink-gray-6">Mobile No.</dt>
           <dd class="space-y-1 text-right"><button v-for="x in m.contacts.filter((x) => !x.pendingAdd)" :key="x.id" class="ml-auto flex items-center gap-1 text-ink-gray-7 disabled:cursor-default" :disabled="!canCall" @click="dial(x.mobile, fullName(m))"><span class="lucide-phone size-3" />{{ showPool ? x.mobile.slice(0, 5) + 'XXXXX' : x.mobile }}</button></dd>
+          <PanelSocialLinks :member="m" />
         </dl>
         <p v-if="c.members.length < 2" class="text-ink-gray-5">No group members.</p>
       </div>
     </div>
+    <PanelBroadcastLists v-if="c.stage !== 'Pool'" :client="c" @add="emit('broadcast', '')" />
     <!-- Ownership (supervisors and Admin, GEN-006; Original Source is Admin only): Assigned To is in the record header; Data Code and Source IS stay here -->
     <div v-if="(isSupervisor() || isAdmin()) && c.stage === 'Investor'" class="border-t px-5 py-3">
       <button class="flex w-full items-center gap-1.5 py-1 text-lg text-ink-gray-8" @click="openSec.owner = !openSec.owner"><span :class="openSec.owner ? 'lucide-chevron-down' : 'lucide-chevron-right'" class="size-4" />Ownership</button>

@@ -1,4 +1,5 @@
 <script setup>
+import { DEMO, demoOpen } from '@/services/demoClock'
 // Sidebar (GEN-002, GEN-003; Figma SideNavBar 240px #ECF5FE). Items filtered by role.
 // Collapsed form shows icons with tooltips plus help + expand at the bottom (Fig 4871).
 import { computed, ref, watch } from 'vue'
@@ -6,12 +7,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { Dropdown, Tooltip, Badge, dialog, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { NAV } from '@/services/access'
+import { waitingForMe } from '@/services/broadcasts'
 import { openSettings } from '@/composables/settings'
 import { unreadCount, notify } from '@/services/notify'
 import { unreadCirculars, watchCirculars, loadLibrary, quizzes, newQuizzes } from '@mh/core-ui/content/hub.js'
-import { ROLE_LABEL } from '@/data/masters'
 import { generateWarnings } from '@/services/lifecycle'
 import { SITE } from '@/site'
+import FindClient from '@/components/FindClient.vue'
 
 const emit = defineEmits(['toggle-notifications'])
 const db = useDb(); const route = useRoute(); const router = useRouter()
@@ -37,7 +39,7 @@ watch(() => quizzes.value.items, (items) => {
     notify(me.id, 'QUIZ', `New quiz: ${q.title}.`, { path: '/quiz', query: { play: q.id } })
   }
 })
-const badge = (n) => (n.key === 'notifications' ? unread.value : n.key === 'circulars' ? unreadCirculars.value : 0)
+const badge = (n) => (n.key === 'notifications' ? unread.value : n.key === 'circulars' ? unreadCirculars.value : n.key === 'broadcasts' ? waitingForMe() : 0)
 
 function switchTo(u) {
   db.login(u.id); generateWarnings(u.id)
@@ -53,6 +55,7 @@ const userMenu = computed(() => [
     { label: 'Settings', icon: 'lucide-settings', onClick: () => openSettings('profile') },
   ] },
   { group: 'Demo only', options: [
+    ...(DEMO && db.me?.role === 'Admin' ? [{ label: 'Demo clock', icon: 'lucide-clock', onClick: () => { demoOpen.value = true } }] : []), // docs/MEETINGS_V3_REPORT.md
     { label: 'Switch demo user', icon: 'lucide-users', submenu: db.users.filter((u) => u.active).map((u) => ({ label: `${u.name} · ${u.role}`, icon: u.id === db.sessionUserId ? 'lucide-check' : 'lucide-user', onClick: () => switchTo(u) })) },
     { label: 'Reset demo data', icon: 'lucide-rotate-ccw', onClick: () => dialog.confirm({ title: 'Reset demo data?', message: `All changes in ${SITE.name} are discarded for everyone and the fictional data is restored. (npm run reset:all resets both websites, the bridge and the simulator.)`, confirmLabel: 'Reset', onConfirm: () => db.resetDemo() }) },
   ] },
@@ -77,6 +80,8 @@ const userMenu = computed(() => [
         </button>
       </template>
     </Dropdown>
+    <!-- Find a client (docs/SEARCH_TAGS_DATA.md): every section in one search -->
+    <FindClient :collapsed="collapsed" />
     <nav class="dms-scroll flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
       <template v-for="n in items" :key="n.key">
         <Tooltip :text="n.label" side="right" :disabled="!collapsed">

@@ -6,11 +6,11 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { loadEnv, serve, send, readBody, readJson, writeJson, appendJsonl, readJsonl, sha256 } from '../lib/common.mjs'
+import { loadEnv, dataDirOf, serve, send, readBody, readJson, writeJson, appendJsonl, readJsonl, sha256 } from '../lib/common.mjs'
 
 const env = loadEnv()
 const DIR = path.dirname(fileURLToPath(import.meta.url))
-const DATA = path.join(DIR, 'data')
+const DATA = dataDirOf('bridge')
 const STATE = path.join(DATA, 'bridge-state.json')
 const AUDIT = path.join(DATA, 'audit.jsonl')
 const FAMLOG = path.join(DATA, 'family-log.jsonl')

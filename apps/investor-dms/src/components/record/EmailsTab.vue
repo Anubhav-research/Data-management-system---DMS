@@ -12,17 +12,22 @@
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { Button, Dialog, Dropdown, Popover, TextInput, Tooltip, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
-import { sendEmail, messagingBlockReason, windowOpen, replyOpen, emailRecipients, staffEmail } from '@/services/calls'
+import { sendEmail, messagingBlockReason, emailRecipients, staffEmail } from '@/services/calls'
 import { clientName } from '@/services/lifecycle'
 import { isAdmin } from '@/services/access'
 import { openSettings } from '@/composables/settings'
-import { timeAgo, fmtDateTime, fmtTimeShort, initials } from '@/utils/format'
+import { timeAgo, fmtDateTime, initials } from '@/utils/format'
 import { safeHtml, textToHtml } from '@mh/core-ui/safeHtml.js'
 import RichText from '@mh/core-ui/content/RichText.vue'
 import { copiedDoc, docFromPaste, clearCopied, api as content, library, loadLibrary, fmtSize } from '@mh/core-ui/content/hub.js'
 import DocIcon from '@mh/core-ui/content/DocIcon.vue'
 import AttachMenu from '@mh/core-ui/content/AttachMenu.vue'
 import DocPreview from '@mh/core-ui/content/DocPreview.vue'
+// meeting links (docs/MEETINGS_V3_REPORT.md): one person, their own address, no CC / BCC
+import SendLinkComposer from '@/components/meetings/SendLinkComposer.vue'
+import { meetingTemplateFor, memberKeyOfEmail, bulkTemplatesFor } from '@/services/meetings'
+import { useRouter, useRoute } from 'vue-router'
+import { bulkMeetEventOf } from '@/services/meetings'
 
 const props = defineProps({ client: Object, readonly: Boolean, since: Number })
 const db = useDb()
@@ -47,7 +52,7 @@ const thread = ref(null)
 
 // ---------------------------------------------------------------- the composer
 const open = ref(false)
-const blank = () => ({ to: [], cc: [], bcc: [], showCc: false, showBcc: false, subject: '', html: '', template: null, replyTo: null, quote: false })
+const blank = () => ({ to: [], cc: [], bcc: [], showCc: false, showBcc: false, subject: '', html: '', template: null, replyTo: null, quote: false, meta: null })
 const f = ref(blank())
 const docs = ref([])
 const error = ref('')
@@ -75,18 +80,42 @@ const kind = computed(() => (f.value.template ? 'template' : 'custom'))
 const kindBlock = computed(() => (f.value.template ? tplBlock.value : customBlock.value))
 const locked = computed(() => !!f.value.template || !!customBlock.value) // a template's text is fixed; no free text without the permission / reply
 const canSend = computed(() => f.value.to.length && f.value.subject.trim() && textOf(f.value.html) && !kindBlock.value)
-const me = computed(() => db.me)
 const signature = computed(() => '<p><br></p><p>Money Honey Financial Services</p>')
 
 // templates
 const tplOpen = ref(false); const tplQ = ref('')
-const templates = computed(() => db.emailTemplates.filter((t) => t.enabled && `${t.name} ${t.subject} ${t.body}`.toLowerCase().includes(tplQ.value.toLowerCase().trim())))
+// bulk meet templates: only those allowed now for the one person in To (§5.1)
+const bulkKey = computed(() => (f.value?.to?.length === 1 ? memberKeyOfEmail(props.client, f.value.to[0]) : null))
+const bulkNow = computed(() => (bulkKey.value ? bulkTemplatesFor(props.client, bulkKey.value) : []))
+const templates = computed(() => db.emailTemplates.filter((t) => t.enabled && (t.meeting !== 'bulk' || bulkNow.value.some((x) => x.name === t.name)) && `${t.name} ${t.subject} ${t.body}`.toLowerCase().includes(tplQ.value.toLowerCase().trim())))
+// V3 §5.3: a person not registered yet is registered in the client's Bulk Meet event
+const router = useRouter(); const route = useRoute()
+function goRegister(meetId) {
+  const e = bulkMeetEventOf(meetId, props.client.id)
+  router.push({ path: `/record/${props.client.id}`, query: e ? { tab: 'events', event: e.id } : { tab: 'events', new: '1' } })
+}
+/** A meeting template needs exactly one recipient, that person's own address, and an invitation or meeting (§4.3). */
+function meetingCtx(t) {
+  if (!t.meeting) return null
+  if (f.value.to.length !== 1 || f.value.cc.length || f.value.bcc.length) return { ok: false, block: 'A meeting link goes to one person only: one address in To, no CC or BCC.' }
+  const key = memberKeyOfEmail(props.client, f.value.to[0])
+  if (!key) return { ok: false, block: 'Choose the address of the person the link is for.' }
+  return { ...meetingTemplateFor({ client: props.client, template: t.name, memberKey: key, channel: 'email' }), key }
+}
 function useTemplate(t) {
   if (tplBlock.value) return
+  if (t.meeting) {
+    const ctx = meetingCtx(t)
+    if (!ctx.ok && ctx.needsRegistration) { tplOpen.value = false; open.value = false; goRegister(ctx.meet.meetId); return }
+    if (!ctx.key) { toast.error(ctx.block); return }
+    // V3 §7: a meeting link goes through the Send meeting link composer (the person in To)
+    tplOpen.value = false; open.value = false
+    router.replace({ query: { ...route.query, tpl: t.name, person: ctx.key } }); return
+  }
   f.value.template = t.name; f.value.subject = t.subject; f.value.html = textToHtml(t.body.replace('{name}', props.client.members[0].first_name))
   tplOpen.value = false
 }
-function clearTemplate() { f.value.template = null; f.value.html = ''; if (f.value.replyTo) f.value.subject = `Re: ${(replyingTo.value?.subject || '').replace(/^re:\s*/i, '')}` }
+function clearTemplate() { f.value.template = null; f.value.meta = null; f.value.html = ''; if (f.value.replyTo) f.value.subject = `Re: ${(replyingTo.value?.subject || '').replace(/^re:\s*/i, '')}` }
 
 // emoji
 const EMOJI = ['🙂', '😊', '😀', '🙏', '👍', '👏', '🎉', '✅', '📈', '📉', '💰', '🏦', '📄', '📎', '📅', '⏰', '📞', '✉️', '🤝', '⭐', '❗', '❓', '💡', '🔔']
@@ -107,11 +136,13 @@ function discard() { open.value = false; f.value = blank(); docs.value = [] }
 function send() {
   error.value = ''
   if (!canSend.value) { error.value = kindBlock.value || 'To, subject and a message are needed.'; return }
+  // a meeting link still goes to that one person only, even if To was changed after choosing the template
+  if (f.value.meta && (f.value.to.length !== 1 || f.value.cc.length || f.value.bcc.length || memberKeyOfEmail(props.client, f.value.to[0]) !== f.value.meta.meetMemberKey)) { error.value = 'A meeting link goes only to the person it was made for.'; return }
   const q = replyingTo.value
   const quote = q ? `<blockquote><p>On ${fmtDateTime(q.at)}, ${who(q).name} wrote:</p>${bodyHtml(q)}</blockquote>` : ''
   const html = f.value.html + (f.value.template ? '' : signature.value) + quote
   try {
-    sendEmail(props.client, f.value.to, { template: f.value.template, subject: f.value.subject.trim(), body: textOf(f.value.html), html, docs: docs.value, cc: f.value.cc, bcc: f.value.bcc, replyTo: f.value.replyTo }, kind.value)
+    sendEmail(props.client, f.value.to, { template: f.value.template, subject: f.value.subject.trim(), body: textOf(f.value.html), html, docs: docs.value, cc: f.value.cc, bcc: f.value.bcc, replyTo: f.value.replyTo, meta: f.value.meta }, kind.value)
     docs.value.forEach((d) => { if (!d.local) content.docSent(d.docId, props.client.id) }); if (docs.value.some((d) => d.docId === copiedDoc.value?.docId)) clearCopied()
     toast.success(docs.value.length ? `Email sent with ${docs.value.length} document${docs.value.length > 1 ? 's' : ''}` : 'Email sent')
     discard()
@@ -130,6 +161,7 @@ const label = 'w-16 shrink-0 text-xs uppercase tracking-wide text-ink-gray-4'
       </Tooltip>
     </div>
     <div v-if="client.stage === 'Pool'" class="mx-5 mb-3 rounded-4 bg-surface-gray-2 px-3 py-2 text-sm text-ink-gray-6">Pool records can only be called. Emails cannot be sent (POOL-006).</div>
+    <SendLinkComposer v-if="!readonly" :client="client" from-route />
 
     <!-- the thread -->
     <div class="dms-scroll min-h-0 flex-1 overflow-y-auto px-5 pb-4">
@@ -145,6 +177,8 @@ const label = 'w-16 shrink-0 text-xs uppercase tracking-wide text-ink-gray-4'
               <div class="min-w-0">
                 <div class="truncate text-sm"><span class="font-medium text-ink-gray-9">{{ who(m).name }}</span> <span class="text-ink-gray-5">&lt;{{ who(m).addr }}&gt;</span></div>
                 <div class="mt-0.5 truncate text-base text-ink-gray-9">{{ m.subject }}</div>
+                <!-- a broadcast email (BROADCAST V2): tagged, and the tag opens its report -->
+                <RouterLink v-if="m.broadcastId" :to="`/broadcasts/report/${m.broadcastId}`" class="mt-1 inline-flex items-center gap-1 rounded-full bg-surface-violet-2 px-2 py-0.5 text-2xs font-medium text-ink-violet-7 hover:underline" data-testid="email-broadcast-tag"><span class="lucide-megaphone size-3" />Broadcast · {{ m.broadcastList }}</RouterLink>
               </div>
               <div class="flex shrink-0 items-center gap-1">
                 <span class="mr-1 text-xs" :class="statusCls[m.status]">{{ m.direction === 'Received' ? 'Received' : m.status }}</span>

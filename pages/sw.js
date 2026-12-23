@@ -1,4 +1,4 @@
-// GitHub Pages demo: the five back-end services (p-api, i-api, tp-sim, content, bridge) running INSIDE the visitor's
+// GitHub Pages demo: the six back-end services (p-api, i-api, tp-sim, content, bridge, meet-sim) running INSIDE the visitor's
 // browser, in this service worker. GitHub Pages can only serve files, so instead of a server, this worker answers the
 // websites' /api, /bridge, /tp and /content requests with the real service code (bundled by pages/build.mjs), exactly
 // as each website's Vite proxy routes them on a PC. Both websites share this one worker, so the bridge works between them.
@@ -14,6 +14,7 @@ import { __start as startI } from '../services/i-api/server.mjs'
 import { __start as startTp } from '../services/tp-sim/server.mjs'
 import { __start as startContent } from '../services/content/server.mjs'
 import { __start as startBridge } from '../services/bridge/server.mjs'
+import { __start as startMeet } from '../services/meet-sim/server.mjs'
 
 globalThis.Buffer = Buffer
 globalThis.process = globalThis.process || { env: {}, argv: [], pid: 1, platform: 'browser', on() {}, exit() {}, cwd: () => '/app' }
@@ -67,7 +68,10 @@ async function installDemoData(version) {
   const text = zipped ? await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text() : new TextDecoder().decode(bytes)
   const snap = JSON.parse(text)
   await wipe()
-  seedFiles(Object.entries(snap.files).map(([p, b64]) => [p, Buffer.from(b64, 'base64')]))
+  const files = Object.entries(snap.files).map(([p, b64]) => [p, Buffer.from(b64, 'base64')])
+  const byPath = new Map(files)
+  for (const [p, from] of Object.entries(snap.same || {})) files.push([p, byPath.get(from)]) // copies the build stored once
+  seedFiles(files)
   fs.writeFileSync(VERSION_FILE, version || snap.version)
   await flush()
 }
@@ -78,7 +82,7 @@ function boot() {
     const mine = have && fs.existsSync(VERSION_FILE) ? fs.readFileSync(VERSION_FILE, 'utf8').trim() : ''
     if (!have || mine !== published) await installDemoData(published) // first visit, or new demo data published
     servers.clear()
-    for (const start of [startP, startI, startTp, startContent, startBridge]) await start()
+    for (const start of [startP, startI, startTp, startContent, startBridge, startMeet]) await start()
     await flush()
   })().catch((e) => { ready = null; throw e })
   return ready
@@ -101,6 +105,7 @@ async function api(e, u, site) {
   if (p.startsWith('/api/')) port = site === 'investor' ? env.I_API_PORT : env.P_API_PORT
   else if (p.startsWith('/bridge/')) { p = p.slice('/bridge'.length); if (p === '/reset') return json(404, { error: 'Not found.' }); port = env.BRIDGE_PORT }
   else if (p.startsWith('/tp/')) { if (!/^\/tp\/(verify|registrations|investments|profile\/[^/]+)$/.test(p)) return json(404, { error: 'Not found.' }); port = env.TP_SIM_PORT }
+  else if (p.startsWith('/meet/')) port = env.MEET_SIM_PORT // the meeting simulator (pretend Zoom / Google Meet)
   else { if (p === '/content/reset') return json(404, { error: 'Not found.' }); port = env.CONTENT_PORT || 4105 }
   const headers = Object.fromEntries(e.request.headers.entries()); headers['x-api-key'] = key
   const body = ['GET', 'HEAD'].includes(e.request.method) ? null : await e.request.arrayBuffer()
@@ -112,7 +117,7 @@ async function api(e, u, site) {
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url)
   if (u.origin !== self.location.origin) return
-  const isApi = /^\/(api|bridge|tp|content)\//.test(u.pathname)
+  const isApi = /^\/(api|bridge|tp|content|meet)\//.test(u.pathname)
   if (!isApi && u.pathname.startsWith(BASE)) return // an ordinary file of the site
   e.respondWith((async () => {
     const site = await siteOf(e)

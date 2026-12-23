@@ -11,6 +11,9 @@ import { seedUsers, seedClients, seedRelated, seedPoolSources, seedImports, seed
 import { now } from '@/utils/format'
 import { EMAIL_TEMPLATES } from '@/data/masters'
 import { SITE } from '@/site'
+import { meetSettingsOf } from '@mh/core-ui/meet/settings.js'
+import { bcSettingsOf } from '@mh/core-ui/broadcast/rules.js'
+import { seedBroadcastTemplates, upgradeBroadcastTemplates } from '@mh/core-ui/broadcast/templates.js'
 
 /** Per-tab overlays: never saved to the server (each person keeps their own sign-in, call and pending pop-ups). */
 export const LOCAL_KEYS = ['sessionUserId', 'activeCall', 'pendingLog', 'pendingConvert']
@@ -50,9 +53,23 @@ export const useDb = defineStore('db', {
     if (s.sessionUserId && !s.users.some((u) => u.id === s.sessionUserId)) s.sessionUserId = null
     if (!s.seq) s.seq = 1000
     if (!s.junkLog) s.junkLog = []
+    if (!s.tags) s.tags = [] // family tags, each person's own (docs/SEARCH_TAGS_DATA.md; services/tags.js)
     // Settings modal data: calendar defaults (D05: reminder 10 minutes before) and Admin email templates (D04 §12.1)
     if (!s.settings) s.settings = { calendarView: 'Week', eventReminders: [10] }
     if (s.settings.showBusyToSupervisors === undefined) s.settings.showBusyToSupervisors = false // F4: Admin setting, default off (split prompt §8)
+    // Meetings (docs/MEETINGS_V3_REPORT.md): Admin settings, and this website's own invitations, recordings and play log
+    s.settings.meetings = meetSettingsOf(s.settings.meetings)
+    // Broadcasts (docs/BROADCAST_V2.md, 15 Dec 2026): this website's own lists, templates, requests and messages, and Admin's settings
+    for (const k of ['broadcastLists', 'broadcastMembers', 'broadcastRequests', 'broadcastMessages', 'broadcastAddRequests', 'broadcastTests']) if (!s[k]) s[k] = [] // V2: add requests for lists "With approval"
+    if (!s.broadcastTemplates) s.broadcastTemplates = seedBroadcastTemplates('prospect')
+    upgradeBroadcastTemplates(s.broadcastTemplates)
+    s.settings.broadcasts = bcSettingsOf(s.settings.broadcasts)
+    for (const k of ['meetCache', 'meetInvites', 'meetingRecordings', 'recordingPlays', 'meetJobsDone', 'meetDrafts']) if (!s[k]) s[k] = []
+    // "Doesn't want meet invitations" is no longer an option (product owner, 14 Dec 2026): a tick saved before must not hide anyone
+    for (const c of s.clients || []) for (const m of c.members || []) if (m.noMeetInvites) delete m.noMeetInvites // V3: interest is the Bulk Meet event (no meetInterests)
+    // bulk meets (docs/MEETINGS_V3_REPORT.md): the company's settings and employee directory as last read from the meeting service
+    if (s.bulkSettings === undefined) s.bulkSettings = null
+    if (s.meetDirectory === undefined) s.meetDirectory = null
     for (const k of ['handovers', 'numberChecks', 'exceptions']) if (!s[k]) s[k] = []
     if (!s.familyLog) s.familyLog = { cursor: 0, applied: [], corrections: [] }
     if (!s.emailTemplates) s.emailTemplates = EMAIL_TEMPLATES.map((t, i) => ({ id: 'ET-' + (i + 1), ...t, enabled: true }))

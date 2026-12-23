@@ -64,23 +64,32 @@ await build({
     lib: { entry: path.join(ROOT, 'pages', 'sw.js'), formats: ['iife'], name: 'DMSDemo', fileName: () => 'sw.js' } },
 })
 
-// 3. the starting data: this PC's current demo data (old archived logs left out)
+// 3. the starting data: this PC's current demo data (old archived logs left out, and uploaded media over 5 MB:
+//    those are the size-limit test uploads the QA suites make, filler bytes, not real recordings)
+const MAX_MEDIA = 5 * 1024 * 1024
 const files = {}
-const add = (abs) => { files[`/app/${posix(path.relative(ROOT, abs))}`] = fs.readFileSync(abs).toString('base64') }
+const same = {} // a file byte-for-byte equal to one already in files (such as the many copies of the sample recordings): stored once, pointed at here
+const seen = new Map()
+const add = (abs) => {
+  const p = `/app/${posix(path.relative(ROOT, abs))}`, buf = fs.readFileSync(abs), h = crypto.createHash('sha256').update(buf).digest('hex')
+  if (buf.length > 1024 && seen.has(h)) same[p] = seen.get(h)
+  else { files[p] = buf.toString('base64'); seen.set(h, p) }
+}
 add(path.join(ROOT, '.env.example'))
 add(path.join(ROOT, 'services', 'content', 'seed-files', 'market-update.xlsx')) // read by the Content Hub when it starts
 add(path.join(ROOT, 'services', 'bridge', 'contract', 'handover-contract.json')) // read by the bridge on every handover
 add(path.join(ROOT, 'services', 'tp-sim', 'seed.json')) // the simulator's starting data
-for (const s of ['p-api', 'i-api', 'tp-sim', 'bridge', 'content']) {
+for (const f of ['sample-audio.wav', 'sample-video.webm']) { const p = path.join(ROOT, 'services', 'meet-sim', 'samples', f); if (fs.existsSync(p)) add(p) } // stand-ins for meeting recordings
+for (const s of ['p-api', 'i-api', 'tp-sim', 'bridge', 'content', 'meet-sim']) {
   const dir = path.join(ROOT, 'services', s, 'data'); if (!fs.existsSync(dir)) continue
-  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (!/-archived-|access-denied|\.tmp$/.test(e.name)) add(p) } }
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (!/-archived-|access-denied|\.tmp$/.test(e.name) && !(path.basename(d) === 'media' && fs.statSync(p).size > MAX_MEDIA)) add(p) } }
   walk(dir)
 }
-const body = JSON.stringify({ files })
+const body = JSON.stringify({ files, same })
 const version = crypto.createHash('sha256').update(body).digest('hex').slice(0, 16)
-// gzipped: the full demo data is over 100 MB as JSON (GitHub's file limit) and about 12 MB compressed; sw.js unzips it
-fs.writeFileSync(path.join(OUT, 'demo-data.json.gz'), zlib.gzipSync(JSON.stringify({ version, files }), { level: 9 }))
+// gzipped (GitHub refuses files over 100 MB): a few MB once compressed; sw.js unzips it
+fs.writeFileSync(path.join(OUT, 'demo-data.json.gz'), zlib.gzipSync(JSON.stringify({ version, files, same }), { level: 9 }))
 fs.writeFileSync(path.join(OUT, 'demo-version.txt'), version)
 fs.copyFileSync(path.join(ROOT, 'pages', 'index.html'), path.join(OUT, 'index.html'))
 fs.writeFileSync(path.join(OUT, '.nojekyll'), '')
-console.log(`[pages] done: ${Object.keys(files).length} data files, version ${version} -> ${posix(path.relative(ROOT, OUT))}/`)
+console.log(`[pages] done: ${Object.keys(files).length + Object.keys(same).length} data files (${Object.keys(same).length} copies stored once), version ${version} -> ${posix(path.relative(ROOT, OUT))}/`)

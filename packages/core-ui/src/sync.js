@@ -129,6 +129,89 @@ function tracker(store, localKeys, onChange) {
   return { text }
 }
 
+// ---------------------------------------------------------------- merging a save that lost the race (V3 QA, risk R5)
+// Two tabs (or two users) that save at nearly the same moment: the second gets 409. Before, it reloaded and its own
+// change was dropped (a meeting, a registration, a draft). Now it merges: every record this tab changed, added or
+// removed since its last save is applied onto the newer server copy, record by record (top-level lists are matched by
+// id); everything else comes from the server. New records that took the same id on both sides (one shared counter)
+// get a new id in this tab, and every reference to the old id in this tab's data follows.
+const recId = (r) => (r && typeof r === 'object' && !Array.isArray(r) ? (r.id ?? r.key ?? r.userId ?? null) : null)
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+const listable = (...ls) => ls.every((l) => Array.isArray(l) && l.every((r) => recId(r) != null))
+function renumber(mine, base, theirs) {
+  const baseIds = new Set(); const theirAdded = new Set(); const map = new Map()
+  for (const [k, v] of Object.entries(base || {})) if (Array.isArray(v)) for (const r of v) { const i = recId(r); if (i != null) baseIds.add(`${k}|${i}`) }
+  for (const [k, v] of Object.entries(theirs || {})) if (Array.isArray(v)) for (const r of v) { const i = recId(r); if (i != null && !baseIds.has(`${k}|${i}`)) theirAdded.add(`${k}|${i}`) }
+  let seq = Math.max(Number(mine.seq) || 0, Number(theirs.seq) || 0)
+  for (const [k, v] of Object.entries(mine)) if (Array.isArray(v)) for (const r of v) {
+    const i = r && typeof r === 'object' ? r.id : null
+    if (typeof i !== 'string' || baseIds.has(`${k}|${i}`) || !theirAdded.has(`${k}|${i}`)) continue
+    const m = /^(.*?)(\d+)$/.exec(i); if (!m) continue
+    seq++; map.set(i, `${m[1]}${String(seq).padStart(m[2].length, '0')}`) // EV-1004, CRM-LEAD-2026-01004
+  }
+  if (!map.size) return { state: mine, seq }
+  const walk = (x) => (typeof x === 'string' ? (map.get(x) ?? x) : Array.isArray(x) ? x.map(walk) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([a, b]) => [a, walk(b)])) : x)
+  return { state: walk(mine), seq }
+}
+/**
+ * Background jobs run in every open tab and write a "done" mark (meetJobsDone) or a notification / an automatic message
+ * once. When both sides did the same job, merging would do it twice (two notifications, two WhatsApp messages to a client):
+ * such a save is not merged; the tab reloads as before and the job's work stays done once.
+ */
+function sameJobOnBothSides(base, mine, theirs) {
+  const added = (side, k, sig) => { const b = new Set((base?.[k] || []).map(recId)); return new Set((side?.[k] || []).filter((r) => !b.has(recId(r))).map(sig).filter(Boolean)) }
+  const both = (k, sig) => { const m = added(mine, k, sig); if (!m.size) return false; for (const x of added(theirs, k, sig)) if (m.has(x)) return true; return false }
+  return both('meetJobsDone', (r) => r.key) || both('notifications', (r) => `${r.to}|${r.code}|${r.text}`)
+    || both('wa', (r) => (r.auto ? `${r.meetInviteId}|${r.template}` : null)) || both('emails', (r) => (r.auto ? `${r.meetInviteId}|${r.template}` : null))
+}
+export function mergeStates(base, mineIn, theirs) {
+  if (sameJobOnBothSides(base, mineIn, theirs)) throw new Error('SAME_JOB')
+  const { state: mine, seq } = renumber(mineIn, base, theirs)
+  const out = {}
+  for (const k of new Set([...Object.keys(theirs), ...Object.keys(mine)])) {
+    const b = base?.[k], m = mine[k], t = theirs[k]
+    if (k === 'seq') { out[k] = Math.max(seq, Number(t) || 0); continue }
+    if (!(k in mine)) { if (!(k in (base || {}))) out[k] = t; continue } // removed here (it was there before): stays removed
+    if (!(k in theirs)) { if (!same(m, b)) out[k] = m; else if (Array.isArray(m)) out[k] = []; continue } // removed there, and not changed here (a list stays, empty: the website expects it)
+    if (listable(m, t) && (b === undefined || listable(b))) {
+      const bm = new Map((b || []).map((r) => [recId(r), r])); const mm = new Map(m.map((r) => [recId(r), r])); const tm = new Set(t.map(recId))
+      const list = []
+      for (const r of t) {
+        const i = recId(r)
+        const changedHere = mm.has(i) && (!bm.has(i) || !same(mm.get(i), bm.get(i)))
+        const changedThere = bm.has(i) && !same(r, bm.get(i))
+        if (changedHere && changedThere && !same(mm.get(i), r)) throw new Error('CONFLICT') // the same record changed on both sides: never overwrite silently (TS-22)
+        if (mm.has(i)) list.push(changedHere ? mm.get(i) : r)
+        else if (!bm.has(i) || changedThere) list.push(r) // new there, or changed there after this tab removed it
+      }
+      for (const r of m) {
+        const i = recId(r)
+        if (tm.has(i)) continue
+        if (!bm.has(i)) list.push(r) // added here
+        else if (!same(r, bm.get(i))) throw new Error('CONFLICT') // changed here, removed there
+      }
+      out[k] = list
+    } else {
+      if (!same(m, b) && !same(t, b) && !same(m, t)) throw new Error('CONFLICT') // the same setting changed on both sides
+      out[k] = same(m, b) ? t : m
+    }
+  }
+  return out
+}
+/** Puts a merged state into the store without replacing records that stay: open screens keep their objects. */
+function patchInPlace(s, state, localKeys) {
+  for (const k of Object.keys(s)) if (!localKeys.includes(k) && !(k in state)) { if (Array.isArray(s[k])) s[k] = []; else delete s[k] }
+  for (const [k, v] of Object.entries(state)) {
+    if (localKeys.includes(k)) continue
+    const cur = s[k]
+    if (Array.isArray(cur) && listable(v) && listable(cur)) {
+      const byId = new Map(cur.map((r) => [recId(r), r]))
+      const next = v.map((r) => { const o = byId.get(recId(r)); if (!o) return r; for (const x of Object.keys(o)) if (!(x in r)) delete o[x]; Object.assign(o, r); return o })
+      cur.splice(0, cur.length, ...next)
+    } else s[k] = v
+  }
+}
+
 /**
  * @param store      Pinia store holding the whole website state
  * @param opts       { version, localKeys, actor: () => string, isBusy: () => bool, onConflict, onReloaded, onOffline }
@@ -149,7 +232,7 @@ export function installServerSync(store, opts) {
   async function apply(state, v) {
     const keep = Object.fromEntries(opts.localKeys.map((k) => [k, store.$state[k]]))
     store.$patch((s) => {
-      for (const k of Object.keys(s)) if (!opts.localKeys.includes(k) && !(k in state)) delete s[k]
+      for (const k of Object.keys(s)) if (!opts.localKeys.includes(k) && !(k in state)) { if (Array.isArray(s[k])) s[k] = []; else delete s[k] } // a list the server copy lacks (saved by an older writer) stays, empty
       Object.assign(s, state, keep)
     })
     version = v
@@ -172,13 +255,34 @@ export function installServerSync(store, opts) {
     try {
       const r = await fetch('/api/state', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: `{"version":${version},"savedBy":${JSON.stringify(opts.actor?.() || null)},"state":${body}}` })
       if (r.ok) { version = (await json(r)).version; saved = body; if (offline) { offline = false; opts.onOffline?.(false) } return true }
-      if (r.status === 409) { await reload(); opts.onConflict?.(); return false }
+      if (r.status === 409) { if (await mergeAndSave(body)) return true; await reload(); opts.onConflict?.(); return false }
       throw new Error(String(r.status))
     } catch (e) {
       if (!offline) { offline = true; opts.onOffline?.(true) }
       clearTimeout(timer); timer = setTimeout(() => { timer = null; flush() }, 3000)
       return false
     }
+  }
+  /** Someone saved first (409): merge this tab's changes onto their copy and save that (up to 3 tries). */
+  async function mergeAndSave(body) {
+    try {
+      const base = JSON.parse(saved); const mine = JSON.parse(body)
+      for (let i = 0; i < 3; i++) {
+        const r = await fetch('/api/state', { cache: 'no-store' }); if (!r.ok) return false
+        const { version: v, state: theirs } = await r.json(); if (!theirs) return false
+        const merged = mergeStates(base, mine, theirs)
+        const put = await fetch('/api/state', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version: v, savedBy: opts.actor?.() || null, state: merged }) })
+        if (put.ok) {
+          const nv = (await json(put)).version
+          store.$patch((s) => patchInPlace(s, merged, opts.localKeys))
+          version = nv; await nextTick(); saved = current() // the store now holds what the server holds
+          opts.onMerged?.()
+          return true
+        }
+        if (put.status !== 409) return false
+      }
+    } catch { /* anything unexpected: fall back to reloading */ }
+    return false
   }
   /** One save at a time; a save requested while another runs waits for it, then saves whatever is new. */
   async function flush() {

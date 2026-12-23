@@ -28,6 +28,8 @@ const row = (c) => ({ id: c.id, c, name: clientName(c), mobile: primaryMobile(c)
 // ---- Specialist batch ----
 const full = computed(() => plCount(db.sessionUserId) >= LIMITS.PL_LIMIT)
 const batch = computed(() => (isAdmin() ? [] : myBatch(db.sessionUserId).map(row)))
+// opened from a notification or Find a client (?ids=): only those records of the batch
+const shownBatch = computed(() => (L.silentIds.value ? batch.value.filter((r) => L.silentIds.value.includes(r.id)) : batch.value))
 // F3: a drawn batch is checked against Investor DMS and the platform; matches leave the Pool (split prompt §6.7.4)
 onMounted(() => { if (!isAdmin()) screenBatch(db.sessionUserId).then((n) => n && toast.info(`${n} record(s) matched an existing client family and were taken out of the Pool.`)) })
 function next() {
@@ -77,7 +79,7 @@ const batchColumns = [{ key: 'name', label: 'Name', width: '220px' }, { key: 'mo
         placeholder="Name / Mobile No." :quick="quick" :filter-fields="adminColumns.map((c) => ({ key: c.key, label: c.label }))" :sort-fields="adminColumns.map((c) => ({ key: c.key, label: c.label }))" :more="adminMore" @refresh="L.refresh" />
       <SilentFilterBar v-if="L.silentIds.value" :count="L.rows.value.length" @clear="L.clearSilent" />
       <DataTable v-model:selection="selection" :bulk-options="bulkMenu" :columns="adminColumns" :rows="L.rows.value" :loading="L.loading.value" selectable
-        :total-label="`Total rows: ${L.rows.value.length.toLocaleString('en-IN')}`" @row-click="(r) => router.push(`/record/${r.id}`)">
+        :total-label="`Total rows: ${L.rows.value.length.toLocaleString('en-IN')}`" @row-click="L.openRecord">
         <template #cell-name="{ row }"><UserChip :name="row.name" full /></template>
         <template #cell-mobile="{ row }"><span class="tabular">{{ fmtMobile(row.mobile) }}</span></template>
         <template #cell-importDate="{ row }">{{ fmtDate(row.importDate) }}</template>
@@ -89,11 +91,12 @@ const batchColumns = [{ key: 'name', label: 'Name', width: '220px' }, { key: 'mo
 
     <!-- SPECIALIST BATCH -->
     <template v-else>
+      <SilentFilterBar v-if="!full && L.silentIds.value" :count="shownBatch.length" @clear="L.clearSilent" />
       <div v-if="full" class="m-5 rounded-6 border border-outline-amber-3 bg-surface-amber-2 p-4 text-p-sm text-ink-amber-8">
         Your Prospect and Lead limit of 1500 is full. Release or convert records to free space; your Pool batch will return once you are below 1500.
       </div>
-      <DataTable v-else :columns="batchColumns" :rows="batch" :page-sizes="[20]" empty-text="No records available right now." empty-hint="Please wait and click Next in a few minutes."
-        @row-click="(r) => router.push(`/record/${r.id}`)">
+      <DataTable v-else :columns="batchColumns" :rows="shownBatch" :page-sizes="[20]" empty-text="No records available right now." empty-hint="Please wait and click Next in a few minutes."
+        @row-click="L.openRecord">
         <template #cell-name="{ row }"><UserChip :name="row.name" full /></template>
         <template #cell-mobile="{ row }"><span class="tabular">{{ row.mobile }}</span></template>
         <template #cell-email="{ row }"><span :class="row.email !== '--' && 'text-ink-blue-link'">{{ row.email }}</span></template>

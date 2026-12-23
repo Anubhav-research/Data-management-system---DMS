@@ -3,7 +3,7 @@ import { useDb } from '@/stores/db'
 import { LIMITS } from '@/data/masters'
 import { now } from '@/utils/format'
 import { notify } from './notify'
-import { RuleError, clientName, convertFromPool, assertRoom } from './lifecycle'
+import { RuleError, convertFromPool, assertRoom } from './lifecycle'
 
 const db = () => useDb()
 const uname = (id) => db().userById(id)?.name || ''

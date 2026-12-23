@@ -6,6 +6,13 @@ import { fileURLToPath } from 'node:url'
 import { loadEnv } from '../services/lib/common.mjs'
 
 export const env = loadEnv()
+// the suites reset all data: they run only on the private QA copy (npm run qa:all -- <suite>), never on the demo in use.
+// The screenshot / contrast tools only read, so they may look at the demo.
+const READ_ONLY_TOOLS = ['dashboard-handover', 'design-contrast', 'design-shots']
+if (!process.env.DMS_DATA_ROOT && process.env.QA_ON_DEMO !== '1' && !READ_ONLY_TOOLS.includes(path.basename(process.argv[1] || '', '.mjs'))) {
+  console.error('The QA suites reset all data. Run them on the private copy: npm run qa:all -- ' + path.basename(process.argv[1] || '', '.mjs'))
+  process.exit(1)
+}
 export const P = `http://localhost:${env.PDMS_PORT}/#`
 export const I = `http://localhost:${env.IDMS_PORT}/#`
 export const P_ORIGIN = `http://localhost:${env.PDMS_PORT}`
@@ -33,6 +40,8 @@ export async function openAs(browser, base, mhf, problems, label = '') {
   // 409 / 502 / 503 / 504 network lines are expected (conflict test, bridge deliberately stopped, flow switched off)
   page.on('console', (m) => { if (m.type() === 'error' && !/favicon|Failed to load resource: the server responded with a status of (409|502|503|504)/.test(m.text())) problems?.push(`[${label} ${page._where}] console.error: ${m.text().slice(0, 300)}`) })
   page.on('pageerror', (e) => problems?.push(`[${label} ${page._where}] PAGEERROR: ${e.message.slice(0, 300)}`))
+  // which request a "404 (Not Found)" console line was (the console line itself has no URL)
+  page.on('response', (r) => { if (r.status() === 404 && !/favicon/.test(r.url())) problems?.push(`[${label} ${page._where}] 404 ${r.request().method()} ${r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 160)}`) })
   await login(page, base, mhf)
   return page
 }

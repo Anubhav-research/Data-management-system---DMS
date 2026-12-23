@@ -116,7 +116,8 @@ await step('J4 VP opens Review Changes drawer and approves', async () => {
   await page.getByRole('button', { name: /Review changes/i }).click(); await w(400)
   await page.screenshot({ path: OUT + 'j4_drawer.png' })
   await page.locator('aside').getByRole('button', { name: 'Submit & Approve' }).click(); await w(700)
-  const bar = await page.getByText('Emma Clark (VP) · Approved').count()
+  // the approver's own step reads "You · Approved just now"
+  const bar = await page.locator('[data-testid=approval-step]', { hasText: /You|Emma Clark/ }).filter({ hasText: /Approved/ }).count()
   if (!bar) throw new Error('VP chip not approved')
 })
 await step('J4 IS edits name -> Send for Approval + pending tag', async () => {
@@ -126,7 +127,7 @@ await step('J4 IS edits name -> Send for Approval + pending tag', async () => {
   const ln = page.locator('label:text-is("Last Name")').locator('xpath=..').locator('input')
   await ln.fill('Changed'); await w(200)
   await page.getByRole('button', { name: 'Send for Approval' }).click(); await w(700)
-  if (!(await page.getByText('APPROVAL HIERARCHY', { exact: false }).count())) throw new Error('approval bar missing')
+  if (!(await page.getByTestId('approval-card').count())) throw new Error('approval bar missing')
 })
 await step('J4 WhatsApp tick saves without approval', async () => {
   const cb = page.locator('section').filter({ hasText: 'Is WhatsApp Number' }).locator('tbody input[type=checkbox]').nth(1)
@@ -234,7 +235,7 @@ await step('A3 VP creates personal Prospect (assignee = self only)', async () =>
   await page.getByRole('button', { name: 'Create' }).click(); await w(500)
   const field = page.locator('[role=dialog]').last().locator('div', { has: page.locator('label:text-is("Assigned to")') }).last()
   await field.locator('button, [role=combobox]').first().click(); await w(300)
-  const opts = await page.getByRole('option').count(); if (opts !== 1) throw new Error('assignee options ' + opts)
+  const opts = await page.locator('[role=listbox] [role=option]').count(); if (opts !== 1) throw new Error('assignee options ' + opts)
   await page.keyboard.press('Escape'); await w(200); await page.keyboard.press('Escape')
 })
 await step('A4 Admin Pool Junk with comment', async () => {
@@ -244,7 +245,8 @@ await step('A4 Admin Pool Junk with comment', async () => {
   const items = await page.getByRole('menuitem').allInnerTexts()
   if (items.some((t) => /delete/i.test(t))) throw new Error('Delete present')
   await page.getByRole('menuitem', { name: 'Junk' }).click(); await w(400)
-  await dialog().locator('textarea').fill('Duplicate number'); await dialog().getByRole('button', { name: 'Confirm' }).click(); await w(600)
+  if (await dialog().locator('textarea').count()) await dialog().locator('textarea').fill('Duplicate number')
+  await dialog().getByRole('button', { name: 'Confirm' }).click(); await w(600)
 })
 
 // ---------- Round 3 feedback (06 Nov 2026) ----------

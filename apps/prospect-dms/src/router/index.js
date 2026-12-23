@@ -8,12 +8,15 @@ const routes = [
   { path: '/login', name: 'Login', component: () => import('@/pages/Login.vue'), meta: { public: true, bare: true } },
   { path: '/', redirect: SITE.home }, // landing page: OPEN_QUESTIONS A7
   { path: '/dashboard', name: 'Dashboard', component: () => import('@/pages/Dashboard.vue') },
-  // design review page: every dashboard component in every state (Admin only, not in the sidebar; PROMPT_DASHBOARD_REDESIGN.md §2.4)
-  { path: '/dashboard-lab', name: 'DashboardLab', component: () => import('@mh/core-ui/components/dash/lab/DashboardLab.vue'), props: { accent: 'p' } },
+  // design review page: every dashboard component in every state (Admin only, not in the sidebar; docs/DASHBOARD_SPEC.md)
   { path: '/pool', name: 'Pool', component: () => import('@/pages/Pool.vue') },
   { path: '/prospects', name: 'Prospects', component: () => import('@/pages/ClientList.vue'), props: { stage: 'Prospect' } },
   { path: '/leads', name: 'Leads', component: () => import('@/pages/ClientList.vue'), props: { stage: 'Lead' } },
   { path: '/investor-family', name: 'InvestorFamily', component: () => import('@/pages/ClientList.vue'), props: { stage: 'Investor Family' } },
+  // broadcasts (docs/BROADCAST_V2.md): Lists · Requests · Sent, one list's people, one broadcast's report
+  { path: '/broadcasts', name: 'Broadcasts', component: () => import('@/pages/Broadcasts.vue') },
+  { path: '/broadcasts/list/:id', name: 'BroadcastList', component: () => import('@/pages/BroadcastList.vue'), props: true },
+  { path: '/broadcasts/report/:id', name: 'BroadcastReport', component: () => import('@/pages/BroadcastReport.vue'), props: true },
   { path: '/record/:id', name: 'Record', component: () => import('@/pages/ClientRecord.vue'), props: true },
   { path: '/unassigned-family', redirect: '/investor-family' }, // no Unassigned Family section any more (product owner, 13 Nov 2026)
   { path: '/junk', name: 'Junk', component: () => import('@/pages/Junk.vue') },
@@ -23,6 +26,16 @@ const routes = [
   { path: '/approvals', name: 'Approvals', component: () => import('@/pages/Approvals.vue') },
   { path: '/exceptions', name: 'Exceptions', component: () => import('@/pages/Exceptions.vue') },
   { path: '/events', name: 'Events', component: () => import('@/pages/Events.vue') },
+  // bulk meets (docs/MEETINGS_V3_REPORT.md): Settings → Bulk Meets opens this Admin page; a meet's page is its report for Admin
+  // and, until V2 Phase 3, the IS / TL working page. The old monthly-meets addresses still open them (§17).
+  { path: '/bulk-meets', name: 'BulkMeets', component: () => import('@/pages/BulkMeets.vue') },
+  // V3 §8.1: the wizard is a full page (create, edit, duplicate)
+  { path: '/bulk-meets/new', name: 'BulkMeetNew', component: () => import('@/pages/BulkMeetEditor.vue'), props: { mode: 'create' } },
+  { path: '/bulk-meets/:meetId/edit', name: 'BulkMeetEdit', component: () => import('@/pages/BulkMeetEditor.vue'), props: (r) => ({ mode: 'edit', meetId: r.params.meetId }) },
+  { path: '/bulk-meets/:meetId/duplicate', name: 'BulkMeetDuplicate', component: () => import('@/pages/BulkMeetEditor.vue'), props: (r) => ({ mode: 'duplicate', meetId: r.params.meetId }) },
+  { path: '/bulk-meets/:meetId', name: 'BulkMeet', component: () => import('@/pages/BulkMeet.vue'), props: true },
+  { path: '/monthly-meets', redirect: (to) => ({ path: useDb().me?.role === 'Admin' ? '/bulk-meets' : '/events', query: to.query }) },
+  { path: '/monthly-meets/:meetId', redirect: (to) => ({ path: `/bulk-meets/${to.params.meetId}`, query: to.query }) },
   { path: '/calendar', name: 'Calendar', component: () => import('@/pages/Calendar.vue') },
   { path: '/call-logs', name: 'CallLogs', component: () => import('@/pages/CallLogs.vue') },
   { path: '/whatsapp-logs', name: 'WhatsAppLogs', component: () => import('@/pages/MessageLogs.vue'), props: { channel: 'wa' } },
@@ -42,6 +55,11 @@ router.beforeEach((to, from) => {
   const db = useDb()
   if (to.meta.public) { showSettings.value = false; return true } // a fresh sign-in starts without the modal
   if (!db.me) return { name: 'Login', query: { next: to.fullPath } }
+  // the bulk meet pages are Admin's (product owner, 9 Dec 2026): everyone else lands on their own Bulk Meet list in Events
+  if (to.path.startsWith('/bulk-meets/') && db.me.role !== 'Admin') {
+    const id = to.path.split('/')[2]
+    return { path: '/events', query: { view: 'bulk', ...(id && id !== 'new' ? { meet: id } : {}) }, replace: true }
+  }
   if (to.name !== 'Invalid' && !canAccessPath(to.path)) {
     // GEN-004: same message for forbidden and non-existent pages; URL is kept
     return { name: 'Invalid', params: { pathMatch: to.path.slice(1).split('/') }, replace: true }

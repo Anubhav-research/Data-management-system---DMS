@@ -11,7 +11,7 @@ import { PRODUCT_INTEREST } from '@/data/masters'
 import { clientName, primaryMobile, cityState, assignUnassigned, adminJunk } from '@/services/lifecycle'
 import { investmentSignals, shownInLists, signalMatch, signalQuick, SIGNAL_FIELDS, ADVISORS_FIELD } from '@/services/investorSignals'
 import JunkDialog from '@/components/modals/JunkDialog.vue'
-import { inr, inrShort, fmtDate, fmtMobile, DAY } from '@/utils/format'
+import { inrShort, fmtDate, fmtMobile, DAY } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import ListToolbar from '@/components/ListToolbar.vue'
 import SilentFilterBar from '@/components/SilentFilterBar.vue'
@@ -34,7 +34,7 @@ const source = () => db.clients.filter((c) => c.stage === 'Unassigned' && shownI
 }))
 const DAYS = [{ label: 'Under 7 days', value: '0-7' }, { label: '7 – 30 days', value: '7-30' }, { label: '30 – 90 days', value: '30-90' }, { label: '90 days or more', value: '90+' }]
 const inDays = (d, v) => { const [a, b] = v.split('-').map(Number); return v === '90+' ? d >= 90 : d >= a && d < b }
-const { search, quickValues, advanced, sort, rows, silentIds, clearSilent, loading, refresh } = useList(source, {
+const { search, quickValues, advanced, sort, rows, silentIds, clearSilent, openRecord, loading, refresh } = useList(source, {
   searchKeys: ['cid', 'name', 'mobile'],
   defaultSort: { key: 'days', dir: 'desc' }, // UN-004: longest waiting first
   quickMatch: {
@@ -102,7 +102,7 @@ function doAssign() {
       placeholder="Client ID/Name/Mobile" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="refresh" />
     <SilentFilterBar v-if="silentIds" :count="rows.length" @clear="clearSilent" />
     <DataTable :bulk-options="[{ label: 'Assign to', icon: 'lucide-user-plus', onClick: openAssign }, { label: 'Junk', icon: 'lucide-trash-2', onClick: () => (junkOpen = true) }]" v-model:selection="selection" :columns="columns" :rows="rows" :loading="loading" selectable
-      empty-text="No unassigned investors" empty-hint="Investors arrive here only through the system timers (UN-002)." @row-click="(r) => router.push(`/record/${r.id}`)">
+      empty-text="No unassigned investors" empty-hint="Investors arrive here only through the system timers (UN-002)." @row-click="openRecord">
       <template #cell-cid="{ row }">
         <span class="tabular text-ink-gray-7">{{ row.cid || '-' }}</span>
       </template>

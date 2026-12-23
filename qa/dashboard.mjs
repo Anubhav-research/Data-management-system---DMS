@@ -1,12 +1,14 @@
-// Dashboard QA (docs/DASHBOARD_TESTS.md): DB-01 .. DB-14 on both websites.
+// Dashboard QA (docs/DASHBOARD_SPEC.md): DB-01 .. DB-14 on both websites.
 // Read-only: it never changes the demo data (no reset). Needs `npm run dev:all` running.
 //   node qa/dashboard.mjs            all tests
 //   node qa/dashboard.mjs quick      skips DB-04 (clicking every number takes several minutes)
 // DB-12 (a new handover carrying its source) needs a throwaway copy of the data: qa/dashboard-handover.mjs.
 import fs from 'node:fs'
 import path from 'node:path'
-import { launch, openAs, go, P, I, ROLES, SHOTS, QA_DIR, check } from './lib.mjs'
+import { launch, openAs, go, P, I, ROLES, SHOTS, QA_DIR, check, env } from './lib.mjs'
 import * as R from '../packages/core-ui/src/dash/rules.js'
+/** V2 header (docs/DASHBOARD_SPEC.md): the period buttons sit in the period pill's menu. */
+async function pickRange(page, r) { await page.click('[data-testid=dash-period]'); await page.waitForTimeout(250); await page.click(`[data-testid="dash-range-${r}"]`) }
 
 const quick = process.argv.includes('quick')
 /** Prospect DMS shows a spinning line while Investor DMS's numbers (flow F5) are on their way: wait for them
@@ -14,7 +16,8 @@ const quick = process.argv.includes('quick')
 const ready = (page) => page.locator('[data-testid=dash-notice] [data-spin]').waitFor({ state: 'detached', timeout: 15000 }).catch(() => {})
 /** Counts as shown on screen ("3,194"): at the end of a drill-menu line, and in the list's "· 3,194 records" chip. */
 const countAtEnd = (t) => Number((String(t).match(/([\d,]+)\s*$/)?.[1] || '0').replace(/,/g, ''))
-const chipCount = (t) => Number((String(t).match(/·\s*([\d,]+)\s*record/)?.[1] || 'NaN').replace(/,/g, ''))
+// lists say "· 12 records"; a bulk meet's People tab says "Showing 12 people" (it lists people, not records)
+const chipCount = (t) => Number((String(t).match(/·\s*([\d,]+)\s*record/)?.[1] || String(t).match(/Showing\s+([\d,]+)\s+(?:people|person)/)?.[1] || 'NaN').replace(/,/g, ''))
 const results = []; const problems = []
 const DAY = 86400000
 
@@ -38,9 +41,9 @@ check(results, 'DB-10 default period is This month', R.DEFAULT_RANGE === 'This m
 const browser = await launch()
 // each website's layout: the sections per role, the people table, the live section, where the call figures are
 const SITES = [
-  { tag: 'P', base: P, api: 'http://localhost:4101', want: { IS: 'overview,pipeline,clients,calling,messaging', TL: 'overview,pipeline,clients,calling,messaging,team', Admin: 'overview,pipeline,clients,calling,messaging,team,sources' },
+  { tag: 'P', base: P, api: `http://localhost:${env.P_API_PORT}`, want: { IS: 'overview,pipeline,meetings,clients,calling,messaging', TL: 'overview,pipeline,meetings,clients,calling,messaging,team', Admin: 'overview,pipeline,meetings,clients,calling,messaging,team,sources' },
     table: 'people', live: 'card-actions', callsTotal: '[data-testid=dash-kpi-calls] [data-value]', connected: '[data-testid=dash-kpi-open-rate]' },
-  { tag: 'I', base: I, api: 'http://localhost:4102', want: { IS: 'overview,deals,book,calling', TL: 'overview,deals,book,calling,team', Admin: 'overview,deals,book,calling,team,ops' },
+  { tag: 'I', base: I, api: `http://localhost:${env.I_API_PORT}`, want: { IS: 'overview,deals,meetings,book,calling', TL: 'overview,deals,meetings,book,calling,team', Admin: 'overview,deals,meetings,book,calling,team,ops' },
     table: 'people', live: 'card-actions', callsTotal: '[data-testid=dash-kpi-calls] [data-value]', connected: '[data-testid=dash-kpi-open-calls]' },
 ]
 // a picker row's name (Prospect DMS rows start with initials or a team letter, and end with the employee ID)
@@ -71,7 +74,7 @@ for (const site of SITES) {
       // the teams below them are offered too ("<leader>'s team"): each must belong to a leader below them
       const teamOfUser = (u) => { for (let i = 0; u && i < 8; i++) { if (u.teamName) return u.teamName; u = users.find((x) => x.id === u.reportsTo) } return null }
       const downTeams = new Set(down.map((n) => teamOfUser(users.find((u) => u.name === n))).filter(Boolean))
-      const teamsOk = all.filter((n) => n.endsWith("'s team")).every((n) => down.includes(n.replace("'s team", ''))) && teamRows.every((t) => downTeams.has(t))
+      const teamsOk = all.filter((n) => n.endsWith("'s team")).every((n) => down.includes(n.replace("'s team", ''))) && teamRows.every((t) => downTeams.has(t) || (t.endsWith("'s team") && down.includes(t.replace("'s team", '')))) // a team without a name shows as "<leader>'s team"
       const people = all.filter((n) => !n.endsWith("'s team"))
       const okPicker = people.every((n) => down.includes(n)) && people.length === down.filter((n) => users.find((u) => u.name === n)?.active !== false && users.find((u) => u.name === n)?.role !== 'Admin').length
       check(results, `DB-02 ${site.tag} ${role}: own + team, picker = people below them, no Sources / Admin`, got === site.want.TL && picker && okPicker && teamsOk, `sections ${got}, picker people ${people.length} of ${down.length} below`)
@@ -100,21 +103,25 @@ for (const site of SITES) {
 
   // DB-10 change period: period cards follow, "My work today" stays, caption says the comparison
   {
-    const a1 = await page.locator(`[data-testid=dash-${site.live}]`).innerText()
-    await page.click('[data-testid="dash-range-Last 90 days"]'); await page.waitForTimeout(800)
+    // "My work today" is live: on freshly loaded data the first background jobs can still change it, so wait until it is stable
+    let a1 = await page.locator(`[data-testid=dash-${site.live}]`).innerText()
+    for (let i = 0; i < 6; i++) { await page.waitForTimeout(1500); const again = await page.locator(`[data-testid=dash-${site.live}]`).innerText(); if (again === a1) break; a1 = again }
+    await pickRange(page, 'Last 90 days'); await page.waitForTimeout(800)
     const a2 = await page.locator(`[data-testid=dash-${site.live}]`).innerText()
-    const cap = await page.locator('[data-testid=dash-filters]').innerText()
+    const cap = await page.locator('[data-testid=dash-kpis]').innerText() // V2: the caption sits on each KPI's change line
     const t90 = await page.locator(site.callsTotal).innerText()
-    await page.click('[data-testid="dash-range-Today"]'); await page.waitForTimeout(800)
+    await pickRange(page, 'Today'); await page.waitForTimeout(800)
     const tToday = await page.locator(site.callsTotal).innerText()
     const strip = (t) => t.replace(/\d+%/g, '') // approved/rejected in the period are the only period figures of A
+    /** On a failure: which lines of "My work today" changed. */
+    const changedLines = (x, y) => { if (x === y) return ''; const a = x.split('\n'), b = y.split('\n'); return ` | CHANGED: ${a.map((l, i) => (l !== b[i] ? `"${l}" → "${b[i]}"` : null)).filter(Boolean).slice(0, 4).join('; ')}` }
     check(results, `DB-10 ${site.tag} period change: A unchanged, period cards change, caption`, strip(a1).split('Approved')[0] === strip(a2).split('Approved')[0] && /vs previous 90 days/.test(cap) && Number(t90.replace(/\D/g, '')) >= Number(tToday.replace(/\D/g, '')),
-      `calls 90 days ${t90}, today ${tToday}`)
+      `calls 90 days ${t90}, today ${tToday}${changedLines(strip(a1).split('Approved')[0], strip(a2).split('Approved')[0])}${/vs previous 90 days/.test(cap) ? '' : ` | caption "${cap.replace(/\s+/g, ' ').slice(0, 80)}"`}`)
   }
 
   // DB-06 back from a list keeps the period and the person
   {
-    await page.click('[data-testid="dash-range-Last 60 days"]'); await page.waitForTimeout(500)
+    await pickRange(page, 'Last 60 days'); await page.waitForTimeout(500)
     await page.click('[data-testid=dash-scope]'); await page.waitForTimeout(300)
     const person = page.locator('[data-testid=dash-scope-user]')
     const opt = (await person.count()) ? person.first() : page.locator('[data-testid=dash-scope-option]').nth(2); const who = rowName(await opt.innerText())
@@ -124,12 +131,13 @@ for (const site of SITES) {
       await num.click(); await page.waitForTimeout(600)
       if (await page.locator('[data-testid=dash-drill-menu] button').count()) { await page.locator('[data-testid=dash-drill-menu] button').first().click(); await page.waitForTimeout(600) }
       await page.locator('text=Back to Dashboard').first().click(); await page.waitForTimeout(1200)
-      const sel = await page.locator('[data-testid="dash-range-Last 60 days"]').getAttribute('aria-selected')
+      await page.click('[data-testid=dash-period]'); await page.waitForTimeout(300)
+      const sel = await page.locator('[data-testid="dash-range-Last 60 days"]').getAttribute('aria-selected'); await page.keyboard.press('Escape'); await page.waitForTimeout(200)
       const label = await page.locator('[data-testid=dash-scope]').innerText()
       check(results, `DB-06 ${site.tag} back keeps period and person`, sel === 'true' && label.includes(who), `period selected ${sel}, person ${label.trim()} (wanted ${who})`)
     } else check(results, `DB-06 ${site.tag} back keeps period and person`, false, 'no clickable number')
     // put the filters back for the next run
-    await page.click('[data-testid="dash-range-This month"]'); await page.click('[data-testid=dash-scope]'); await page.waitForTimeout(300); await page.locator('[data-testid=dash-scope-option]').first().click(); await page.waitForTimeout(500)
+    await pickRange(page, 'This month'); await page.click('[data-testid=dash-scope]'); await page.waitForTimeout(300); await page.locator('[data-testid=dash-scope-option]').first().click(); await page.waitForTimeout(500)
   }
 
   // DB-05 removing the chip shows the full list
@@ -177,10 +185,13 @@ if (!quick) {
     await go(pg, site.base, '/dashboard', 2500); await ready(pg); await pg.keyboard.press('Escape')
     const n = await pg.locator('[data-count]').count(); let clicked = 0; const bad = []
     for (let i = 0; i < n; i++) {
-      const el = pg.locator('[data-count]').nth(i); const want = Number(await el.getAttribute('data-count')); if (!want) continue
+      // the dashboard can redraw with a different set of numbers (live cards): note it instead of stopping the whole run
+      const now = await pg.locator('[data-count]').count()
+      if (i >= now) { bad.push(`only ${now} numbers on the dashboard after returning (were ${n})`); break }
+      const el = pg.locator('[data-count]').nth(i); const want = Number(await el.getAttribute('data-count', { timeout: 5000 }).catch(() => 0)); if (!want) continue
       const where = await el.evaluate((e) => `${e.closest('[data-testid^=dash-card-]')?.dataset.testid.replace('dash-card-', '')} / ${(e.innerText || '').split('\n')[0].slice(0, 28)}`)
       // a number only Investor DMS has opens Investor DMS in a new tab (checked by the click-through test, not here)
-      const popup = pg.context().waitForEvent('page', { timeout: 1500 }).catch(() => null)
+      const popup = pg.context().waitForEvent('page', { timeout: 5000 }).catch(() => null) // the other website opens in a new tab; give it time to appear
       // a number that does not respond is a failure of this check, not the end of the whole run
       try { await el.scrollIntoViewIfNeeded({ timeout: 10000 }); await el.click({ timeout: 10000 }) } catch (e) {
         bad.push(`${where}: did not respond (${e.message.split('\n')[0].slice(0, 60)})`)
@@ -196,7 +207,7 @@ if (!quick) {
           const shown = chipCount(await pg.locator('[data-testid=silent-filter]').innerText().catch(() => ''))
           if (first !== shown) bad.push(`${where}: menu ${first}, list ${shown}`)
         }
-      } else if (await popup) {
+      } else if (/#\/dashboard/.test(pg.url()) && await popup) { // still on the dashboard: the number opened the other website in a new tab
         got = want; (await popup).close()
       } else {
         await pg.waitForTimeout(300)

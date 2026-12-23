@@ -3,16 +3,22 @@
 // Trail shows the client's CURRENT stage. Convert on Pool/Prospect/Lead, and on an Investor Family for its
 // non-investor members (split prompt §6.3). 8 tabs, no Deals (§6.8). Unassigned Family: Admin view only, no Convert.
 // Fresh view (POOL-016): after a return to Pool, history before `freshViewAfter` is hidden from non-Admin users.
+import RecordTags from '@/components/tags/RecordTags.vue'
+import TagPill from '@mh/core-ui/components/TagPill.vue'
+import { tagsOf, canTag } from '@/services/tags'
 import { initials } from '@/utils/format'
 import { computed, watch, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Button, toast, dialog } from 'frappe-ui'
+import { Button, Dropdown, toast, dialog } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { STAGE_MODULE, STAGE_ROUTE } from '@/data/masters'
-import { canActOn, isAdmin, isSupervisor, visibleUserIds } from '@/services/access'
+import { canActOn, canOpenClient, isAdmin, isSupervisor } from '@/services/access'
 import { clientName } from '@/services/lifecycle'
 import PageHeader from '@/components/PageHeader.vue'
 import RecordSidePanel from '@/components/record/RecordSidePanel.vue'
+import AddToListDialog from '@/components/broadcast/AddToListDialog.vue'
+import { canAddFromRecord } from '@/services/broadcasts'
+import { addedToast } from '@/composables/useBroadcastAdd'
 import ActivityTab from '@/components/record/ActivityTab.vue'
 import EmailsTab from '@/components/record/EmailsTab.vue'
 import DataTab from '@/components/record/DataTab.vue'
@@ -23,7 +29,7 @@ import DocumentsTab from '@/components/record/DocumentsTab.vue'
 import WhatsAppTab from '@/components/record/WhatsAppTab.vue'
 import ConvertModal from '@/components/modals/ConvertModal.vue'
 import Invalid from './Invalid.vue'
-import { isFullyConverted, isFamilyComplete, workableMembers, memberCounts } from '@/services/family'
+import { isFullyConverted, isFamilyComplete, workableMembers } from '@/services/family'
 import { pendingHandover, failedHandover, retryHandover, revertHandover } from '@/services/handover'
 import { fullName } from '@/services/lifecycle'
 
@@ -33,13 +39,7 @@ const client = computed(() => db.clientById(props.id))
 route.meta.stage = client.value?.stage
 
 // Visibility: owner + downline + Admin; Pool records: batch holder, Admin, or supervisors of the holder.
-const visible = computed(() => {
-  const c = client.value; if (!c) return false
-  if (isAdmin()) return true
-  if (['Unassigned Family', 'Junk'].includes(c.stage)) return false
-  if (c.stage === 'Pool') return !c.batchOf || visibleUserIds().includes(c.batchOf)
-  return visibleUserIds().includes(c.assignedTo)
-})
+const visible = computed(() => canOpenClient(client.value))
 // Assigned to (supervisors and Admin; GEN-006): full name with the Money Honey ID below, beside Convert
 const owner = computed(() => {
   const c = client.value; if (!c || !isSupervisor() || ['Pool', 'Junk'].includes(c.stage)) return null
@@ -61,7 +61,8 @@ const TABS = [
 ]
 const tabs = computed(() => TABS)
 const active = computed({
-  get: () => (tabs.value.some((t) => t.value === route.query.tab) ? route.query.tab : 'activity'),
+  // a record opens on Data (product owner, 14 Dec 2026); a link that names a tab still opens that tab
+  get: () => (tabs.value.some((t) => t.value === route.query.tab) ? route.query.tab : 'data'),
   set: (v) => router.replace({ query: { ...route.query, tab: v } }),
 })
 const current = computed(() => tabs.value.find((t) => t.value === active.value))
@@ -91,11 +92,26 @@ function doRevert() {
 }
 const convertOpen = ref(false)
 watch(() => client.value?.stage, (s) => { route.meta.stage = s })
+
+// Broadcasts (docs/BROADCAST_V2.md): one "Add to broadcast list" dialog. One place to add the family (product owner,
+// 21 Dec 2026): the right panel's "Broadcast lists · + Add" (primary pre-ticked); a Group member's "⋯" adds only that member.
+// Phones have no right panel, so there (only) the header "⋯" offers it.
+const bcCan = computed(() => canAddFromRecord(client.value?.id))
+const bcOpen = ref(false); const bcMember = ref('')
+function openBroadcast(memberKey = '') { bcMember.value = memberKey || ''; bcOpen.value = true }
+// phones: the header's "⋯" holds Add to broadcast list and Tags… (§5.5)
+const tagsRef = ref(null)
+const myTagList = computed(() => tagsOf(client.value))
+const moreMenu = computed(() => [
+  ...(bcCan.value ? [{ label: 'Add to broadcast list…', icon: 'lucide-megaphone', onClick: () => openBroadcast() }] : []),
+  ...(canTag(client.value) ? [{ label: 'Tags…', icon: 'lucide-tag', onClick: () => tagsRef.value?.openSheet() }] : []),
+])
+function bcAdded(r) { addedToast(r, router) } // V2: added, or sent for approval
 </script>
 <template>
   <Invalid v-if="!client || !visible" />
   <div v-else class="flex h-full flex-col">
-    <PageHeader :crumbs="crumbs" separator="›">
+    <PageHeader :crumbs="crumbs" separator="›" :tools="false">
       <template #right>
         <span v-if="client.stage === 'Junk'" class="rounded-4 bg-surface-red-2 px-2 py-1 text-sm text-ink-red-7">This record is in Junk (read-only)</span>
         <span v-else-if="client.stage === 'Unassigned Family'" class="rounded-4 bg-surface-amber-2 px-2 py-1 text-sm text-ink-amber-8">Unassigned Family (Admin view)</span>
@@ -113,9 +129,14 @@ watch(() => client.value?.stage, (s) => { route.meta.stage = s })
           <span class="truncate text-ink-gray-8">{{ owner.name }}</span>
           <span v-if="owner.mhf && !owner.mhf.startsWith('was')" class="shrink-0 text-sm tabular text-ink-gray-5">{{ owner.mhf }}</span>
         </div>
+        <!-- owner, then Tags, then Convert (product owner, 23 Dec 2026) -->
+        <RecordTags ref="tagsRef" :client="client" />
         <Button v-if="canConvert" variant="solid" label="Convert" @click="convertOpen = true" />
+        <div v-if="moreMenu.length" class="md:hidden"><Dropdown :options="moreMenu" align="end"><Button variant="ghost" icon="lucide-ellipsis" aria-label="More actions" data-testid="record-more" /></Dropdown></div>
       </template>
     </PageHeader>
+    <!-- phones: the person's own tags under the header (the button is in "⋯") -->
+    <div v-if="myTagList.length" class="flex flex-wrap gap-1 border-b px-5 py-1.5 md:hidden" data-testid="record-tags-phone"><TagPill v-for="t in myTagList" :key="t.id" :tag="t" size="xs" /></div>
     <div v-if="selfReg" class="flex items-center gap-2 border-b bg-surface-blue-1 px-5 py-2 text-sm text-ink-blue-8" data-testid="selfreg-banner">
       <span class="lucide-badge-check size-4" />{{ selfReg.name }} registered on the Transaction Platform. Tap to review.
       <Button v-if="canConvert" size="sm" variant="solid" label="Review" @click="reviewSelfReg" />
@@ -132,8 +153,9 @@ watch(() => client.value?.stage, (s) => { route.meta.stage = s })
           <component :is="current.comp" :key="client.id + current.value" :client="client" :readonly="readonly" :since="since" />
         </div>
       </div>
-      <RecordSidePanel :client="client" :readonly="readonly" @open-tab="(t) => (active = t)" />
+      <RecordSidePanel :client="client" :readonly="readonly" @open-tab="(t) => (active = t)" @broadcast="openBroadcast" />
     </div>
     <ConvertModal ref="convertRef" v-model:open="convertOpen" :client-id="client.id" :mandatory="false" :preverify="preverify" />
+    <AddToListDialog v-model:open="bcOpen" :client-id="client.id" :member-key="bcMember" @added="bcAdded" />
   </div>
 </template>
