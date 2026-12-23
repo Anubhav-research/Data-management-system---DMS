@@ -181,7 +181,7 @@ The two websites share **no runtime data**: no store, no database and no API. Ev
 ├── scripts/                   # dev-all, reset-all, service start/stop, market feed, content seed, demo data
 ├── qa/                        # Playwright QA suites (npm run qa:all); screenshots go to qa/shots/ (not committed)
 ├── pages/                     # GitHub Pages build: both websites with their services in the browser
-├── docs/                      # decisions, open questions, wording for approval, feature notes, contracts
+├── docs/                      # project notes: decisions, wording for approval, demo guides (kept locally, not published)
 ├── .env.example               # ports, demo keys and flow switches
 ├── package.json               # npm workspaces and scripts
 └── README.md
@@ -250,15 +250,14 @@ Settings are read from `.env.example` first and then from `.env`, if it exists. 
   - meets in every state
   - Bulk Meet events, 1-1 and in-person meetings
   - recordings, busy time and notifications
-- [docs/MEETINGS_DEMO_GUIDE.md](docs/MEETINGS_DEMO_GUIDE.md) walks through 8 click-by-click scenarios.
-- [docs/COPY_FOR_APPROVAL.md](docs/COPY_FOR_APPROVAL.md) lists all new text for business approval.
+- The project notes (`docs/MEETINGS_DEMO_GUIDE.md`, `docs/COPY_FOR_APPROVAL.md`, kept locally) walk through 8 click-by-click scenarios and list all new text for business approval.
 - With `DEMO_MODE=true`, Admin has **Demo clock** in the user menu to jump to the reminder day or meet day, start or end a meet, and run due messages. Always finish with **Back to real time**.
 
 ---
 
 ## How to Run
 
-Start all five services and both websites with one command:
+Start all six services and both websites with one command:
 
 ```bash
 npm run dev:all
@@ -279,10 +278,10 @@ On Windows, the firewall asks once per port whether to allow network access. Cho
 | `npm run dev:all` | Start every service and both websites |
 | `npm run build:all` | Production build of both websites (`apps/*/dist`) |
 | `npm run reset:all` | Return both websites, the bridge, the simulator and the Content Hub to their seed data (the audit log is archived, never edited). **This erases all current data.** |
-| `npm run stop:<service>` / `npm run start:<service>` | Stop or start one service: `p-api`, `i-api`, `tp-sim`, `bridge`, `content` (for example, to demo "bridge down") |
+| `npm run stop:<service>` / `npm run start:<service>` | Stop or start one service: `p-api`, `i-api`, `tp-sim`, `bridge`, `content`, `meet-sim` (for example, to demo "bridge down") |
 | `npm run market:feed -- <file.xlsx \| file.json>` | Publish a Market Update through the automation feed |
 | `npm run qa:all -- dashboard` | Dashboard tests DB-01…DB-14 on both websites (on the private QA copy). DB-12 runs on a throwaway copy: `node qa/dashboard-handover.mjs <served pages-dist URL>` |
-| `npm run build:pages` | Build the GitHub Pages demo into `pages-dist/`: both websites, with the five services running inside the visitor's browser and this PC's current demo data as the starting data (`pages/`) |
+| `npm run build:pages` | Build the GitHub Pages demo into `pages-dist/`: both websites, with the six services running inside the visitor's browser and this PC's current demo data as the starting data (`pages/`) |
 | `npm run qa:all` | Build and run every QA suite on a **private copy** of the system (ports 5185/5186 and 4111–4116, data in `.qa/`), write `qa/REPORT.md` and stop the copy. The demo on 5175/5176 and its data are never touched, so it can stay open. One suite: `npm run qa:all -- meetings`. |
 
 To run a single website only: `npm run dev -w apps/prospect-dms` (the services must be running for data).
@@ -300,7 +299,7 @@ The demo runs on **GitHub Pages**, with no server:
 
 Sign in with any demo MHF ID from the login screen (see [Demo Users](#demo-users)); any password works.
 
-How it works: GitHub Pages can only serve files, so the five back-end services (p-api, i-api, tp-sim, content, bridge) run **inside the visitor's browser** in a service worker (`pages/sw.js`), using the same service code as on a PC. Both websites share that worker, so the bridge works between them when they are open in two tabs of the same browser. The data starts from the published demo data, and each visitor's changes stay in their own browser.
+How it works: GitHub Pages can only serve files, so the six back-end services (p-api, i-api, tp-sim, content, bridge, meet-sim) run **inside the visitor's browser** in a service worker (`pages/sw.js`), using the same service code as on a PC. Both websites share that worker, so the bridge works between them when they are open in two tabs of the same browser. The data starts from the published demo data, and each visitor's changes stay in their own browser.
 
 To update the demo: run `npm run build:pages` (it takes this PC's current demo data as the starting data) and publish `pages-dist/` on the `gh-pages` branch.
 
