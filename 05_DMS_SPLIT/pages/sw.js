@@ -68,7 +68,10 @@ async function installDemoData(version) {
   const text = zipped ? await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text() : new TextDecoder().decode(bytes)
   const snap = JSON.parse(text)
   await wipe()
-  seedFiles(Object.entries(snap.files).map(([p, b64]) => [p, Buffer.from(b64, 'base64')]))
+  const files = Object.entries(snap.files).map(([p, b64]) => [p, Buffer.from(b64, 'base64')])
+  const byPath = new Map(files)
+  for (const [p, from] of Object.entries(snap.same || {})) files.push([p, byPath.get(from)]) // copies the build stored once
+  seedFiles(files)
   fs.writeFileSync(VERSION_FILE, version || snap.version)
   await flush()
 }
