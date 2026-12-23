@@ -14,10 +14,13 @@
 //   is no opt-out (no STOP word, no Unsubscribe).
 // - A client who leaves (Pool, Junk, Unassigned, an investor now) is taken out of every list; an owner change keeps them in.
 // - After sending, each IS whose clients got it is told, and sees the per-channel status of their clients in the report.
+// V3 Phase 1 (PROMPT_BROADCAST_V3.md §3, §4): typed values, {advisor_name} / {advisor_phone}, a test to the Admin before
+// every new template + values (DECISION-BC-V3-01), typing the number before a big Send now (DECISION-BC-V3-03), 15 s to
+// undo a Send now, drafts (status Draft, Admin only), template versions and usage.
 import {
   bcSettingsOf, ADD_MODES, addModeOf, channelModeOf, usesEmail, planRecipients, countPlan, normNumber, normEmail, FAILED_BEFORE_COUNT,
   pickable, hasEmail, valuesProblem, fillTemplate, EMAIL_FOOTER, inWindow, nextWindowStart, windowText, simPlan, emailPlan,
-  waitingDays, HOUR, DAY, REASONS,
+  waitingDays, HOUR, DAY, REASONS, displayValues, testKey, UNDO_SECONDS, varTypeOf, waCategoryOf,
 } from './rules.js'
 
 /**
@@ -424,7 +427,7 @@ export function createBroadcasts(d) {
     return {
       people: live.length, canReceive: counts.ok, wa: counts.wa, email: counts.email,
       pending: rows.length - live.length, last: sent ? { requestId: sent.id, at: sent.sentAt } : null,
-      next: db().broadcastRequests.find((x) => x.listId === l.id && x.status === 'Scheduled') || null,
+      next: scheduledOf(l.id),
     }
   }
   /** Right panel (§4.3): the lists this family is in, with which of its people (and who is waiting for approval). */
@@ -496,23 +499,63 @@ export function createBroadcasts(d) {
     const row = old || { id: id('BT'), category: 'Broadcast', createdBy: meId(), createdAt: now() }
     const email = subject ? { subject, body: ebody } : null
     const textChanged = old && (old.body !== String(t.body).trim() || JSON.stringify(old.email || null) !== JSON.stringify(email))
-    Object.assign(row, { name, body: String(t.body).trim(), email, variables: t.variables || [], metaStatus: t.metaStatus || 'Pending', updatedAt: now() })
+    const variables = (t.variables || []).map((v) => ({ key: v.key, label: String(v.label || v.key).trim(), example: String(v.example || '').trim(), max: Math.max(1, Number(v.max) || 30), type: varTypeOf(v) }))
+    Object.assign(row, { name, body: String(t.body).trim(), email, variables, waCategory: waCategoryOf(t), metaStatus: t.metaStatus || 'Pending', updatedAt: now() })
     if (t.complianceApproved && (!row.compliance?.approved || textChanged)) row.compliance = { approved: true, by: meId(), at: now() }
     else if (!t.complianceApproved) row.compliance = null
+    // V3 §4: each saved text is a version, with who approved it and when; a broadcast keeps the version it used
+    if (!Array.isArray(row.versions)) row.versions = []
+    if (!old || textChanged || !row.versions.length) row.versions.push({ v: row.versions.length + 1, body: row.body, email: row.email ? { ...row.email } : null, at: now(), by: meId(), approvedBy: null, approvedAt: null })
+    const cur = row.versions[row.versions.length - 1]
+    if (row.compliance?.approved && !cur.approvedBy) Object.assign(cur, { approvedBy: row.compliance.by, approvedAt: row.compliance.at })
+    if (!row.compliance?.approved) Object.assign(cur, { approvedBy: null, approvedAt: null })
+    row.version = cur.v
     if (!old) db().broadcastTemplates.push(row)
     return row
+  }
+  /** The version a broadcast used (or the template's current one): { v, approvedBy, approvedAt }. */
+  const versionOf = (t, v = t?.version) => (t?.versions || []).find((x) => x.v === v) || null
+  /** V3 §3, §4: how often a template was sent, and the last time (and to which list). */
+  function templateUsage(tid) {
+    const sent = db().broadcastRequests.filter((r) => r.templateId === tid && ['Sent', 'Sending'].includes(r.status)).sort((a, b) => (b.sentAt || 0) - (a.sentAt || 0))
+    return { count: sent.length, lastAt: sent[0]?.sentAt || null, lastList: sent[0]?.listName || '' }
   }
   function deleteTemplate(tid) {
     if (!amAdmin()) fail('Only Admin can change broadcast templates.')
     const t = templateById(tid); if (!t) return
-    if (db().broadcastRequests.some((r) => r.templateId === tid && ['Scheduled', 'Sending'].includes(r.status))) fail('A scheduled broadcast still uses this template.')
+    if (db().broadcastRequests.some((r) => r.templateId === tid && ['Scheduled', 'Sending'].includes(r.status))) fail("A scheduled broadcast still uses this template. Cancel it first, or wait until it's sent.")
+    if (db().broadcastRequests.some((r) => r.templateId === tid && r.status === 'Draft')) fail('A draft broadcast still uses this template. Delete the draft first (Broadcasts → Sent → Drafts).')
     t.deletedAt = now()
   }
 
+  // ---------------------------------------------------------------- V3 §3: a test to the Admin before sending
+  const tests = () => db().broadcastTests || (db().broadcastTests = [])
+  /** A test of this template + values (as shown) was sent before (by any Admin of this website). */
+  const isTested = (t, raw) => !!t && tests().some((x) => x.key === testKey(t, raw))
+  /** The filled message, only to the signed-in Admin (the simulator's test inbox), never to a client. */
+  function sendTestToMe({ templateId, values = {}, channel = 'wa' }) {
+    if (!canSend()) fail('Only Admin sends broadcasts.')
+    const t = templateById(templateId); if (!pickable(t)) fail('Pick an approved broadcast template.')
+    if (channel === 'email' && !hasEmail(t)) fail('This template has no email.')
+    const vp = valuesProblem(t, values); if (vp) fail(vp)
+    const me = user(meId()); const shown = displayValues(t, values)
+    const person = { firstName: String(me?.name || '').split(' ')[0], advisorName: me?.name || '', companyPhone: settings().companyPhone }
+    const x = { id: id('BTEST'), at: now(), by: meId(), channel, key: testKey(t, values), templateId: t.id, templateName: t.name, version: t.version || 1,
+      to: channel === 'email' ? me?.email || '' : `${me?.name || 'Admin'} (WhatsApp)`,
+      subject: channel === 'email' ? fillTemplate(t.email.subject, shown, person) : '',
+      body: channel === 'email' ? `${fillTemplate(t.email.body, shown, person)}\n\n${EMAIL_FOOTER}` : fillTemplate(t.body, shown, person) }
+    tests().push(x)
+    return x
+  }
+  /** The simulator's test inbox (Settings → Broadcasts): this Admin's tests, newest first. */
+  const myTests = (n = 10) => tests().filter((x) => x.by === meId()).sort((a, b) => b.at - a.at).slice(0, n)
+
   // ---------------------------------------------------------------- sending (Admin only, V2)
   const requestById = (rid) => db().broadcastRequests.find((r) => r.id === rid) || null
-  const scheduledOf = (listId) => db().broadcastRequests.find((r) => r.listId === listId && r.status === 'Scheduled') || null
-  function checkSend({ listId, templateId, values, channels = 'fallback', when, scheduledAt }) {
+  /** A Send now still in its 15 seconds (V3 §3): shown with Undo, not as a scheduled broadcast. */
+  const holding = (r) => r.status === 'Scheduled' && r.when === 'now' && (r.undoUntil || 0) > now()
+  const scheduledOf = (listId) => db().broadcastRequests.find((r) => r.listId === listId && r.status === 'Scheduled' && r.when === 'at') || null
+  function checkSend({ listId, templateId, values, channels = 'fallback', when, scheduledAt, confirm }) {
     if (!canSend()) fail('Only Admin sends broadcasts.')
     const l = listById(listId); if (!canSeeList(l)) fail('This list was not found.')
     const t = templateById(templateId); if (!pickable(t)) fail('Pick an approved broadcast template.')
@@ -527,24 +570,71 @@ export function createBroadcasts(d) {
     const plan = sendPlan(l.id, mode)
     if (!plan.counts.ok) fail('Nobody in this list can receive it on these channels.')
     if (plan.counts.ok > s.maxList) fail(`A broadcast can go to at most ${s.maxList} people. This one would go to ${plan.counts.ok}.`)
+    if (!isTested(t, values)) fail('Send yourself a test first.') // DECISION-BC-V3-01 (default, confirm)
+    if (when !== 'at' && plan.counts.ok > s.confirmOver && Number(confirm) !== plan.counts.ok) fail(`Type ${plan.counts.ok} to confirm sending to ${plan.counts.ok} people now.`)
     return { l, t, mode, plan }
   }
   /** Admin sends (now, or at a time inside the send window). The job sends it within seconds; the list is read at that moment. */
   function sendBroadcast(input) {
-    const { l, t, mode } = checkSend(input)
-    if (scheduledOf(l.id)) fail('A broadcast to this list is already scheduled. Cancel it first.')
-    const at = now(); const later = input.when === 'at'
+    const { l, t, mode, plan } = checkSend(input)
+    const later = input.when === 'at'
+    // one waiting broadcast per list (V3 §8 allows more in Phase 5); a Send now in its 15 seconds counts
+    const waiting = db().broadcastRequests.find((x) => x.listId === l.id && x.status === 'Scheduled')
+    if (waiting) fail(holding(waiting) ? 'A broadcast to this list is sending in a few seconds. Undo it, or wait until it has gone.' : 'A broadcast to this list is already scheduled. Cancel it first.')
+    const at = now()
+    // values: as they read in the message (what is sent); raw: as typed (to edit a draft or a scheduled one)
     const r = {
-      id: id('BR'), listId: l.id, listName: l.name, templateId: t.id, templateName: t.name, values: { ...(input.values || {}) }, channels: mode,
-      requestedBy: meId(), requestedAt: at, when: later ? 'at' : 'now', scheduledAt: later ? input.scheduledAt : at, status: 'Scheduled',
-      snapshot: [], excludedAtSend: [], sentAt: null, actions: [{ by: meId(), what: later ? 'Scheduled' : 'Sent', at }],
+      id: id('BR'), listId: l.id, listName: l.name, templateId: t.id, templateName: t.name, templateVersion: t.version || 1, values: displayValues(t, input.values || {}), raw: { ...(input.values || {}) }, channels: mode,
+      requestedBy: meId(), requestedAt: at, when: later ? 'at' : 'now', scheduledAt: later ? input.scheduledAt : at + UNDO_SECONDS * 1000, undoUntil: later ? null : at + UNDO_SECONDS * 1000,
+      people: plan.counts.ok, status: 'Scheduled', snapshot: [], excludedAtSend: [], sentAt: null, actions: [{ by: meId(), what: later ? 'Scheduled' : 'Sent', at }],
     }
     db().broadcastRequests.push(r)
+    if (input.draftId) { const dr = requestById(input.draftId); if (dr?.status === 'Draft') db().broadcastRequests.splice(db().broadcastRequests.indexOf(dr), 1) }
     return r
+  }
+  /** Undo a Send now in its 15 seconds (V3 §3): nothing is sent, and it is logged on the broadcast. */
+  function undoBroadcast(rid) {
+    const r = requestById(rid); if (!r) fail('This broadcast was not found.')
+    if (!canSend()) fail('Only Admin can undo a broadcast.')
+    if (!holding(r)) fail('Too late to undo: it is already sending.')
+    r.status = 'Cancelled'; r.actions.push({ by: meId(), what: 'Undone before sending: nothing was sent', at: now() })
+    return r
+  }
+  /** Send-now broadcasts still in their 15 seconds, newest first. */
+  const holdingBroadcasts = () => db().broadcastRequests.filter(holding).sort((a, b) => b.requestedAt - a.requestedAt)
+
+  // ---------------------------------------------------------------- V3 §3: drafts (Admin only, this website)
+  /** Save (or update) a draft at any step: the list, template, values (as typed), channels and time. Nothing is checked yet. */
+  function saveDraft(input) {
+    if (!canSend()) fail('Only Admin sends broadcasts.')
+    const l = listById(input.listId); const t = templateById(input.templateId)
+    const old = input.draftId ? requestById(input.draftId) : null
+    if (old && old.status !== 'Draft') fail('This draft was already sent or deleted.')
+    const r = old || { id: id('BR'), status: 'Draft', requestedBy: meId(), requestedAt: now(), actions: [{ by: meId(), what: 'Draft saved', at: now() }] }
+    Object.assign(r, { listId: l?.id || input.listId || '', listName: l?.name || '', templateId: t?.id || '', templateName: t?.name || '', raw: { ...(input.values || {}) }, values: t ? displayValues(t, input.values || {}) : {},
+      channels: channelModeOf(input.channels).key, when: input.when === 'at' ? 'at' : 'now', scheduledAt: input.when === 'at' ? input.scheduledAt || null : null, step: input.step || 1, updatedAt: now(), updatedBy: meId() })
+    if (!old) db().broadcastRequests.push(r)
+    return r
+  }
+  const drafts = () => (canSend() ? db().broadcastRequests.filter((r) => r.status === 'Draft').sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)) : [])
+  function deleteDraft(rid) {
+    if (!canSend()) fail('Only Admin sends broadcasts.')
+    const r = requestById(rid); if (!r || r.status !== 'Draft') fail('This draft was not found.')
+    db().broadcastRequests.splice(db().broadcastRequests.indexOf(r), 1)
+  }
+  /** What changed since a draft was saved, checked when it is opened (V3 §3). */
+  function draftProblems(r) {
+    const out = []
+    const l = listById(r?.listId); if (!l || l.deletedAt) out.push(`The list "${r?.listName || ''}" no longer exists. Pick another list.`)
+    const t = templateById(r?.templateId)
+    if (r?.templateId && !pickable(t)) out.push(`The template ${r.templateName} can no longer be picked (not approved, or deleted).`)
+    if (r?.when === 'at' && r.scheduledAt && r.scheduledAt <= now()) out.push('The time saved has passed. Pick a new one.')
+    return out
   }
   function cancelBroadcast(rid) {
     const r = requestById(rid); if (!r) fail('This broadcast was not found.')
     if (!canSend()) fail('Only Admin can cancel a broadcast.')
+    if (holding(r)) return undoBroadcast(rid)
     if (r.status !== 'Scheduled') fail('This broadcast can no longer be cancelled.')
     r.status = 'Cancelled'; r.actions.push({ by: meId(), what: 'Cancelled', at: now() })
     return r
@@ -561,10 +651,12 @@ export function createBroadcasts(d) {
     if (failNow) s.sim.failNext--
     return failNow
   }
+  /** The automatic values for one person (V3 §4): first name, the client owner's name, the company number. */
+  const fillFor = (c, p) => ({ firstName: p.firstName, advisorName: nameOf(c?.assignedTo), companyPhone: settings().companyPhone })
   function sendWa(r, t, p, at, seq) {
     const { c } = personOf(p.clientId, p.memberKey)
     const msgId = id('BMSG')
-    const body = fillTemplate(t.body, r.values, { firstName: p.firstName })
+    const body = fillTemplate(t.body, r.values, fillFor(c, p))
     const wa = { id: id('WA'), clientId: p.clientId, stage: c.stage, mobile: p.number, at, direction: 'Sent', type: 'Template', template: t.name, body, status: 'Sent',
       auto: true, sentBy: 'system', from: waSender, ownerId: c.assignedTo, memberKey: p.memberKey, broadcastId: r.id, broadcastList: r.listName, broadcastMessageId: msgId }
     db().wa.push(wa)
@@ -575,8 +667,8 @@ export function createBroadcasts(d) {
   function sendMail(r, t, p, at, seq) {
     const { c } = personOf(p.clientId, p.memberKey)
     const msgId = id('BMSG')
-    const subject = fillTemplate(t.email.subject, r.values, { firstName: p.firstName })
-    const body = `${fillTemplate(t.email.body, r.values, { firstName: p.firstName })}\n\n${EMAIL_FOOTER}`
+    const subject = fillTemplate(t.email.subject, r.values, fillFor(c, p))
+    const body = `${fillTemplate(t.email.body, r.values, fillFor(c, p))}\n\n${EMAIL_FOOTER}`
     const em = { id: id('EM'), clientId: p.clientId, stage: c.stage, email: p.email, to: [p.email], cc: [], bcc: [], from: emailSender, at, direction: 'Sent', type: 'Template', template: t.name,
       subject, body, html: '', replyTo: null, docs: [], status: 'Sent', auto: true, sentBy: 'system', ownerId: c.assignedTo, memberKey: p.memberKey, broadcastId: r.id, broadcastList: r.listName, broadcastMessageId: msgId }
     db().emails.push(em)
@@ -706,7 +798,7 @@ export function createBroadcasts(d) {
       .sort((a, b) => b.sentAt - a.sentAt)
   }
   /** Broadcasts waiting to go (everyone sees them: the list is shared). */
-  const scheduledBroadcasts = () => db().broadcastRequests.filter((r) => r.status === 'Scheduled' && listById(r.listId) && !listById(r.listId).deletedAt).sort((a, b) => a.scheduledAt - b.scheduledAt)
+  const scheduledBroadcasts = () => db().broadcastRequests.filter((r) => r.status === 'Scheduled' && !holding(r) && listById(r.listId) && !listById(r.listId).deletedAt).sort((a, b) => a.scheduledAt - b.scheduledAt)
 
   // ---------------------------------------------------------------- jobs (every open tab; write only when something is due)
   /** People who left this website's clients (Pool, Junk, Unassigned, investor): out of every list, with the reason (V2). */
@@ -783,6 +875,8 @@ export function createBroadcasts(d) {
     if (!/^\d\d:\d\d$/.test(s.windowFrom) || !/^\d\d:\d\d$/.test(s.windowTo) || s.windowFrom >= s.windowTo) fail('The send window must start before it ends.')
     if (!(s.maxList >= 1)) fail('The most people per broadcast must be at least 1.')
     if (!(s.dailyLimit >= 1)) fail('The daily limit must be at least 1.')
+    if (!(s.confirmOver >= 1)) fail('The number of people before typing to confirm must be at least 1.')
+    if (!/^\+?[\d\s-]{8,20}$/.test(String(s.companyPhone || '').trim())) fail('Write the company number with digits, like +91 22 6900 1000.')
     db().settings.broadcasts = s
     return s
   }
@@ -795,6 +889,7 @@ export function createBroadcasts(d) {
     addRequestById, addRequestsFor, addRequestPeople, approveAdd, rejectAdd, cancelAdd, isMyAddTurn, currentStep, waitingForMe,
     templates, templateById, pickableTemplates, saveTemplate, deleteTemplate,
     requestById, scheduledOf, sendPlan, sendBroadcast, cancelBroadcast, dailyUse, scheduledBroadcasts,
+    undoBroadcast, holdingBroadcasts, saveDraft, drafts, deleteDraft, draftProblems, sendTestToMe, myTests, isTested, templateUsage, versionOf,
     sendDue, advanceMessages, receiveReply, messagesOf, reportRows, reportCounts, sentRequests, followUpAdds, cleanMembers, runJobs,
     REASONS,
   }

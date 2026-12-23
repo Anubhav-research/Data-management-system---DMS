@@ -169,3 +169,11 @@ Code markers read `DECISION-BC-V2-xx (default, confirm)`. DECISION-BC-05, BC-06,
 | DECISION-BC-V2-07 | Making a list from the "Add to broadcast list" dialog | Admin can, and chooses Directly / With approval there | Only from the Broadcasts page |
 | DECISION-BC-V2-09 | A person who opted out (STOP or Unsubscribe) wants broadcasts again | Not possible in DMS for now: nobody changes it by hand. To confirm: let the person opt back in by replying START, or let Admin clear it | START reply; Admin clears it |
 | DECISION-BC-V2-08 | A list changed from With approval to Directly | Requests already waiting carry on up the chain | Approve them at once |
+| DECISION-BC-V2-09 (replaced) | Opting back in | Replaced 22 Dec 2026: there is no opt-out any more (no STOP, no Unsubscribe) | – |
+| DECISION-BC-V3-01 | A test before sending | Needed once for each template version and set of values, before Send now or Schedule. A changed value needs a new test. WhatsApp tests go to the WhatsApp test inbox, email tests to Admin's own address. Resend by email to failed WhatsApp counts as tested | Test optional; one test per template |
+| DECISION-BC-V3-02 | A broadcast that would cross the daily WhatsApp limit | Offer a split (some today, the rest the next day at 9:00 am); never send over the limit (Phase 2) | Warn only, as in V2 |
+| DECISION-BC-V3-03 | Typing the number to confirm a big Send now | Over **100** people (Settings → Broadcasts; can be changed) | Another number; never |
+| DECISION-BC-V3-04 | What {advisor_phone} fills in | The company number from Settings → Broadcasts (+91 22 6900 1000 in the demo), never the IS's personal number | The IS's work number |
+| DECISION-BC-V3-05 | Rest days: leave out people who got a broadcast recently | 3 days, on by default (Phase 2) | Another number of days; off by default |
+| DECISION-BC-V3-06 | A "YES" reply makes a call task for the client owner | Yes, for interested replies only; this reverses V2's "no Call" for them (Phase 3) | No task, notification only |
+| DECISION-BC-V3-07 | Email bounces | A soft bounce doesn't block until 3 in a row; a hard bounce blocks the address (Phase 4; changes DECISION-BC-V2-04) | Block after one bounce of any kind |

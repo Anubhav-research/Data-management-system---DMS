@@ -8,13 +8,14 @@
 // WhatsApp or an email that bounced. No opt-out (22 Dec 2026). No Reply column and no Call:
 // replies land on the client's WhatsApp tab and go to their IS as any message does (V2).
 // The figures move live as the providers (the simulator here) report back.
+// V3 §4: the header says which version of the template went, and who approved it when.
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDb } from '@/stores/db'
-import { requestById, sentRequests, reportRows, reportCounts, messagesOf } from '@/services/broadcasts'
+import { requestById, sentRequests, reportRows, reportCounts, messagesOf, templateById, versionOf } from '@/services/broadcasts'
 import { channelModeOf } from '@mh/core-ui/broadcast/rules.js'
 import { istLong } from '@mh/core-ui/broadcast/time.js'
-import { maskPhoneX } from '@/utils/format'
+import { maskPhoneX, fmtDate } from '@/utils/format'
 import { maskEmail } from '@mh/core-ui/format.js'
 import PageHeader from '@/components/PageHeader.vue'
 import DataTable from '@/components/DataTable.vue'
@@ -27,6 +28,7 @@ const visible = computed(() => !!r.value && sentRequests().some((x) => x.id === 
 const userOf = (id) => db.userById(id)
 const withId = (id) => (userOf(id) ? `${userOf(id).name} (${userOf(id).mhf_id})` : '-')
 
+const ver = computed(() => { const v = versionOf(templateById(r.value?.templateId), r.value?.templateVersion); return v ? `version ${v.v}${v.approvedBy ? `, approved by ${userOf(v.approvedBy)?.name || 'Admin'} on ${fmtDate(v.approvedAt)}` : ''}` : '' })
 const all = computed(() => (visible.value ? reportRows(props.id) : []))
 const n = computed(() => reportCounts(all.value))
 const everyone = computed(() => (visible.value ? new Set(messagesOf(props.id).map((x) => `${x.clientId}:${x.memberKey}`)).size : 0))
@@ -83,7 +85,7 @@ const openRecord = (x) => router.push({ path: `/record/${x.clientId}`, query: { 
     <div class="border-b px-5 py-3">
       <h1 class="text-xl font-semibold text-ink-gray-9" data-testid="bc-rep-title">{{ r.listName }}</h1>
       <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-sm sm:flex sm:flex-wrap sm:gap-x-6" data-testid="bc-rep-head">
-        <div class="contents sm:block"><dt class="text-ink-gray-5 sm:inline">Template </dt><dd class="font-mono text-ink-gray-8 sm:inline">{{ r.templateName }}</dd></div>
+        <div class="contents sm:block"><dt class="text-ink-gray-5 sm:inline">Template </dt><dd class="text-ink-gray-8 sm:inline"><span class="font-mono">{{ r.templateName }}</span><span v-if="ver" class="text-ink-gray-6" data-testid="bc-rep-version"> ({{ ver }})</span></dd></div>
         <div class="contents sm:block"><dt class="text-ink-gray-5 sm:inline">Sent on </dt><dd class="text-ink-gray-8 sm:inline">{{ channelModeOf(r.channels).short }}</dd></div>
         <div class="contents sm:block"><dt class="text-ink-gray-5 sm:inline">Sent by </dt><dd class="text-ink-gray-8 sm:inline">{{ withId(r.requestedBy) }}</dd></div>
         <div class="contents sm:block"><dt class="text-ink-gray-5 sm:inline">Sent </dt><dd class="text-ink-gray-8 sm:inline">{{ istLong(r.sentAt) }}</dd></div>

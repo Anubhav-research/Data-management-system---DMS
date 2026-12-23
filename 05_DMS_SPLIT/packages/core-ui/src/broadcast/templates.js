@@ -12,8 +12,8 @@ const ncd = {
   },
   variables: [
     { key: 'issuer', label: 'Issuer', example: 'ABC Finance', max: 40 },
-    { key: 'coupon', label: 'Coupon rate', example: '9.25%', max: 10 },
-    { key: 'close_date', label: 'Closing date', example: '20 Dec 2026', max: 20 },
+    { key: 'coupon', label: 'Coupon rate', example: '9.25', max: 10, type: 'percent' },
+    { key: 'close_date', label: 'Closing date', example: '20 Dec 2026', max: 20, type: 'date' },
   ],
 }
 const rbi = {
@@ -23,7 +23,7 @@ const rbi = {
     subject: 'RBI Floating Rate Savings Bond now pays {rate}',
     body: 'Dear {client_name},\n\nThe RBI Floating Rate Savings Bond now pays {rate} a year, reset every six months.\n\nReply to this email to know more.\n\nRegards,\nMoney Honey',
   },
-  variables: [{ key: 'rate', label: 'Interest rate', example: '8.05%', max: 10 }],
+  variables: [{ key: 'rate', label: 'Interest rate', example: '8.05', max: 10, type: 'percent' }],
 }
 const fd = { // Meta has not approved it yet: not in the picker
   name: 'fd_rates_update', metaStatus: 'Pending', compliance: null,
@@ -34,7 +34,7 @@ const fd = { // Meta has not approved it yet: not in the picker
   },
   variables: [
     { key: 'bank', label: 'Bank', example: 'XYZ Bank', max: 30 },
-    { key: 'rate', label: 'Interest rate', example: '7.40%', max: 10 },
+    { key: 'rate', label: 'Interest rate', example: '7.40', max: 10, type: 'percent' },
     { key: 'tenure', label: 'Tenure', example: '1 year', max: 20 },
   ],
 }
@@ -58,20 +58,26 @@ const sip = {
 }
 
 const STOP_LINE = ' Reply STOP to stop these messages.'
+/** V3 §4: the first entry of a template's version history, from what it has now. */
+const firstVersion = (t) => ({ v: 1, body: t.body, email: t.email ? { ...t.email } : null, at: t.createdAt || T0, by: t.createdBy || 'u_admin', approvedBy: t.compliance?.approved ? t.compliance.by : null, approvedAt: t.compliance?.approved ? t.compliance.at : null })
 /**
  * Templates saved earlier: before V2 they get the email of the same seeded template (once: an Admin's later change or
  * removal stays); a seeded text still as it was loses its "Reply STOP …" line (22 Dec 2026: there is no opt-out).
+ * V3: a WhatsApp category (Marketing), a type for each value (the seeded one, else Text) and a version history.
  */
 export function upgradeBroadcastTemplates(list) {
   const seeds = Object.fromEntries([ncd, rbi, fd, weekly, sip].map((t) => [t.name, t]))
   for (const t of list || []) {
     if (t.email === undefined) t.email = seeds[t.name]?.email ? { ...seeds[t.name].email } : null
     if (seeds[t.name] && t.body === seeds[t.name].body + STOP_LINE) t.body = seeds[t.name].body
+    if (!t.waCategory) t.waCategory = 'Marketing'
+    for (const v of t.variables || []) if (!v.type) { const sv = seeds[t.name]?.variables?.find((x) => x.key === v.key); v.type = sv?.type || 'text'; if (sv?.type && v.example === sv.example.replace(/^(\d+(\.\d+)?)$/, '$1%')) v.example = sv.example }
+    if (!Array.isArray(t.versions) || !t.versions.length) { t.versions = [firstVersion(t)]; t.version = 1 }
   }
   return list
 }
 
 export function seedBroadcastTemplates(site) {
   const list = site === 'investor' ? [sip, ncd, fd, weekly] : [ncd, rbi, fd, weekly]
-  return list.map((t, i) => ({ id: `BT-${i + 1}`, category: 'Broadcast', createdBy: 'u_admin', createdAt: T0, updatedAt: T0, deletedAt: null, ...JSON.parse(JSON.stringify(t)) }))
+  return list.map((t, i) => { const x = { id: `BT-${i + 1}`, category: 'Broadcast', waCategory: 'Marketing', createdBy: 'u_admin', createdAt: T0, updatedAt: T0, deletedAt: null, ...JSON.parse(JSON.stringify(t)) }; return { ...x, versions: [firstVersion(x)], version: 1 } })
 }

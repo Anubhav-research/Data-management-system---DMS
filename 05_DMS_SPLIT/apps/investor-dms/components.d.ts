@@ -84,6 +84,7 @@ declare module 'vue' {
     TaskModal: typeof import('./src/components/modals/TaskModal.vue')['default']
     UploadRecording: typeof import('./src/components/meetings/UploadRecording.vue')['default']
     UserChip: typeof import('./src/components/UserChip.vue')['default']
+    ValueField: typeof import('./src/components/broadcast/ValueField.vue')['default']
     WaPreview: typeof import('./src/components/broadcast/WaPreview.vue')['default']
     WhatsAppTab: typeof import('./src/components/record/WhatsAppTab.vue')['default']
   }

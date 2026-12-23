@@ -61,7 +61,7 @@ export const useDb = defineStore('db', {
     // Meetings (PROMPT_MEETINGS): Admin settings, and this website's own invitations, recordings and play log
     s.settings.meetings = meetSettingsOf(s.settings.meetings)
     // Broadcasts (PROMPT_BROADCAST.md, 15 Dec 2026): this website's own lists, templates, requests and messages, and Admin's settings
-    for (const k of ['broadcastLists', 'broadcastMembers', 'broadcastRequests', 'broadcastMessages', 'broadcastAddRequests']) if (!s[k]) s[k] = [] // V2: add requests for lists "With approval"
+    for (const k of ['broadcastLists', 'broadcastMembers', 'broadcastRequests', 'broadcastMessages', 'broadcastAddRequests', 'broadcastTests']) if (!s[k]) s[k] = [] // V2: add requests for lists "With approval"
     if (!s.broadcastTemplates) s.broadcastTemplates = seedBroadcastTemplates('investor')
     upgradeBroadcastTemplates(s.broadcastTemplates)
     s.settings.broadcasts = bcSettingsOf(s.settings.broadcasts)

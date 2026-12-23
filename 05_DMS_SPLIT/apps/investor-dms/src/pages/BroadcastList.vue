@@ -8,8 +8,9 @@
 // (masked, picked when they were added) and why one can't be used; people waiting for approval say so and who has the
 // request; once it is approved they are an ordinary row, once rejected they are gone. A client who leaves (Pool, Junk,
 // Unassigned, an investor now) is taken out of every list by itself.
-// Tick people (Admin, or whoever works with the client; not people waiting for approval) and use the bar: one ticked:
-// Update (which numbers and emails, no approval) and Remove; more than one: Remove. Send broadcast is only here.
+// Tick people (Admin, or whoever works with the client; not people waiting for approval) and use the bar's "⋯", as on
+// the client lists: one ticked: Update (which numbers and emails, no approval) and Remove; more than one: Remove.
+// Send broadcast is only here.
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Button, Checkbox, Dialog, Dropdown, FormControl, dialog, toast } from 'frappe-ui'
@@ -64,6 +65,10 @@ const removable = (r) => !r.pending && canRemoveRow({ clientId: r.clientId, memb
 const selection = ref([])
 watch([q, owner], () => { selection.value = [] })
 const picked = computed(() => all.value.filter((r) => selection.value.includes(r.rowId)))
+const bulkMenu = computed(() => [
+  ...(selection.value.length === 1 ? [{ label: 'Update', icon: 'lucide-pencil', onClick: startUpdate }] : []),
+  { label: 'Remove', icon: 'lucide-user-minus', theme: 'red', onClick: removeSelected },
+])
 const tick = (r) => { selection.value = selection.value.includes(r.rowId) ? selection.value.filter((x) => x !== r.rowId) : [...selection.value, r.rowId] }
 function remove(ids, done) {
   const n = ids.length
@@ -161,11 +166,10 @@ const everyone = computed(() => (visible.value ? activeMembers(list.value.id).le
     <!-- phone: the bar for the people ticked -->
     <div v-if="selection.length" class="fixed inset-x-3 bottom-3 z-20 flex items-center gap-2 rounded-6 bg-surface-elevation-2 px-3 py-2 shadow-2xl sm:hidden" data-testid="bc-people-bar">
       <span class="flex-1 text-base text-ink-gray-9">{{ selection.length }} selected</span>
-      <Button v-if="selection.length === 1" icon-left="lucide-pencil" label="Update" @click="startUpdate" />
-      <Button variant="solid" theme="red" icon-left="lucide-user-minus" label="Remove" @click="removeSelected" />
+      <Dropdown :options="bulkMenu" side="top" align="end"><Button variant="ghost" icon="lucide-ellipsis" aria-label="Actions" /></Dropdown>
       <Button variant="ghost" icon="lucide-x" aria-label="Clear selection" @click="selection = []" />
     </div>
-    <DataTable v-model:selection="selection" class="mt-3 hidden sm:flex" :columns="columns" :rows="rows" :selectable="rows.some(removable)" :can-select="removable" :row-class="(r) => (r.pending ? 'text-ink-gray-6' : '')"
+    <DataTable v-model:selection="selection" class="mt-3 hidden sm:flex" :columns="columns" :rows="rows" :selectable="rows.some(removable)" :can-select="removable" :bulk-options="bulkMenu" :row-class="(r) => (r.pending ? 'text-ink-gray-6' : '')"
       :empty-text="q || owner ? 'Nobody matches.' : 'Nobody in this list yet. Pick clients on a client list and use ⋯ → Add to broadcast list.'" data-testid="bc-people-table" @row-click="(r) => router.push(`/record/${r.clientId}`)">
       <template #cell-name="{ row }">
         <span class="block leading-tight">
@@ -190,10 +194,6 @@ const everyone = computed(() => (visible.value ? activeMembers(list.value.id).le
         <span class="block leading-tight"><span class="block text-ink-gray-8">{{ userOf(row.addedBy)?.name || '-' }}</span>
           <span v-if="row.pending" class="block text-xs text-ink-gray-5" data-testid="bc-person-with">With {{ userOf(row.approverId)?.name || '-' }}</span>
           <span v-else class="block text-xs text-ink-gray-5">{{ fmtDate(row.addedAt) }}</span></span>
-      </template>
-      <template #bulk>
-        <Button v-if="selection.length === 1" icon-left="lucide-pencil" label="Update" data-testid="bc-update-selected" @click="startUpdate" />
-        <Button variant="solid" theme="red" icon-left="lucide-user-minus" label="Remove" data-testid="bc-remove-selected" @click="removeSelected" />
       </template>
     </DataTable>
 

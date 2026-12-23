@@ -12,6 +12,8 @@
 //     a family of 3: the primary with two WhatsApp numbers (the second used last in a chat) and an email, one with email
 //                          only, one already in a list
 //     a Prospect with no WhatsApp number or email: shown in "Add to broadcast list" with "Add in Data", not added
+//     V3: Admin's test of each message before sending (Settings → Broadcasts → Your test inbox), and a draft to
+//                          "Interested in NCD" with the coupon still to fill (Broadcasts → Sent → Drafts)
 //   Investor DMS
 //     "SIP top-up – Dec" (Directly) and a broadcast sent yesterday on WhatsApp and email to everyone
 //
@@ -25,7 +27,7 @@
 // Needs `npm run dev:all`, and both websites opened once after a reset (the first browser writes each website's data).
 import { loadEnv } from '../services/lib/common.mjs'
 import { createBroadcasts } from '../packages/core-ui/src/broadcast/service.js'
-import { bcSettingsOf } from '../packages/core-ui/src/broadcast/rules.js'
+import { bcSettingsOf, istDate } from '../packages/core-ui/src/broadcast/rules.js'
 import { seedBroadcastTemplates, upgradeBroadcastTemplates } from '../packages/core-ui/src/broadcast/templates.js'
 
 const env = loadEnv()
@@ -85,6 +87,7 @@ function undo(s) {
   s.broadcastRequests = (s.broadcastRequests || []).filter((r) => !reqs.has(r.id))
   s.broadcastAddRequests = (s.broadcastAddRequests || []).filter((r) => !isDemo(r.id) && !lists.has(r.listId))
   s.broadcastMessages = (s.broadcastMessages || []).filter((x) => !isDemo(x.id) && !reqs.has(x.requestId))
+  s.broadcastTests = (s.broadcastTests || []).filter((x) => !isDemo(x.id))
   s.wa = (s.wa || []).filter((x) => !isDemo(x.id) && !reqs.has(x.broadcastId))
   s.emails = (s.emails || []).filter((x) => !isDemo(x.id) && !reqs.has(x.broadcastId))
   for (const k of ['notifications', 'activities']) s[k] = (s[k] || []).filter((x) => !isDemo(x.id))
@@ -102,7 +105,7 @@ function undo(s) {
 // ---------------------------------------------------------------- the service on a website's saved data
 function serviceFor(site) {
   const s = st[site].s
-  for (const k of ['broadcastLists', 'broadcastMembers', 'broadcastRequests', 'broadcastMessages', 'broadcastAddRequests', 'wa', 'emails', 'notifications', 'activities', 'calls']) if (!s[k]) s[k] = []
+  for (const k of ['broadcastLists', 'broadcastMembers', 'broadcastRequests', 'broadcastMessages', 'broadcastAddRequests', 'broadcastTests', 'wa', 'emails', 'notifications', 'activities', 'calls']) if (!s[k]) s[k] = []
   if (!s.broadcastTemplates) s.broadcastTemplates = seedBroadcastTemplates(site)
   upgradeBroadcastTemplates(s.broadcastTemplates)
   s.settings = s.settings || {}
@@ -282,8 +285,9 @@ const ADMIN = 'u_admin', PRES = 'u_pres', VP = 'u_vp', DAVID = 'u_tl1', JOHN = '
     climb(x, r, [istAt(-9, 15, i), istAt(-8, 10, i), istAt(-8, 12, i), istAt(-7, 10, i)])
   })
   // Admin's broadcast to it, tomorrow 11:00 am IST
+  setClock(T - 32 * MIN); as(ADMIN, () => bc.sendTestToMe({ templateId: rbiT.id, values: { rate: '8.05' }, channel: 'wa' })) // V3: a test before every new message
   setClock(T - 30 * MIN)
-  const sched = as(ADMIN, () => bc.sendBroadcast({ listId: fd.id, templateId: rbiT.id, values: { rate: '8.05%' }, channels: 'fallback', when: 'at', scheduledAt: istAt(1, 11, 0) }))
+  const sched = as(ADMIN, () => bc.sendBroadcast({ listId: fd.id, templateId: rbiT.id, values: { rate: '8.05' }, channels: 'fallback', when: 'at', scheduledAt: istAt(1, 11, 0) }))
 
   // ---- Tax-free bonds (With approval): one request rejected by David; Emily's next one waiting 4 days at David (red)
   const emily = peopleOf(EMILY).filter((p) => !used.has(p.clientId) && !taken.has(`${p.clientId}:${p.memberKey}`) && !pools[EMILY].slice(0, 8).includes(p))
@@ -303,10 +307,14 @@ const ADMIN = 'u_admin', PRES = 'u_pres', VP = 'u_vp', DAVID = 'u_tl1', JOHN = '
   if (atVp) climb(x, atVp, [istAt(-1, 14, 30)])
 
   // ---- RBI Bond – Jan: Admin sent it 3 days ago (WhatsApp, and email to people without WhatsApp)
+  setClock(istAt(-3, 10, 50)); as(ADMIN, () => bc.sendTestToMe({ templateId: rbiT.id, values: { rate: '8.05' }, channel: 'wa' }))
   setClock(istAt(-3, 10, 55))
-  const sent = as(ADMIN, () => bc.sendBroadcast({ listId: rbi.id, templateId: rbiT.id, values: { rate: '8.05%' }, channels: 'fallback', when: 'now' }))
+  const sent = as(ADMIN, () => bc.sendBroadcast({ listId: rbi.id, templateId: rbiT.id, values: { rate: '8.05' }, channels: 'fallback', when: 'now' }))
   setClock(istAt(-3, 11, 0)); bc.sendDue(sent.id)
   playOut(x, sent.id, istAt(-3, 11, 0), ['read', 'read', 'YES', 'failed', 'read', 'delivered', 'What is the rate?'], ['opened', 'bounced', 'opened', 'delivered', 'opened'], istAt(-3, 19, 0))
+
+  // V3: Admin's draft to "Interested in NCD", the coupon not filled in yet
+  setClock(T - 2 * H); as(ADMIN, () => bc.saveDraft({ listId: ncd.id, templateId: ncdT.id, values: { issuer: 'ABC Finance', close_date: istDate(T + 7 * DAY) }, channels: 'fallback', when: 'now', step: 1 }))
 
   // reminders for the waiting requests, as the job sends them
   setClock(T); bc.followUpAdds(T)
@@ -322,6 +330,7 @@ const ADMIN = 'u_admin', PRES = 'u_pres', VP = 'u_vp', DAVID = 'u_tl1', JOHN = '
   const sip = as(ADMIN, () => bc.createList({ name: 'SIP top-up – Dec', description: 'Investors who said they could raise their SIP from January.', addMode: 'direct' }))
   const ppl = take(peopleOf(JOHN), 8); rememberAll(ppl)
   setClock(istAt(-6, 12, 10)); as(JOHN, () => bc.addPeople(sip.id, pick(ppl)))
+  setClock(istAt(-1, 11, 5)); as(ADMIN, () => bc.sendTestToMe({ templateId: sipT.id, values: { fund: 'Money Honey Flexi Cap', amount: '₹2,000 a month' }, channel: 'email' }))
   setClock(istAt(-1, 11, 10))
   const r = as(ADMIN, () => bc.sendBroadcast({ listId: sip.id, templateId: sipT.id, values: { fund: 'Money Honey Flexi Cap', amount: '₹2,000 a month' }, channels: 'both', when: 'now' }))
   setClock(istAt(-1, 11, 15)); bc.sendDue(r.id)
