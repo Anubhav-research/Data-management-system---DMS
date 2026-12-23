@@ -28,7 +28,7 @@ const source = () => db.clients.filter((c) => c.stage === 'Junk' && shownInLists
   advisorId: c.sourceIs, advisorName: db.userById(c.sourceIs)?.name || null, prevDataCode: c.prevDataCode || null,
   movedOn: c.movedOn, movedBy: c.movedBy, reason: c.junkComment || null,
 }))
-const { search, quickValues, advanced, sort, rows, loading, refresh, silentIds, clearSilent } = useList(source, {
+const { search, quickValues, advanced, sort, rows, loading, refresh, silentIds, clearSilent, openRecord } = useList(source, {
   searchKeys: ['cid', 'name', 'mobile'],
   defaultSort: { key: 'movedOn', dir: 'desc' },
   quickMatch: { ...signalMatch, movedOn: (r, v) => r.movedOn && Date.now() - r.movedOn <= Number(v) * DAY },
@@ -66,7 +66,7 @@ const bulkMenu = computed(() => [
     <ListToolbar v-model:search="search" v-model:quick-values="quickValues" v-model:advanced="advanced" v-model:sort="sort"
       placeholder="Client ID / Name / Mobile" :quick="quick" :filter-fields="fields" :sort-fields="fields" @refresh="refresh" />
     <DataTable :bulk-options="bulkMenu" v-model:selection="selection" :columns="columns" :rows="rows" :loading="loading" selectable
-      :total-label="`Total rows: ${rows.length}`" empty-text="The Junk folder is empty" @row-click="(r) => router.push(`/record/${r.id}`)">
+      :total-label="`Total rows: ${rows.length}`" empty-text="The Junk folder is empty" @row-click="openRecord">
       <template #cell-cid="{ row }"><span class="tabular text-ink-gray-6">{{ row.cid }}</span></template>
       <template #cell-name="{ row }"><UserChip :name="row.name" full /></template>
       <template #cell-aum="{ row }"><AumCell :row="row" /></template>

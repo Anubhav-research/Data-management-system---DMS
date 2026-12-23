@@ -51,7 +51,7 @@ const L = useList(source, {
   defaultSort: { key: 'rem', dir: 'asc' },
   quickMatch: { ...signalMatch, product: (r, v) => r.productKeys.includes(v) },
 })
-const { search, quickValues, advanced, sort, rows, silentIds, clearSilent, loading, refresh } = L
+const { search, quickValues, advanced, sort, rows, silentIds, clearSilent, openRecord, loading, refresh } = L
 
 // Investors: the 4-5 most used filters stay outside - Inv Status, Call Status, AUM, Last Investment, and Assigned to for
 // team leaders and above; every other field is in Filter (product owner, 21 Nov 2026)
@@ -158,7 +158,7 @@ const bulkMenu = computed(() => [
       placeholder="Search Name or Mobile" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="refresh" />
     <SilentFilterBar v-if="silentIds" :count="rows.length" @clear="clearSilent" />
     <DataTable :bulk-options="bulkMenu" v-model:selection="selection" :columns="columns" :rows="rows" :loading="loading" :selectable="isAdmin() || stage === 'Investor'" :row-class="bc.rowClass"
-      :empty-text="`No ${title.toLowerCase()} found`" @row-click="(r) => router.push(`/record/${r.id}`)">
+      :empty-text="`No ${title.toLowerCase()} found`" @row-click="openRecord">
       <template #cell-name="{ row }"><UserChip :name="row.name" full /><span class="sr-only">{{ row.name }}</span></template>
       <template #cell-mobile="{ row }"><span class="tabular">{{ fmtMobile(row.mobile) }}</span></template>
       <template #cell-product="{ row }"><span class="text-ink-gray-7">{{ row.product || '-' }}</span></template>

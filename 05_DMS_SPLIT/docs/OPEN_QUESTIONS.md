@@ -183,3 +183,7 @@ Code markers read `DECISION-BC-V2-xx (default, confirm)`. DECISION-BC-05, BC-06,
 | DECISION-ST-04 | Who sees a family's tags | **Changed by the product owner, 23 Dec 2026: tags are personal.** Each person (IS, TL, VP, President, Admin) makes their own tags and puts them on the families they can see. Only that person sees them; seniors don't see their team's tags, and nobody else does either (Phase 4) | (was: TL and above see the owner's tags read-only) |
 | DECISION-ST-05 | A family that moves section or changes owner | Its tags are removed, and Activity says which and why (Phase 4) | Keep them |
 | DECISION-ST-06 | Tags on the Dashboard, Tasks, Calls and Events | Not shown for now (Phase 5) | Show them |
+| DECISION-ST-07 | Find a client: Pool records for IS, TL, VP and President | Only their own batch, as on the Pool page (Admin: the whole Pool) | Seniors also see their team's batches |
+| DECISION-ST-08 | Find a client in Prospect DMS: a member who became an investor | Found by name only; shown with name + INVESTOR, no number or ID, and not found by number or ID (masking rules) | Also found by number |
+| DECISION-ST-09 | Find a client: several people of one family match | One row per family: the person who matched best; "Show all" counts families | One row per person |
+| DECISION-ST-10 | Find a client on phones | The search icon is in the collapsed sidebar (the app has no separate phone top bar) and opens a full-screen search | Add a phone top bar |

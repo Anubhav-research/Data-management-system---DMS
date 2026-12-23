@@ -43,6 +43,7 @@ declare module 'vue' {
     EventNotifications: typeof import('./src/components/EventNotifications.vue')['default']
     EventsTab: typeof import('./src/components/record/EventsTab.vue')['default']
     FilterPanel: typeof import('./src/components/list/FilterPanel.vue')['default']
+    FindClient: typeof import('./src/components/FindClient.vue')['default']
     JunkDialog: typeof import('./src/components/modals/JunkDialog.vue')['default']
     LastInvestmentCell: typeof import('./src/components/cells/LastInvestmentCell.vue')['default']
     ListPicker: typeof import('./src/components/broadcast/ListPicker.vue')['default']

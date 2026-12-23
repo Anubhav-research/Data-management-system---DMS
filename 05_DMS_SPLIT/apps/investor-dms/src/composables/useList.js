@@ -3,6 +3,7 @@
 import { ref, computed, watch, provide } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { describeFields, isActive, matches } from '@/services/filterOps'
+import { SEARCH_SECTIONS, searchIdsIn } from '@/services/search'
 
 /**
  * @param source  () => rows
@@ -14,9 +15,16 @@ export function useList(source, opts = {}) {
   const quickValues = ref({})
   const advanced = ref([])
   const sort = ref(opts.defaultSort?.key ? [{ ...opts.defaultSort }] : [])
-  const silentIds = ref(route.query.ids ? String(route.query.ids).split(',') : null)
-  // a notification opened while this list is already showing changes only the query: follow it
-  watch(() => route.query.ids, (v) => { silentIds.value = v ? String(v).split(',') : null })
+  // ?ids= shows only those records (a notification, the Dashboard, a search result). From Find a client's
+  // "Show all n in Leads" (?from=Search&q=... without ids) the records are found again here, for this section.
+  const idsFromRoute = () => {
+    if (route.query.ids) return String(route.query.ids).split(',')
+    const sec = route.query.from === 'Search' && route.query.q ? SEARCH_SECTIONS.find((s) => s.path === route.path) : null
+    return sec ? searchIdsIn(String(route.query.q), sec.stage) : null
+  }
+  const silentIds = ref(idsFromRoute())
+  // a notification or a search opened while this list is already showing changes only the query: follow it
+  watch(() => [route.query.ids, route.query.q, route.query.from], () => { silentIds.value = idsFromRoute() })
   const loading = ref(true)
   setTimeout(() => (loading.value = false), 250) // brief loading state (skeleton)
 
@@ -26,7 +34,7 @@ export function useList(source, opts = {}) {
   provide('dms-list-rows', allRows)
   const rows = computed(() => {
     let list = allRows.value
-    if (silentIds.value) list = list.filter((r) => silentIds.value.includes(r.id))
+    if (silentIds.value) { const keep = new Set(silentIds.value); list = list.filter((r) => keep.has(r.id)) }
     const q = search.value.trim().toLowerCase()
     if (q) list = list.filter((r) => (opts.searchKeys || []).some((k) => String(typeof k === 'function' ? k(r) : r[k] ?? '').toLowerCase().includes(q)))
     for (const [k, v] of Object.entries(quickValues.value)) {
@@ -68,7 +76,12 @@ export function useList(source, opts = {}) {
     }
     return list
   })
-  function clearSilent() { silentIds.value = null; router.replace({ query: { ...route.query, ids: undefined, from: undefined } }) }
+  function clearSilent() { silentIds.value = null; router.replace({ query: { ...route.query, ids: undefined, from: undefined, q: undefined, person: undefined } }) }
+  // opens a row's record; a search that found a member (?person=) opens on that member's Data (§4)
+  function openRecord(row) {
+    const person = route.query.from === 'Search' && route.query.person && String(route.query.ids) === row.id ? String(route.query.person) : ''
+    router.push(person ? { path: `/record/${row.id}`, query: { tab: 'data', person } } : `/record/${row.id}`)
+  }
   function refresh() { loading.value = true; setTimeout(() => (loading.value = false), 300) }
-  return { search, quickValues, advanced, sort, rows, silentIds, clearSilent, loading, refresh }
+  return { search, quickValues, advanced, sort, rows, silentIds, clearSilent, openRecord, loading, refresh }
 }

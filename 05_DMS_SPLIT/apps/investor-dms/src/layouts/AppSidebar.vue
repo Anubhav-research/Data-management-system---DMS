@@ -13,6 +13,7 @@ import { unreadCount, notify } from '@/services/notify'
 import { unreadCirculars, watchCirculars, loadLibrary, quizzes, newQuizzes } from '@mh/core-ui/content/hub.js'
 import { generateWarnings } from '@/services/lifecycle'
 import { SITE } from '@/site'
+import FindClient from '@/components/FindClient.vue'
 
 const emit = defineEmits(['toggle-notifications'])
 const db = useDb(); const route = useRoute(); const router = useRouter()
@@ -79,6 +80,8 @@ const userMenu = computed(() => [
         </button>
       </template>
     </Dropdown>
+    <!-- Find a client (PROMPT_SEARCH_TAGS_DATA.md §4): every section in one search -->
+    <FindClient :collapsed="collapsed" />
     <nav class="dms-scroll flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
       <template v-for="n in items" :key="n.key">
         <Tooltip :text="n.label" side="right" :disabled="!collapsed">

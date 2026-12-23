@@ -1,6 +1,7 @@
 // Reference ID, Social links, Find any client, Family tags (PROMPT_SEARCH_TAGS_DATA.md). Phase by phase:
 //   ST-REF-xx  Phase 1, Referred by (Client ID)
 //   ST-SOC-xx  Phase 2, Social and website links
+//   ST-SRCH-xx Phase 3, Find any client
 // The rules on their own first, then the services as each signed-in user (through the dev-only window.__qa hook), then
 // the screens, light and dark, 1440 px and 390 px, in both websites.
 // Run by `npm run qa:all -- search-tags` (a private copy of both websites, from a full reset).
@@ -10,6 +11,7 @@ import fs from 'node:fs'
 import { launch, openAs, go, P, I, check, SHOTS, QA_DIR } from './lib.mjs'
 import * as REF from '../packages/core-ui/src/clients/reference.js'
 import * as SOC from '../packages/core-ui/src/clients/social.js'
+import * as SRCH from '../packages/core-ui/src/clients/search.js'
 
 const results = []
 const problems = []
@@ -124,6 +126,7 @@ const fx = await inPage(pIS, (db, S) => {
   await go(pIS, P, `/record/${fx.fam}?tab=data`, 300); await pIS.reload(); await sleep(1800)
   const sec = pIS.locator('[data-section=identity]')
   // Referred by is the last cell of Identity; no Place of Birth; Relationship with Primary where Place of Birth was (23 Dec 2026)
+  await sec.locator('label').last().waitFor({ timeout: 10000 }) // a reload on the dev server takes 1.5–2.5 s
   const idLabels = await sec.locator('label').allInnerTexts()
   const label = idLabels.at(-1) || ''
   const ownSection = await pIS.locator('[data-section=reference]').count()
@@ -287,6 +290,239 @@ const fx = await inPage(pIS, (db, S) => {
   check(results, 'ST-SOC-UI-02 fits at 390 px; Investor DMS: section opens itself, panel icon', !!box && box.x + box.width <= 390 && box.width >= 200 && over <= 1 && iOpen === 'https://www.linkedin.com/in/ira-agarwal' && iPanel === 1,
     'website field ' + (box ? Math.round(box.x) + '–' + Math.round(box.x + box.width) : '?') + ' (one column); overflow ' + over + 'px; Investor DMS field "' + iOpen + '", panel icons ' + iPanel)
 }
+// ================================================================ Phase 3: Find any client
+// ST-SRCH-01 the index and the matching rules on their own, and the speed with 20,000 families
+{
+  const fam = (i, stage, extra = {}) => ({ id: `CRM-LEAD-2026-${String(i).padStart(5, '0')}`, familyId: `FAM-${1000 + i}`, stage, ...extra, members: [
+    { key: 'p', clientId: `CRM-LEAD-2026-${String(i).padStart(5, '0')}`, first_name: 'Ramesh', last_name: `Shah${i}`, relationship: 'Primary', contacts: [{ mobile: `98765${String(i).padStart(5, '0')}` }] },
+    { key: 'm1', clientId: `CRM-LEAD-2026-${String(i + 50000).padStart(5, '0')}`, cid: i === 3 ? 'CID60903' : null, first_name: 'Riya', last_name: `Shah${i}`, relationship: 'Daughter', contacts: [{ mobile: `91234${String(i).padStart(5, '0')}` }], referredBy: i === 4 ? { clientId: 'CRM-LEAD-2026-00002' } : undefined },
+    { key: 'm2', clientId: `CRM-LEAD-2026-${String(i + 70000).padStart(5, '0')}`, first_name: 'Inv', last_name: `Member${i}`, relationship: 'Spouse', investor: { cid: `CID7${String(i).padStart(4, '0')}` }, contacts: [{ mobile: `99999${String(i).padStart(5, '0')}` }] },
+  ] })
+  const all = [1, 2, 3, 4, 5].map((i) => fam(i, i === 5 ? 'Junk' : 'Lead'))
+  const ix = SRCH.buildSearchIndex(all, { nameOnly: (c, m) => !!m.investor })
+  const hidden = all[4]
+  const see = (c) => c !== hidden
+  const f = (q) => SRCH.searchIndex(ix, q, see).map((h) => `${h.client.familyId}:${h.member.key}:${h.matchedOn}`)
+  const t = {
+    name: f('riya shah3'), anyOrder: f('Shah3 Riya'), prefix: f('ri sha'), primary: f('ramesh shah1'),
+    id: f('crm-lead-2026-50002'), idPart: f('LEAD-2026-5000'), idDigits: f('50004'), cid: f('cid 60903'),
+    mob: f('9123400001'), mob91: f('+91 91234 00001'), mob0: f('091234 00001'), mobPart: f('4000 01'),
+    family: f('fam-1003'), referrer: f('CRM-LEAD-2026-00002'),
+    hiddenById: f('CRM-LEAD-2026-00005'), hiddenByName: f('shah5'),
+    invByName: f('inv member2'), invByMobile: f('9999900002'), invByCid: f('CID70002'), short: f('r'), none: f('zzqx'),
+  }
+  const marks = SRCH.markParts('Riya Shah', 'shah ri', 'name').filter((p) => p.hit).map((p) => p.text).join('+')
+  // speed: 10,000 families (30,000 people), built once, then a search per key press
+  const big = Array.from({ length: 10000 }, (_, i) => fam(i + 10, 'Lead'))
+  let t0 = performance.now(); const bix = SRCH.buildSearchIndex(big); const build = Math.round(performance.now() - t0)
+  const qs = ['ri', 'riya shah1234', '98765 01234', 'CRM-LEAD-2026-01234', 'fam-1234', '01234']
+  for (const q of qs) SRCH.searchIndex(bix, q) // warm up once, as a page that has been searched in
+  t0 = performance.now(); for (const q of qs) SRCH.searchIndex(bix, q); const per = (performance.now() - t0) / qs.length
+  check(results, 'ST-SRCH-01 name (any order), Client ID (full, partial, CID), mobile (+91 / 0 / spaces), Family ID, referrer; scope; investor member by name only; fast (rules)',
+    t.name.join() === 'FAM-1003:m1:name' && t.anyOrder.join() === 'FAM-1003:m1:name' && t.prefix.length === 4 && t.primary.join() === 'FAM-1001:p:name'
+      && t.id.join() === 'FAM-1002:m1:clientId' && t.idPart.length === 4 && t.idDigits.join() === 'FAM-1004:m1:clientId' && t.cid.join() === 'FAM-1003:m1:clientId'
+      && [t.mob, t.mob91, t.mob0].every((x) => x.join() === 'FAM-1001:m1:mobile') && t.mobPart.join() === 'FAM-1001:m1:mobile'
+      && t.family.join() === 'FAM-1003:p:familyId' && t.referrer.join() === 'FAM-1002:p:clientId,FAM-1004:m1:referredBy'
+      && !t.hiddenById.length && !t.hiddenByName.length
+      && t.invByName.join() === 'FAM-1002:m2:name' && !t.invByMobile.length && !t.invByCid.length && !t.short.length && !t.none.length
+      && marks === 'Ri+Shah' && build < 3000 && per < 50,
+    `${Object.entries(t).map(([k, v]) => `${k}=${v.join('|') || '-'}`).join('; ')}; bold ${marks}; 10,000 families: index ${build} ms, ${per.toFixed(1)} ms a search`)
+}
+
+// fixtures from the demo data, as John (IS); one of his clients is referred by another, for the referrer search
+const sx = await inPage(pIS, (db, S) => {
+  const A = S('access'); const L = S('lifecycle')
+  const mine = db.clients.filter((c) => c.assignedTo === db.me.id && ['Prospect', 'Lead'].includes(c.stage) && !c.members.some((m) => m.investor))
+  const fam = mine.find((c) => c.members.length >= 2 && c.members[1].clientId && c.members[1].contacts?.some((x) => x.mobile))
+  const m2 = fam.members[1]
+  const referrer = mine.find((c) => c.id !== fam.id)
+  const referred = mine.find((c) => c.id !== fam.id && c.id !== referrer.id)
+  referred.members[0].referredBy = { clientId: referrer.id, at: Date.now(), by: db.me.id }
+  const other = db.clients.find((c) => ['Prospect', 'Lead'].includes(c.stage) && !A.canOpenClient(c) && c.members[0].contacts?.[0]?.mobile)
+  const pool = db.clients.find((c) => c.stage === 'Pool' && c.batchOf && c.batchOf !== db.me.id)
+  const junk = db.clients.find((c) => c.stage === 'Junk')
+  return {
+    fam: fam.id, stage: fam.stage, familyId: fam.familyId, m2Key: m2.key, m2Id: m2.clientId, m2First: m2.first_name, m2Last: m2.last_name || '', m2Name: L.fullName(m2), m2Mobile: m2.contacts.find((x) => x.mobile).mobile,
+    referrer: referrer.id, referred: referred.id,
+    other: other.id, otherMobile: other.members[0].contacts[0].mobile, otherName: L.fullName(other.members[0]),
+    pool: pool?.id || null, junk: junk?.id || null,
+  }
+})
+
+// ST-SRCH-02 the service as John (IS): every way of finding his own clients; never another IS's, a Pool record outside
+// his batch or Junk
+{
+  const r = await inPage(pIS, (db, S, sx) => {
+    const F = S('search')
+    const ids = (q) => F.searchClients(q).map((h) => `${h.clientId}:${h.memberKey}:${h.matchedOn}`)
+    const m = sx.m2Mobile.replace(/\D/g, '').slice(-10)
+    return {
+      name: ids(sx.m2Name), rev: ids([sx.m2Last, sx.m2First].filter(Boolean).join(' ')), id: ids(sx.m2Id), part: ids(sx.m2Id.slice(-5)), letters: ids(sx.m2Id.slice(4)),
+      mob: ids(m), mob91: ids(`+91 ${m.slice(0, 5)} ${m.slice(5)}`), mob0: ids(`0${m}`), family: ids(sx.familyId), referrer: ids(sx.referrer),
+      other: [...ids(sx.other), ...ids(sx.otherMobile), ...ids(sx.otherName)], pool: sx.pool ? ids(sx.pool) : [], junk: sx.junk ? ids(sx.junk) : [],
+      owner: F.searchGroups(sx.m2Name).flatMap((g) => g.rows).find((x) => x.clientId === sx.fam)?.owner,
+    }
+  }, sx)
+  const hit = (list, how) => list.some((x) => x === `${sx.fam}:${sx.m2Key}:${how}`)
+  check(results, 'ST-SRCH-02 IS: name, reversed name, Client ID, partial ID, mobile (+91 / 0), Family ID, referrer; never another IS, Pool outside his batch or Junk (service)',
+    hit(r.name, 'name') && hit(r.rev, 'name') && hit(r.id, 'clientId') && hit(r.part, 'clientId') && hit(r.letters, 'clientId')
+      && [r.mob, r.mob91, r.mob0].every((x) => hit(x, 'mobile')) && r.family.includes(`${sx.fam}:p:familyId`)
+      && r.referrer.some((x) => x.startsWith(`${sx.referrer}:p:clientId`)) && r.referrer.some((x) => x.startsWith(`${sx.referred}:p:referredBy`))
+      && !r.other.some((x) => x.startsWith(sx.other + ':')) && !r.pool.length && !r.junk.length && r.owner === '',
+    `name ${r.name.length}, reversed ${r.rev.length}, ID ${r.id.join('|')}, partial ${r.part.length}, letters ${r.letters.length}, mobile ${r.mob.length}/${r.mob91.length}/${r.mob0.length}, family ${r.family.join('|')}, referrer ${r.referrer.join('|')}; other IS ${r.other.filter((x) => x.startsWith(sx.other)).length}, Pool ${r.pool.length}, Junk ${r.junk.length}, owner "${r.owner}"`)
+}
+
+// ST-SRCH-03 TL sees his team with the owner, not outside it; Admin finds Pool and Junk; an investor member in Prospect
+// DMS is found by name only and shows no number
+{
+  const tl = await inPage(pTL, (db, S, sx) => {
+    const F = S('search'); const A = S('access')
+    const out = db.clients.find((c) => ['Prospect', 'Lead'].includes(c.stage) && !A.canOpenClient(c))
+    const row = F.searchGroups(sx.m2Id).flatMap((g) => g.rows).find((x) => x.clientId === sx.fam)
+    return { owner: row?.owner || '', outside: out ? F.searchClients(out.id).filter((h) => h.clientId === out.id).length : 0, hasOut: !!out }
+  }, sx)
+  const ad = await inPage(pA, (db, S, sx) => {
+    const F = S('search'); const L = S('lifecycle')
+    // a person who became an investor (primary or member); the number check runs when they have one
+    const c = db.clients.find((x) => x.stage !== 'Junk' && x.members.some((m) => m.investor && m.contacts?.some((k) => k.mobile))) || db.clients.find((x) => x.stage !== 'Junk' && x.members.some((m) => m.investor))
+    const m = c?.members.find((x) => x.investor && x.contacts?.some((k) => k.mobile)) || c?.members.find((x) => x.investor)
+    const mob = m?.contacts?.find((k) => k.mobile)?.mobile.replace(/\D/g, '').slice(-10) || ''
+    const byName = m ? F.searchGroups(L.fullName(m), 50).flatMap((g) => g.rows).find((x) => x.clientId === c.id && x.memberKey === m.key) : null
+    return {
+      pool: sx.pool ? F.searchGroups(sx.pool).map((g) => g.stage) : ['Pool'], junk: sx.junk ? F.searchGroups(sx.junk).map((g) => g.stage) : ['Junk'],
+      inv: !!m, invName: byName ? { investor: byName.investor, mobile: byName.mobile, personId: byName.personId } : null,
+      invByMobile: mob ? F.searchClients(mob).filter((h) => h.clientId === c.id && h.memberKey === m.key).length : 0, invMobile: !!mob,
+    }
+  }, sx)
+  check(results, 'ST-SRCH-03 TL: team with owner, nobody outside; Admin: Pool and Junk; investor member: name + Investor only (service)',
+    !!tl.owner && (!tl.hasOut || tl.outside === 0) && ad.pool.includes('Pool') && ad.junk.includes('Junk')
+      && ad.inv && (ad.invName?.investor === true && ad.invName.mobile === '' && ad.invName.personId === '' && ad.invByMobile === 0),
+    `TL owner "${tl.owner}", outside the team ${tl.outside}; Admin Pool ${ad.pool.join()}, Junk ${ad.junk.join()}; investor member ${ad.inv ? JSON.stringify(ad.invName) + (ad.invMobile ? ', by their mobile ' + ad.invByMobile : ', no number in the demo') : 'none in the demo'}`)
+}
+
+// ST-SRCH-UI-01 the field: results while typing, a click lands on the section's list with only that family, the row
+// opens on the member's Data; recent searches; no match; Ctrl K; "Show all"
+{
+  await setTheme(pIS, 'light'); await pIS.setViewportSize({ width: 1440, height: 900 })
+  await go(pIS, P, '/dashboard', 300); await pIS.reload(); await sleep(1500)
+  await pIS.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('mh-find-recent')).forEach((k) => localStorage.removeItem(k)))
+  await pIS.getByTestId('find-input').click()
+  await pIS.keyboard.type(sx.m2Name, { delay: 30 }); await sleep(600)
+  const groups = await pIS.locator('[data-testid^=find-group-]').count()
+  const row = pIS.getByTestId('find-row').filter({ hasText: sx.familyId }).first()
+  const rowText = await row.innerText().catch(() => '')
+  const bold = await row.locator('b').allInnerTexts().catch(() => [])
+  await shot(pIS, 'find_open_light')
+  await row.click(); await sleep(1200)
+  const url = new URL(pIS.url().replace('/#', ''))
+  const bar = await pIS.getByTestId('silent-search').innerText().catch(() => '')
+  const rows = await pIS.locator('tbody tr').count()
+  await shot(pIS, 'find_landed_light')
+  await pIS.locator('tbody tr').first().click(); await sleep(1500)
+  const rec = pIS.url()
+  const personId = await pIS.getByTestId('person-client-id').first().innerText().catch(() => '')
+  // the field again, empty: the search is in Recent; a search that finds nothing says so
+  await pIS.getByTestId('find-input').click(); await sleep(300)
+  const recent = await pIS.getByTestId('find-recent').allInnerTexts().catch(() => [])
+  await pIS.keyboard.type('zzqx', { delay: 30 }); await sleep(600)
+  const none = await pIS.getByTestId('find-none').innerText().catch(() => '')
+  await pIS.keyboard.press('Escape'); await pIS.keyboard.press('Escape'); await sleep(200)
+  const closed = !(await pIS.getByTestId('find-dropdown').isVisible().catch(() => false))
+  // Ctrl K from anywhere puts the cursor in the field
+  await pIS.evaluate(() => document.activeElement?.blur()); await pIS.keyboard.press('Control+k'); await sleep(300)
+  const ctrlK = await pIS.evaluate(() => document.activeElement?.dataset?.testid === 'find-input')
+  await pIS.keyboard.press('Escape'); await pIS.keyboard.press('Escape')
+  // Show all n in <section>: the list worked out again from the search
+  const lastName = sx.m2Last || sx.m2First
+  const want = await inPage(pIS, (db, S, q, stage) => S('search').searchIdsIn(q, stage).length, lastName, sx.stage)
+  const path = sx.stage === 'Lead' ? '/leads' : '/prospects'
+  await go(pIS, P, `${path}?from=Search&q=${encodeURIComponent(lastName)}`, 1500)
+  const allRows = await pIS.locator('tbody tr').count()
+  const allBar = await pIS.getByTestId('silent-search').innerText().catch(() => '')
+  await pIS.getByTestId('silent-show-all').click(); await sleep(600)
+  const cleared = !(await pIS.getByTestId('silent-filter').isVisible().catch(() => false)) && !/from=Search/.test(pIS.url())
+  check(results, 'ST-SRCH-UI-01 results while typing; click lands on the list with only that family; row opens the member\'s Data; Recent; no match; Esc; Ctrl K; Show all',
+    groups >= 1 && rowText.includes(sx.m2Name) && bold.join(' ').toLowerCase().includes(sx.m2First.toLowerCase())
+      && url.pathname === path && url.searchParams.get('ids') === sx.fam && url.searchParams.get('from') === 'Search' && url.searchParams.get('person') === sx.m2Key
+      && bar.includes(`Showing 1 family from your search '${sx.m2Name}'`) && rows === 1
+      && rec.includes(`/record/${sx.fam}`) && personId.includes(sx.m2Id)
+      && recent[0] === sx.m2Name && /No client found for 'zzqx'\. Check the spelling or try the mobile number\./.test(none.replace(/\s+/g, ' ')) && closed && ctrlK
+      && allRows === Math.min(want, 20) && allBar.includes(`Showing ${want} famil`) && cleared,
+    `groups ${groups}; row "${rowText.replace(/\s+/g, ' ').slice(0, 90)}", bold ${bold.join('+')}; landed ${url.pathname}?ids=${url.searchParams.get('ids')}&person=${url.searchParams.get('person')}, bar "${bar}", ${rows} row(s); record ${rec.split('#')[1]}, Data of ${personId}; recent ${recent.join('|')}; none "${none.replace(/\s+/g, ' ')}"; closed ${closed}; Ctrl K ${ctrlK}; Show all ${allRows}/${want} "${allBar}", cleared ${cleared}`)
+}
+
+// ST-SRCH-UI-02 dark theme with grouped results (TL); phone: the icon opens a full-screen search; collapsed sidebar:
+// the icon opens the search as a panel
+{
+  await setTheme(pTL, 'dark'); await pTL.setViewportSize({ width: 1440, height: 900 })
+  await go(pTL, P, '/prospects', 300); await pTL.reload(); await sleep(1500)
+  await pTL.getByTestId('find-input').click(); await pTL.keyboard.type('sh', { delay: 40 }); await sleep(600)
+  const tlGroups = await pTL.locator('[data-testid^=find-group-]').count()
+  const tlOwners = await pTL.getByTestId('find-row-owner').count()
+  const drop = await pTL.getByTestId('find-dropdown').boundingBox()
+  await shot(pTL, 'find_open_dark')
+  await pTL.keyboard.press('ArrowDown'); await pTL.keyboard.press('Enter'); await sleep(1200)
+  const tlLanded = /from=Search/.test(pTL.url()) && (await pTL.locator('tbody tr').count()) >= 1
+  await shot(pTL, 'find_landed_dark')
+  await setTheme(pTL, 'light'); await pTL.reload(); await sleep(800)
+  // phone
+  await setTheme(pIS, 'dark'); await pIS.setViewportSize({ width: 390, height: 844 })
+  await go(pIS, P, '/prospects', 300); await pIS.reload(); await sleep(1500)
+  await pIS.getByTestId('find-icon').click(); await sleep(300)
+  const full = await pIS.getByTestId('find-panel').boundingBox()
+  await pIS.keyboard.type(sx.m2First, { delay: 40 }); await sleep(600)
+  const phoneRows = await pIS.getByTestId('find-row').count()
+  const over = await pIS.evaluate(() => { const el = document.querySelector('[data-testid=find-panel]'); return el ? el.scrollWidth - el.clientWidth : -1 })
+  const nameBox = await pIS.getByTestId('find-row-section').first().boundingBox()
+  await shot(pIS, 'find_390_dark')
+  await pIS.getByTestId('find-row').first().click(); await sleep(1200)
+  const phoneLanded = /from=Search/.test(pIS.url()) && !(await pIS.getByTestId('find-panel').isVisible().catch(() => false))
+  await shot(pIS, 'find_390_landed_dark')
+  await setTheme(pIS, 'light'); await pIS.setViewportSize({ width: 900, height: 800 })
+  await pIS.evaluate(() => localStorage.setItem('dms-sidebar-collapsed', '1')); await go(pIS, P, '/dashboard', 300); await pIS.reload(); await sleep(1500)
+  await pIS.keyboard.press('Control+k'); await sleep(300)
+  const panelBox = await pIS.locator('[data-testid=find-panel] > div').boundingBox()
+  await pIS.keyboard.type(sx.m2First, { delay: 40 }); await sleep(600)
+  const panelRows = await pIS.getByTestId('find-row').count()
+  await shot(pIS, 'find_collapsed_light')
+  await pIS.keyboard.press('Escape'); await sleep(200)
+  const panelClosed = !(await pIS.getByTestId('find-panel').isVisible().catch(() => false))
+  await pIS.evaluate(() => localStorage.removeItem('dms-sidebar-collapsed')); await pIS.setViewportSize({ width: 1440, height: 900 })
+  check(results, 'ST-SRCH-UI-02 dark grouped results with owners (TL), keyboard Enter lands; phone full screen fits; collapsed sidebar panel by Ctrl K',
+    tlGroups >= 1 && tlOwners >= 1 && !!drop && drop.width >= 400 && tlLanded
+      && !!full && full.width === 390 && full.height >= 800 && phoneRows >= 1 && over <= 0 && !!nameBox && nameBox.x + nameBox.width <= 390 && phoneLanded
+      && !!panelBox && panelBox.x >= 56 && panelBox.x + panelBox.width <= 900 && panelRows >= 1 && panelClosed,
+    `TL groups ${tlGroups}, owners ${tlOwners}, dropdown ${drop ? Math.round(drop.width) : '?'} px, Enter landed ${tlLanded}; phone panel ${full ? Math.round(full.width) + '×' + Math.round(full.height) : '?'}, rows ${phoneRows}, overflow ${over}, pill right edge ${nameBox ? Math.round(nameBox.x + nameBox.width) : '?'}, landed ${phoneLanded}; collapsed panel ${panelBox ? Math.round(panelBox.x) + '–' + Math.round(panelBox.x + panelBox.width) : '?'}, rows ${panelRows}, Esc closes ${panelClosed}`)
+}
+
+// ST-SRCH-UI-03 Investor DMS: an investor by CID lands on Investors; Admin in Prospect DMS: a Junk hit lands on Junk and
+// the record is read-only
+{
+  const ifx = await inPage(iIS, (db) => { const c = db.clients.find((x) => x.stage === 'Investor' && x.assignedTo === db.me.id); return { id: c.id, cid: c.cid || c.members[0].cid } })
+  await setTheme(iIS, 'light'); await iIS.setViewportSize({ width: 1440, height: 900 })
+  await go(iIS, I, '/dashboard', 300); await iIS.reload(); await sleep(1500)
+  await iIS.getByTestId('find-input').click(); await iIS.keyboard.type(ifx.cid, { delay: 30 }); await sleep(600)
+  const iRow = await iIS.getByTestId('find-row').first().innerText().catch(() => '')
+  await shot(iIS, 'find_investor_light')
+  await iIS.keyboard.press('Enter'); await sleep(1200)
+  const iUrl = iIS.url(); const iRows = await iIS.locator('tbody tr').count()
+  let junkOk = true, junkNote = 'no Junk record in the demo'
+  if (sx.junk) {
+    await go(pA, P, '/dashboard', 300); await pA.reload(); await sleep(1500)
+    await pA.getByTestId('find-input').click(); await pA.keyboard.type(sx.junk, { delay: 20 }); await sleep(600)
+    const pill = await pA.getByTestId('find-row-section').first().innerText().catch(() => '')
+    await pA.getByTestId('find-row').first().click(); await sleep(1200)
+    const jUrl = pA.url(); const jRows = await pA.locator('tbody tr').count()
+    await pA.locator('tbody tr').first().click(); await sleep(1500)
+    const ro = await pA.getByText('This record is in Junk (read-only)').isVisible().catch(() => false)
+    junkOk = pill === 'Junk' && jUrl.includes('/junk?') && jRows === 1 && ro
+    junkNote = `Junk pill "${pill}", landed ${jUrl.split('#')[1]}, ${jRows} row(s), read-only note ${ro}`
+  }
+  check(results, 'ST-SRCH-UI-03 Investor DMS: CID lands on Investors with one row; Admin: a Junk hit lands on Junk, record read-only',
+    iRow.includes(ifx.cid.slice(0, 3)) && iUrl.includes('/investors?') && iUrl.includes(`ids=${ifx.id}`) && iRows === 1 && junkOk,
+    `Investor DMS row "${iRow.replace(/\s+/g, ' ').slice(0, 80)}", landed ${iUrl.split('#')[1]}, ${iRows} row(s); ${junkNote}`)
+}
+
 } catch (e) {
   check(results, 'STOPPED', false, String(e.message).split('\n').slice(0, 3).join(' '))
   for (const [pg, n] of [[pIS, 'is'], [pA, 'admin'], [iIS, 'inv']]) await shot(pg, `stopped_${n}`).catch(() => {})

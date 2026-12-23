@@ -48,8 +48,10 @@ const sod = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.get
 const daysAgo = (t) => (t ? Math.round((sod(Date.now()) - sod(t)) / DAY) : null) // calendar days
 const source = () => {
   const ids = visibleUserIds(); const next = nextEvents()
-  // Investor Family: a complete family (last member accepted by Investor DMS) is no longer listed
-  return db.clients.filter((c) => c.stage === props.stage && (isAdmin() || ids.includes(c.assignedTo)) && !(isFamily && isFamilyComplete(c) && !String(route.query.ids || '').split(',').includes(c.id))).map((c) => {
+  // Investor Family: a complete family (last member accepted by Investor DMS) is no longer listed, unless the list was
+  // opened to show it (a notification, the Dashboard or Find a client)
+  const shown = new Set(L.silentIds.value || []) // L: the list below (rows are built only after it exists)
+  return db.clients.filter((c) => c.stage === props.stage && (isAdmin() || ids.includes(c.assignedTo)) && !(isFamily && isFamilyComplete(c) && !shown.has(c.id))).map((c) => {
     const ct = isFamily ? contactOf(c) : null
     return {
     lastCalledDays: daysAgo(c.lastCallAt),
@@ -74,7 +76,7 @@ const L = useList(source, {
     event: (r, v) => r.event && r.event >= v.from && r.event <= v.to,
   },
 })
-const { search, quickValues, advanced, sort, rows, silentIds, clearSilent, loading, refresh } = L
+const { search, quickValues, advanced, sort, rows, silentIds, clearSilent, openRecord, loading, refresh } = L
 // Last Called (Prospects, Leads and Investor Family; product owner, 23 Nov 2026): the date, then how many days ago (amber over 30 days, red over 60: the business periods)
 const ageClass = (d) => (d > 60 ? 'text-ink-red-6' : d > 30 ? 'text-ink-amber-7' : 'text-ink-gray-5')
 const ageText = (d) => (d === 0 ? 'Today' : d === 1 ? 'Yesterday' : `${d} days ago`)
@@ -186,7 +188,7 @@ const bulkMenu = computed(() => [bcItem, ...(!isAdmin() ? [] : isFamily ? [{ lab
       placeholder="Search Name or Mobile" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="refresh" />
     <SilentFilterBar v-if="silentIds" :count="rows.length" @clear="clearSilent" />
     <DataTable :bulk-options="bulkMenu" v-model:selection="selection" :columns="columns" :rows="rows" :loading="loading" selectable :row-class="bc.rowClass"
-      :empty-text="`No ${title.toLowerCase()} found`" @row-click="(r) => router.push(`/record/${r.id}`)">
+      :empty-text="`No ${title.toLowerCase()} found`" @row-click="openRecord">
       <template #cell-name="{ row }"><UserChip :name="row.name" /><span class="sr-only">{{ row.name }}</span><span v-if="row.primaryInvestor" class="ml-1.5 rounded-4 border border-outline-green-3 bg-surface-green-1 px-1 text-2xs font-semibold text-ink-green-7">INVESTOR</span></template>
       <template #cell-mobile="{ row }"><span class="tabular" :class="row.primaryInvestor && 'text-ink-gray-5'">{{ row.primaryInvestor ? MASK : fmtMobile(row.mobile) }}</span></template>
       <template #cell-familyId="{ row }"><span class="tabular text-ink-gray-7">{{ row.familyId }}</span></template>
