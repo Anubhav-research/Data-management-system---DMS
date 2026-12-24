@@ -8,6 +8,9 @@ import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { FormControl, Button } from 'frappe-ui'
 import LiveMeetBoard from './LiveMeetBoard.vue'
+import TeamJoinBlock from './TeamJoinBlock.vue'
+import TeamTable from './TeamTable.vue'
+import { teamMemberRows } from '@/services/meetTeam'
 import PersonSelect from '@mh/core-ui/components/PersonSelect.vue'
 import { useDb } from '@/stores/db'
 import { isSupervisor, isAdmin } from '@/services/access'
@@ -27,10 +30,14 @@ const meet = computed(() => meetById(meetId.value))
 const ended = computed(() => meet.value?.status === 'ended')
 // while the meet runs, the live board replaces the list (product owner, 9 Dec 2026)
 const isLive = computed(() => meet.value?.status === 'live')
-const meetOptions = computed(() => meets.value.list.map((m) => ({ label: `${m.topic} · ${dayMonth(m.start)}${m.status === 'cancelled' ? ' · cancelled' : m.status === 'ended' ? ' · ended' : ''}`, value: m.meetId })))
+// meets they are on the team of say so ("Team"), docs/ONE_MANY_MEET_TEAM.md
+const meetOptions = computed(() => meets.value.list.map((m) => ({ label: `${m.topic} · ${dayMonth(m.start)}${m.status === 'cancelled' ? ' · cancelled' : m.status === 'ended' ? ' · ended' : ''}${meets.value.team?.has(m.meetId) ? ' · Team' : ''}`, value: m.meetId })))
 // links made before 14 Dec (family filters) still land on the matching people filter
 const ALIAS = { attended: 'present', not_attended: 'absent' }
-const filter = computed({ get: () => { const k = ALIAS[route.query.filter] || route.query.filter; return chips.value.some((f) => f.key === k) ? k : '' }, set: (v) => router.replace({ query: { ...route.query, filter: v || undefined } }) })
+const filter = computed({ get: () => { const k = ALIAS[route.query.filter] || route.query.filter; return chips.value.some((f) => f.key === k) || (k === 'team' && teamCount.value) ? k : '' }, set: (v) => router.replace({ query: { ...route.query, filter: v || undefined } }) })
+// the Team chip: the employees on the meet's team in this person's scope (themselves; juniors for seniors; everyone for Admin)
+const teamCount = computed(() => (meet.value ? teamMemberRows(meet.value, { owner: owner.value }).length : 0))
+const teamView = computed(() => filter.value === 'team')
 const allRows = computed(() => (meetId.value ? bulkViewRows(meetId.value) : []))
 // TL and above: the person picker (owners in scope), searchable by name or employee ID and grouped by team
 const db = useDb()
@@ -101,9 +108,10 @@ const emptyText = computed(() => (filter.value ? 'Nobody matches this filter.' :
   <div class="flex min-h-0 flex-1 flex-col pt-2.5" data-testid="bulk-view">
     <!-- on the Events tab row (Events.vue); defer: the row is drawn in the same pass -->
     <Teleport defer to="#events-view-tools">
-      <div class="w-full sm:w-72"><FormControl v-model="meetId" type="select" :options="meetOptions.length ? meetOptions : [{ label: 'No bulk meet yet', value: '' }]" aria-label="Bulk meet" data-testid="bulk-view-meet" /></div>
+      <div class="w-full sm:w-64"><FormControl v-model="meetId" type="select" :options="meetOptions.length ? meetOptions : [{ label: 'No 1-Many Meet yet', value: '' }]" aria-label="1-Many Meet" data-testid="bulk-view-meet" /></div>
       <span v-if="meet" class="flex min-w-0 items-center gap-2 text-sm text-ink-gray-6"><span class="truncate">{{ meetRange(meet.start, meet.duration) }}</span><MeetStatusPill v-if="!isLive" :text="pill.text" :tone="pill.tone" data-testid="bulk-view-pill" /></span>
-      <div v-if="sup && owners.length > 1" class="w-full sm:ml-auto sm:w-56"><PersonSelect v-model="owner" :people="ownerUsers" :users="db.users" :all-label="isAdmin() ? 'Everyone' : 'Everyone in my team'" :me-id="db.sessionUserId" aria-label="Person" data-testid="bulk-view-owner" /></div>
+      <TeamJoinBlock v-if="meet" :key="meet.meetId" :meet="meet" />
+      <div v-if="sup && owners.length > 1" class="w-full sm:ml-auto sm:w-52"><PersonSelect v-model="owner" :people="ownerUsers" :users="db.users" :all-label="isAdmin() ? 'Everyone' : 'Everyone in my team'" :me-id="db.sessionUserId" aria-label="Person" data-testid="bulk-view-owner" /></div>
     </Teleport>
     <!-- what is in view, said once -->
     <p v-if="meet && !isLive" class="px-5 pb-2.5 text-sm text-ink-gray-7" data-testid="bulk-summary">
@@ -121,6 +129,7 @@ const emptyText = computed(() => (filter.value ? 'Nobody matches this filter.' :
     <div v-if="meet && !isLive" class="flex flex-wrap gap-1.5 px-5 pb-2.5" role="group" aria-label="Quick filters">
       <button v-for="f in chips" :key="f.key" type="button" class="rounded-full border px-2.5 py-0.5 text-sm disabled:opacity-60" :class="filter === f.key ? 'border-outline-gray-5 bg-surface-gray-3 text-ink-gray-9' : 'border-outline-gray-2 text-ink-gray-7 hover:bg-surface-gray-1'"
         :disabled="!counts[f.key] && filter !== f.key" :aria-pressed="filter === f.key" :data-testid="`bulk-filter-${f.key}`" @click="filter = filter === f.key ? '' : f.key">{{ f.label }} <b class="ml-0.5 font-semibold tabular-nums">{{ counts[f.key] }}</b></button>
+      <button v-if="teamCount" type="button" class="rounded-full border px-2.5 py-0.5 text-sm" :class="teamView ? 'border-outline-gray-5 bg-surface-gray-3 text-ink-gray-9' : 'border-outline-gray-2 text-ink-gray-7 hover:bg-surface-gray-1'" :aria-pressed="teamView" data-testid="bulk-filter-team" @click="filter = teamView ? '' : 'team'"><span class="lucide-users mr-1 inline-block size-3.5 align-[-2px]" aria-hidden="true" />Team <b class="ml-0.5 font-semibold tabular-nums">{{ teamCount }}</b></button>
       <button v-if="filter" type="button" class="text-sm text-ink-gray-6 underline" data-testid="bulk-filter-clear" @click="filter = ''">Clear</button>
     </div>
     <p v-if="attState === 'preparing'" class="mx-5 mb-2.5 flex items-center gap-2 rounded-6 bg-surface-gray-1 px-3 py-2 text-sm text-ink-gray-7" role="status" data-testid="bulk-view-preparing">
@@ -133,8 +142,9 @@ const emptyText = computed(() => (filter.value ? 'Nobody matches this filter.' :
       <span class="min-w-0 truncate">Showing {{ plural(allPeople.length, 'person', 'people') }}<template v-if="route.query.from">: <b class="font-medium">{{ route.query.from }}</b></template></span>
       <button type="button" class="ml-auto shrink-0 font-medium underline" data-testid="bulk-silent-clear" @click="clearSilent">Remove filter</button>
     </div></div>
-    <p v-if="!meet" class="px-5 py-10 text-center text-base text-ink-gray-6">No bulk meet yet. When Admin creates one, tick "Interested in …" on a client's event to add them.</p>
+    <p v-if="!meet" class="px-5 py-10 text-center text-base text-ink-gray-6">No 1-Many Meet yet. When Admin creates one, tick "Interested in …" on a client's event to add them.</p>
     <LiveMeetBoard v-else-if="isLive" :key="meet.meetId" :meet="meet" :owner="owner" />
+    <TeamTable v-else-if="teamView" class="border-t border-outline-gray-1 px-5 pt-3" :meet="meet" :owner="owner" :show-site="meet.audience === 'b2c' && isAdmin()" />
     <template v-else>
       <!-- phone: one card per person -->
       <ul class="divide-y divide-outline-gray-1 border-t border-outline-gray-1 sm:hidden" data-testid="bulk-people-cards">

@@ -8,7 +8,9 @@ import { useDb } from '@/stores/db'
 import { myNotifications } from '@/services/notify'
 import { timeAgo } from '@/utils/format'
 import MediaPlayer from '@mh/core-ui/meet/MediaPlayer.vue'
-import { recordingsOf, canPlayRecording, recordingPlayback } from '@/services/meetings'
+import { recordingsOf, canPlayRecording, recordingPlayback, meetById } from '@/services/meetings'
+import { joinAsTeam } from '@/services/meetTeam'
+import { toast } from 'frappe-ui'
 
 const emit = defineEmits(['close'])
 const db = useDb(); const router = useRouter()
@@ -30,6 +32,8 @@ function open(n) {
 async function act(n, a) {
   n.read = true
   if (a.to) { router.push(a.to); emit('close'); return }
+  // N-1M-TEAM-SOON: Join / Join as co-host opens the employee's own link (straight from the click, so the new tab may open)
+  if (a.op === 'teamJoin') { const m = meetById(a.meetId); if (!m) return; const r = await joinAsTeam(m, a.joinedAs); if (!r.ok) (r.code === 'NOT_STARTED' ? toast.info : toast.error)(r.message); return }
   if (a.op === 'playRecording') { playing.value = playing.value === n.id ? null : n.id; return }
   if (a.op === 'addAdmin') { const M = await import('@/services/meetings'); const r = await M.addAdminToMeeting(n.eventId); if (r.ok) { n.actions = (n.actions || []).filter((x) => x.op !== 'addAdmin'); n.text += ' (Admin added)' } else { const { toast } = await import('frappe-ui'); toast.error(r.message) } return } // V3 §6.1
   if (a.op === 'noRecording') { const M = await import('@/services/meetings'); const r = M.markNoRecording(n.eventId); if (r.ok) { n.actions = []; n.text += ' (no recording)' } }

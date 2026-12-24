@@ -25,7 +25,7 @@ const SUITES = [
   ['split', 'Split tests TS-01 … TS-23'],
   ['dashboard', 'Dashboards, both websites, every role'],
   ['dashboard-v2', 'Dashboard V2 design checks'],
-  ['meetings', 'Meetings: 1-1, internal, in-person, bulk meets, live board, recordings'],
+  ['meetings', 'Meetings: 1-1, internal, in-person, 1-Many Meets, live board, recordings'],
   ['broadcast', 'Broadcasts: lists, adding people, requests, approval, sending, replies, opt-out, report'],
   ['search-tags', 'Referred by, social links, Find any client, family tags (docs/SEARCH_TAGS_DATA.md)'],
   // run only when named: screenshots of every meeting screen (Meetings V4 §7) into qa/shots/meet/after (or SHOTS_DIR)

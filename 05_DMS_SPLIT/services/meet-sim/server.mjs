@@ -18,7 +18,7 @@ const FILE = path.join(dataDirOf('meet-sim'), 'meet-db.json')
 const SAMPLES = path.join(DIR, 'samples')
 const MIN = 60000
 const SITES = { [env.P_API_KEY]: 'prospect', [env.I_API_KEY]: 'investor' }
-const CODES = { NO_PERMISSION: 403, ALREADY_REGISTERED: 409, EMAIL_ALREADY_REGISTERED: 409, REGISTRATION_CLOSED: 409, ITEM_LOCKED: 409, INVALID_EMAIL: 400, MEET_NOT_FOUND: 404, MEET_CANCELLED: 409, PROVIDER_DOWN: 503, FILE_TOO_LARGE: 413, UNSUPPORTED_FILE: 415, BAD_REQUEST: 400 }
+const CODES = { NO_PERMISSION: 403, ALREADY_REGISTERED: 409, EMAIL_ALREADY_REGISTERED: 409, REGISTRATION_CLOSED: 409, ITEM_LOCKED: 409, INVALID_EMAIL: 400, MEET_NOT_FOUND: 404, MEET_CANCELLED: 409, PROVIDER_DOWN: 503, LINK_NOT_READY: 409, COHOST_LIMIT: 409, FILE_TOO_LARGE: 413, UNSUPPORTED_FILE: 415, BAD_REQUEST: 400 }
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const AUDIENCES = ['prospects', 'investors', 'b2c']
 const ITEM_KINDS = ['isReminder', 'isDayCall', 'clientReminder', 'thankYou', 'missedYou']
@@ -99,23 +99,23 @@ function demoAdmin(req) {
   if (!DEMO) throw fail('BAD_REQUEST', 'The demo clock is off. Set DEMO_MODE=true.')
   if (req.headers['x-actor-role'] !== 'Admin') throw fail('NO_PERMISSION', 'Only Admin can use the demo clock.')
 }
-function needManager(req, what = 'change bulk meets') {
-  if (req.site !== 'prospect') throw fail('NO_PERMISSION', 'Bulk meets are created and changed in Prospect DMS only.')
+function needManager(req, what = 'change 1-Many Meets') {
+  if (req.site !== 'prospect') throw fail('NO_PERMISSION', '1-Many Meets are created and changed in Prospect DMS only.')
   if (!isAdmin(req)) throw fail('NO_PERMISSION', `Only Admin can ${what}.`)
 }
 
-function meetById(id) { const m = db.meets.find((x) => x.meetId === id); if (!m) throw fail('MEET_NOT_FOUND', 'This bulk meet does not exist.'); return m }
+function meetById(id) { const m = db.meets.find((x) => x.meetId === id); if (!m) throw fail('MEET_NOT_FOUND', 'This 1-Many Meet does not exist.'); return m }
 /** A meet as one website may see it: only when its audience reaches that website. */
-function meetFor(req, id) { const m = meetById(id); if (!seesSite(m.audience, req.site) && !(req.site === 'prospect' && isAdmin(req))) throw fail('MEET_NOT_FOUND', 'This bulk meet does not exist.'); return m }
+function meetFor(req, id) { const m = meetById(id); if (!seesSite(m.audience, req.site) && !(req.site === 'prospect' && isAdmin(req))) throw fail('MEET_NOT_FOUND', 'This 1-Many Meet does not exist.'); return m }
 function oneById(req, id) {
   const o = db.oneToOnes.find((x) => x.providerId === id && x.site === req.site) // another website's meeting is "not found"
   if (!o) throw fail('MEET_NOT_FOUND', 'This meeting does not exist.')
   return o
 }
 /** What a website may see of a bulk meet; the host start link only for Admin. */
-function meetView(m, admin) {
-  const { hostStartLink, recordings, attendanceReadyAt, recordingReadyAt, recordingPlanned, endedAt, ...rest } = m
-  return { ...rest, hostStartLink: admin ? hostStartLink : undefined, recordingCount: readyRecordings(m).length,
+function meetView(m, admin, site) {
+  const { hostStartLink, recordings, attendanceReadyAt, recordingReadyAt, recordingPlanned, endedAt, team, teamHistory, ...rest } = m
+  return { ...rest, hostStartLink: admin ? hostStartLink : undefined, team: teamView(m, site), // each website gets its own employees on the team recordingCount: readyRecordings(m).length,
     attendanceStatus: attendanceStatusOf(m), recordingStatus: recordingStatusOf(m), // V4: Preparing attendance… / Processing
     registrationCount: db.registrations.filter((r) => r.meetId === m.meetId && r.status === 'approved').length, registrationLimit: ZOOM_MAX_REGISTRANTS }
 }
@@ -189,7 +189,7 @@ function cleanNotice(n) {
   return { send: true, notifyIs, channels, subject: str(n.subject, 200), body: String(n.body ?? '').slice(0, 2000), at: Date.now() }
 }
 function createBulkMeet(req, b) {
-  needManager(req, 'create a bulk meet')
+  needManager(req, 'create a 1-Many Meet')
   const start = num(b.start); const duration = num(b.duration)
   if (!str(b.type, 30)) throw fail('BAD_REQUEST', 'Choose the meet type.')
   if (!str(b.topic, 160)) throw fail('BAD_REQUEST', 'Topic is required.')
@@ -216,7 +216,7 @@ function createBulkMeet(req, b) {
 function updateBulkMeet(req, id, b) {
   needManager(req)
   const m = meetById(id)
-  if (m.status === 'cancelled') throw fail('MEET_CANCELLED', 'This bulk meet was cancelled.')
+  if (m.status === 'cancelled') throw fail('MEET_CANCELLED', 'This 1-Many Meet was cancelled.')
   // "Share recording with all users" (§4.4, default off) can be switched at any time, also after the meet
   if (b.recordingShared !== undefined) m.recordingShared = !!b.recordingShared
   // product owner, 9 Dec 2026: Admin files the recording in the Document Repository; each website tells its own people
@@ -259,7 +259,7 @@ function updateBulkMeet(req, id, b) {
   return { status: m.status }
 }
 function cancelBulkMeet(req, id, b) {
-  needManager(req, 'cancel a bulk meet')
+  needManager(req, 'cancel a 1-Many Meet')
   const m = meetById(id)
   if (m.status === 'ended') throw fail('BAD_REQUEST', 'A meet that has ended cannot be cancelled.')
   if (m.status === 'cancelled') return { status: m.status }
@@ -270,7 +270,7 @@ function cancelBulkMeet(req, id, b) {
 }
 function register(req, id, b) {
   const m = meetFor(req, id)
-  if (m.status === 'cancelled') throw fail('MEET_CANCELLED', 'This bulk meet was cancelled.')
+  if (m.status === 'cancelled') throw fail('MEET_CANCELLED', 'This 1-Many Meet was cancelled.')
   if (m.status !== 'scheduled' || Date.now() >= (m.registrationClosesAt || m.start)) throw fail('REGISTRATION_CLOSED', 'Registration for this meet has closed.')
   const email = String(b.email || '').trim().toLowerCase()
   if (!String(b.firstName || '').trim()) throw fail('BAD_REQUEST', 'First name is required.')
@@ -280,7 +280,7 @@ function register(req, id, b) {
   const same = active.find((r) => r.site === req.site && r.externalRef === b.externalRef)
   if (same) { const e = fail('ALREADY_REGISTERED', 'This person is already registered for this meet.'); e.registrationId = same.registrationId; throw e }
   // Zoom gives one personal link per email per meet. Answered yes/no only - never which website or person holds it (§6.3)
-  if (active.some((r) => r.email === email)) throw fail('EMAIL_ALREADY_REGISTERED', 'This email is already registered for this meet.')
+  if (active.some((r) => r.email === email) || onTeam(m).some((t) => t.state === 'active' && t.email === email)) throw fail('EMAIL_ALREADY_REGISTERED', 'This email is already registered for this meet.')
   if (active.length >= ZOOM_MAX_REGISTRANTS) throw fail('REGISTRATION_CLOSED', 'This meet is full. Zoom allows 4,999 registrations.') // V4 §3.5
   // V4 §1.4: only first name, last name, email and the reference reach Zoom; anything else sent is dropped, never stored
   const r = {
@@ -348,7 +348,7 @@ function attendance(req, id) {
 
 // ---------------------------------------------------------------- company settings, employee directory, counts
 function putSettings(req, b) {
-  needManager(req, 'change the bulk meet settings')
+  needManager(req, 'change the 1-Many Meet settings')
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw fail('BAD_REQUEST', 'Settings are missing.')
   db.settings = { ...b, updatedAt: Date.now(), updatedBy: str(req.headers['x-actor'], 120) }
   return { settings: db.settings }
@@ -356,7 +356,7 @@ function putSettings(req, b) {
 /** Each website publishes its employees (no client data) so Prospect DMS Admin can pick and count them (DECISION-MEET-V1-11). */
 function putDirectory(req, b) {
   const list = (Array.isArray(b.employees) ? b.employees : []).slice(0, 5000)
-    .map((e) => ({ mhfId: str(e.mhfId, 20), name: str(e.name, 80), role: str(e.role, 20), reportsTo: str(e.reportsTo, 20) || null, active: e.active !== false })).filter((e) => e.mhfId)
+    .map((e) => ({ mhfId: str(e.mhfId, 20), name: str(e.name, 80), role: str(e.role, 20), reportsTo: str(e.reportsTo, 20) || null, active: e.active !== false, email: EMAIL_RE.test(String(e.email || '')) ? str(e.email, 120).toLowerCase() : '' })) // the work email: for the team of a meet.filter((e) => e.mhfId)
   db.directory[req.site] = { employees: list, at: Date.now() }
   return { count: list.length }
 }
@@ -384,8 +384,179 @@ function getStats(req, id) {
   return { sites: req.site === 'prospect' && isAdmin(req) ? all : { [req.site]: all[req.site] || null } }
 }
 
+// ---------------------------------------------------------------- the team: employees who join a 1-Many Meet (docs/ONE_MANY_MEET_TEAM.md)
+// Zoom: each employee is a registrant with their work email and no Zoom email to them; a co-host goes into alternative_hosts
+// when they hold a Zoom licence. Employee registrations never count toward the client registrations, limits or reports.
+// The personal join URL only ever leaves this service through GET .../team/me, to the employee themselves.
+const teamOf = (m) => (m.team = m.team || [])
+const onTeam = (m) => teamOf(m).filter((t) => t.state !== 'removed')
+/** Simulator: about 3 in 4 employees hold a Zoom licence (an email with "nolicence" never does). Only they become co-host on joining. */
+const licensed = (t) => !/nolicen[cs]e/i.test(t.email || '') && bucket(`lic:${t.mhfId}`) >= 25
+const teamLog = (m, by, text) => { (m.teamHistory = m.teamHistory || []).push({ at: Date.now(), by: str(by, 120), text }); if (m.teamHistory.length > 500) m.teamHistory.splice(0, m.teamHistory.length - 500) }
+const who = (t) => `${t.name || t.mhfId} (${t.mhfId})`
+/** The team as a website stores it (its own employees only; never a join URL). */
+const teamView = (m, site) => onTeam(m).filter((t) => t.site === site).map((t) => ({
+  mhfId: t.mhfId, site: t.site, name: t.name, canCohost: !!t.canCohost, addedAt: t.addedAt, addedBy: t.addedBy,
+  registration: { state: t.state, joinUrlPresent: !!t.joinUrl, ...(t.error ? { error: t.error } : {}) },
+}))
+function teamChangeable(m) {
+  if (m.status === 'cancelled') throw fail('MEET_CANCELLED', 'This 1-Many Meet was cancelled.')
+  if (m.status === 'ended') throw fail('BAD_REQUEST', 'The team of a meet that has ended cannot be changed.')
+}
+/** Registers one employee (again, for Retry): every problem stays with that person, the others go through. */
+function registerTeamMember(m, t) {
+  const email = t.email
+  const clash = db.registrations.some((r) => r.meetId === m.meetId && r.status === 'approved' && r.email === email) || onTeam(m).some((y) => y !== t && y.state === 'active' && y.email === email)
+  const error = !EMAIL_RE.test(email || '') ? 'The work email is not valid.'
+    : /teamfail/i.test(email) || (db.teamFail || []).includes(t.mhfId) ? 'Zoom could not register this email.' // simulator: an email with "teamfail", or an MHF ID set in the console, always fails
+    : clash ? 'This email is already registered for this meet.' : null
+  if (error) Object.assign(t, { state: 'failed', error, joinUrl: null, registrantId: null, isAlternativeHost: false })
+  else Object.assign(t, { state: 'active', error: null, registrantId: t.registrantId || nextId('TR'), joinUrl: t.joinUrl || `https://zoom.example/j/${m.meetingNumber}?tk=${token(22)}`, isAlternativeHost: !!t.canCohost && licensed(t) })
+}
+/** At most this many employees co-host one meet (DECISION-1M-06). */
+const MAX_COHOSTS = 10
+/** addBulkTeam: [{ mhfId, email, firstName, lastName, canCohost, site?, name? }] → [{ mhfId, state, error? }]. Adds, or retries
+ *  a failed one; an active member only has "Can co-host" updated. Prospect DMS Admin only. */
+function addTeam(req, id, b) {
+  needManager(req, 'choose the employees who join')
+  const m = meetById(id); teamChangeable(m)
+  const list = Array.isArray(b) ? b : Array.isArray(b?.members) ? b.members : null
+  if (!list) throw fail('BAD_REQUEST', 'The employees are missing.')
+  const by = req.headers['x-actor']; const results = []
+  // at most MAX_COHOSTS co-hosts once this request is applied (DECISION-1M-06): refuse the whole request, change nothing
+  const asked = new Map(list.filter((x) => x && x.mhfId).map((x) => [str(x.mhfId, 20), !!x.canCohost]))
+  const after = new Set(onTeam(m).filter((y) => y.canCohost).map((y) => y.mhfId))
+  for (const [k, on] of asked) on ? after.add(k) : after.delete(k)
+  if (after.size > MAX_COHOSTS) throw fail('COHOST_LIMIT', `Up to ${MAX_COHOSTS} employees can co-host a meet.`)
+  for (const x of list.slice(0, 2000)) {
+    const mhfId = str(x.mhfId, 20)
+    if (!mhfId) { results.push({ mhfId: '', state: 'failed', error: 'The MHF ID is missing.' }); continue }
+    let t = teamOf(m).find((y) => y.mhfId === mhfId)
+    const isNew = !t || t.state === 'removed'
+    if (!t) { t = { mhfId, intents: [], manual: null }; m.team.push(t) }
+    const canCohost = !!x.canCohost
+    if (!isNew && t.state === 'active') {
+      if (t.canCohost !== canCohost) setCohost(m, t, canCohost, by)
+      results.push({ mhfId, state: t.state, isAlternativeHost: !!t.isAlternativeHost }); continue
+    }
+    const retry = !isNew && t.state === 'failed'
+    Object.assign(t, { site: x.site === 'investor' ? 'investor' : 'prospect', name: str(x.name || [x.firstName, x.lastName].filter(Boolean).join(' '), 80), email: String(x.email || '').trim().toLowerCase().slice(0, 120),
+      firstName: str(x.firstName, 60), lastName: str(x.lastName, 60), canCohost })
+    if (isNew) Object.assign(t, { addedAt: Date.now(), addedBy: str(by, 120), state: 'pending', removedAt: null, role: null, becameCohostAt: null, intents: [], manual: null })
+    registerTeamMember(m, t)
+    teamLog(m, by, t.state === 'active' ? `${retry ? 'Registered on retry' : 'Added'}: ${who(t)}${t.canCohost ? ', can co-host' : ''}` : `${who(t)} couldn't be registered: ${t.error}`)
+    results.push({ mhfId, state: t.state, ...(t.error ? { error: t.error } : {}), isAlternativeHost: !!t.isAlternativeHost })
+  }
+  m.updatedAt = Date.now()
+  return { results }
+}
+/** Co-host on or off: alternative_hosts follows at once; in a running meet Zoom changes the person's role too (simulator). */
+function setCohost(m, t, on, by) {
+  t.canCohost = !!on
+  if (t.state === 'active') t.isAlternativeHost = t.canCohost && licensed(t)
+  // Zoom's API can't change a role inside a running meeting: alternative_hosts changes now, the role at their next join
+  const later = m.status === 'live' && teamSessions(t, m, Date.now()).some((x) => x.leave == null) ? ' (from their next join)' : ''
+  teamLog(m, by, `${who(t)} ${t.canCohost ? 'can now co-host' : 'joins as an employee (not co-host)'}${later}`)
+}
+function updateTeamMember(req, id, mhfId, b) {
+  needManager(req, 'change the employees who join')
+  const m = meetById(id); teamChangeable(m)
+  const t = onTeam(m).find((y) => y.mhfId === mhfId); if (!t) throw fail('MEET_NOT_FOUND', 'This employee is not on the team.')
+  if (b.canCohost && !t.canCohost && onTeam(m).filter((y) => y.canCohost).length >= MAX_COHOSTS) throw fail('COHOST_LIMIT', `Up to ${MAX_COHOSTS} employees can co-host a meet.`) // DECISION-1M-06
+  if (b.canCohost !== undefined && !!b.canCohost !== !!t.canCohost) setCohost(m, t, !!b.canCohost, req.headers['x-actor'])
+  m.updatedAt = Date.now()
+  return { mhfId, state: t.state, canCohost: t.canCohost, isAlternativeHost: !!t.isAlternativeHost }
+}
+function removeTeamMember(req, id, mhfId) {
+  needManager(req, 'change the employees who join')
+  const m = meetById(id); teamChangeable(m)
+  const t = onTeam(m).find((y) => y.mhfId === mhfId); if (!t) throw fail('MEET_NOT_FOUND', 'This employee is not on the team.')
+  if (m.status === 'live') t.manual = teamSessions(t, m, Date.now()).map((x) => ({ join: x.join, leave: x.leave ?? Date.now() })) // they leave the running meet
+  Object.assign(t, { state: 'removed', removedAt: Date.now(), joinUrl: null, isAlternativeHost: false }) // the Zoom registration is cancelled
+  teamLog(m, req.headers['x-actor'], `Removed: ${who(t)}`)
+  m.updatedAt = Date.now()
+  return { mhfId, state: 'removed' }
+}
+/** The acting employee's MHF ID: the website sends it in x-actor-mhf (SSO in production). */
+const actorMhf = (req) => str(req.headers['x-actor-mhf'] || (String(req.headers['x-actor'] || '').match(/\(([A-Za-z0-9]+)\)\s*$/) || [])[1], 20)
+function myTeamEntry(req, id) {
+  const m = meetFor(req, id); const me = actorMhf(req)
+  const t = me && onTeam(m).find((y) => y.mhfId === me && y.site === req.site)
+  if (!t) throw fail('NO_PERMISSION', "You're not on the team for this meet.")
+  if (m.status === 'cancelled') throw fail('MEET_CANCELLED', 'This 1-Many Meet was cancelled.')
+  return { m, t }
+}
+/** getMyJoinLink: the employee's own link, read when they press Join. Never the common link or the host link. */
+function myJoinLink(req, id) {
+  const { m, t } = myTeamEntry(req, id)
+  if (m.status === 'ended') throw fail('BAD_REQUEST', 'This meet has ended.')
+  if (t.state !== 'active' || !t.joinUrl) throw fail('LINK_NOT_READY', "Your link isn't ready yet.")
+  return { joinUrl: t.joinUrl, canCohost: !!t.canCohost, isAlternativeHost: !!t.isAlternativeHost }
+}
+/** markJoinIntent: { joinedAs: 'employee' | 'cohost' }. Simulator: in a running meet the person then joins (Zoom would tell us). */
+function joinIntent(req, id, b) {
+  const { m, t } = myTeamEntry(req, id)
+  const joinedAs = b?.joinedAs === 'cohost' ? 'cohost' : 'employee'
+  t.intents = [...(t.intents || []), { joinedAs, at: Date.now() }].slice(-20)
+  if (m.status === 'live') teamJoin(m, t)
+  return { joinedAs }
+}
+/** Who is in, from the simulator's plan for the person (or what the console / a Join press did): minutes from the actual start. */
+function teamProfile(m, t) {
+  const k = bucket(`${m.meetId}:${t.mhfId}`)
+  if (k < 12) return [] // never joins
+  if (k < 60) return [[0.2 + (k % 4) * 0.4, null]] // on time, stays
+  if (k < 75) return [[4 + (k % 6), null]] // late
+  if (k < 85) return [[1, 20 + (k % 10)]] // left early
+  return [[1, 12], [14, null]] // dropped and came back
+}
+function teamSessions(t, m, upTo) {
+  if (!Number.isFinite(m.actualStart) || t.state === 'failed' || t.state === 'pending') return []
+  const until = Math.min(upTo, t.removedAt || Infinity)
+  const list = t.manual ? t.manual.map((x) => ({ ...x })) : teamProfile(m, t).map(([j, l]) => ({ join: Math.max(Math.round(m.actualStart + j * MIN), t.addedAt || 0), leave: l == null ? null : Math.round(m.actualStart + l * MIN) }))
+  return list.filter((x) => x.join <= until && (x.leave == null || x.leave > x.join)).map((x) => ({ join: x.join, leave: x.leave != null && x.leave <= until ? x.leave : t.removedAt && t.removedAt <= upTo ? t.removedAt : null }))
+}
+/** The person joins now (a Join press in a running meet, or the console). */
+function teamJoin(m, t) {
+  const now = Date.now(); const s = teamSessions(t, m, now)
+  const inNow = s.some((x) => x.leave == null)
+  if (!inNow) s.push({ join: now, leave: null })
+  t.manual = s
+  // like Zoom: each join, an alternative host (licensed, signed in) is co-host and anyone else an attendee; a role the host
+  // gave by hand in the Zoom app (console "Make co-host") lasts until they leave
+  if (!inNow || !t.role) { t.role = t.isAlternativeHost ? 'cohost' : 'attendee'; if (t.role === 'cohost') t.becameCohostAt = t.becameCohostAt || now }
+}
+const roleOf = (t, sessions) => t.role || (sessions.length && t.isAlternativeHost ? 'cohost' : 'attendee')
+/** getBulkTeamAttendance: { [mhfId]: { firstJoin, lastLeave, minutes, sessions, role, becameCohostAt, joinedAs } } for this website's
+ *  employees (Prospect DMS Admin: everyone), while the meet runs and after it. */
+function teamAttendance(req, id) {
+  const m = meetFor(req, id)
+  if (!['live', 'ended'].includes(m.status)) return { status: m.status, attendanceStatus: null, members: {} }
+  if (attendanceStatusOf(m) === 'processing') return { status: m.status, attendanceStatus: 'processing', actualStart: m.actualStart, members: {} }
+  const upTo = m.status === 'live' ? Date.now() : m.actualEnd
+  const all = req.site === 'prospect' && isAdmin(req)
+  const members = {}
+  for (const t of teamOf(m).filter((y) => (all || y.site === req.site) && (y.state !== 'removed' || y.manual?.length))) {
+    const sessions = teamSessions(t, m, upTo)
+    const closed = sessions.map((x) => ({ join: x.join, leave: x.leave ?? upTo }))
+    const role = roleOf(t, sessions)
+    members[t.mhfId] = {
+      site: t.site, firstJoin: sessions[0]?.join ?? null, lastLeave: sessions.length && sessions[sessions.length - 1].leave != null ? sessions[sessions.length - 1].leave : null,
+      minutes: Math.round(closed.reduce((s, x) => s + (x.leave - x.join), 0) / MIN), sessions, role,
+      becameCohostAt: role === 'cohost' ? t.becameCohostAt || sessions[0]?.join || null : null, joinedAs: (t.intents || []).at(-1)?.joinedAs || null, removed: t.state === 'removed',
+    }
+  }
+  return { status: m.status, attendanceStatus: m.status === 'ended' ? 'ready' : null, actualStart: m.actualStart, actualEnd: m.actualEnd, now: Date.now(), members }
+}
+/** Prospect DMS Admin: the whole team (both websites) and its history, never the join URLs. */
+function fullTeam(req, id) {
+  if (req.site !== 'prospect' || !isAdmin(req)) throw fail('NO_PERMISSION', 'Only Admin in Prospect DMS can see the whole team.')
+  const m = meetById(id)
+  return { team: [...teamView(m, 'prospect'), ...teamView(m, 'investor')], history: (m.teamHistory || []).slice().reverse() }
+}
+
 // ---------------------------------------------------------------- 1-1 meetings (Google Meet)
-const meetCode = () => `${token(3)}-${token(4)}-${token(3)}`.replace(/[^a-z-]/g, 'x')
+const meetCode =() => `${token(3)}-${token(4)}-${token(3)}`.replace(/[^a-z-]/g, 'x')
 function createOne(req, b) {
   const start = num(b.start); const duration = num(b.duration)
   if (!Number.isFinite(start)) throw fail('BAD_REQUEST', 'Start date and time are required.')
@@ -442,7 +613,7 @@ function oneAttendance(req, id) {
  * a registered person (two family members on one link).
  */
 function endMeet(m, b = {}) {
-  if (m.status === 'cancelled') throw fail('MEET_CANCELLED', 'This bulk meet was cancelled.')
+  if (m.status === 'cancelled') throw fail('MEET_CANCELLED', 'This 1-Many Meet was cancelled.')
   // ending it now means it has just happened (a meet that ends never ends in the future); it runs a little over, as real ones do
   const wasLive = m.status === 'live' && Number.isFinite(m.actualStart)
   const start = m.actualStart || Math.min(m.start + 2 * MIN, Date.now() - (m.duration + 9) * MIN)
@@ -466,6 +637,7 @@ function endMeet(m, b = {}) {
     r.sessions = s.map(([join, leave]) => ({ join, leave }))
     if (s.length) attended++
   }
+  for (const t of onTeam(m)) { const s = teamSessions(t, m, end); t.manual = s.map((x) => ({ join: x.join, leave: x.leave ?? end })); if (s.length && !t.role) t.role = t.isAlternativeHost ? 'cohost' : 'attendee' } // the team's attendance is fixed at the end
   const list = (Array.isArray(b.unmatched) ? b.unmatched : Array.isArray(b.unregistered) ? b.unregistered : DEFAULT_UNMATCHED)
     .filter((u) => String(u.displayName || '').trim()).slice(0, 50).map((u) => ({ ...u }))
   if (b.sharedEmail) {
@@ -563,7 +735,7 @@ serve({
       const from = num(url.searchParams.get('from')); const to = num(url.searchParams.get('to'))
       // a website sees the meets whose audience reaches its clients; Prospect DMS Admin sees every meet (they manage them)
       const list = db.meets.filter((x) => (seesSite(x.audience, req.site) || (req.site === 'prospect' && isAdmin(req))) && (!Number.isFinite(from) || x.start >= from) && (!Number.isFinite(to) || x.start <= to)).sort((a, b) => a.start - b.start)
-      return { meets: list.map((x) => meetView(x, isAdmin(req))) }
+      return { meets: list.map((x) => meetView(x, isAdmin(req), req.site)) }
     })],
     ['PATCH', /^\/meet\/bulk\/([\w-]+)$/, api(async (req, m) => updateBulkMeet(req, m[1], await readBody(req)))],
     ['POST', /^\/meet\/bulk\/([\w-]+)\/cancel$/, api(async (req, m) => cancelBulkMeet(req, m[1], await readBody(req)))],
@@ -579,6 +751,14 @@ serve({
     ['GET', /^\/meet\/bulk\/([\w-]+)\/attendance$/, api(async (req, m) => attendance(req, m[1]))],
     ['GET', /^\/meet\/bulk\/([\w-]+)\/live$/, api(async (req, m) => live(req, m[1]))], // who is in a running meet
     ['GET', /^\/meet\/bulk\/([\w-]+)\/recordings$/, api(async (req, m) => { const x = meetFor(req, m[1]); return { recordingStatus: recordingStatusOf(x), recordings: readyRecordings(x).map(recView) } })],
+    // ---- contract 4.0 (proposed): the employees who join (docs/ONE_MANY_MEET_TEAM.md) ----
+    ['GET', /^\/meet\/bulk\/([\w-]+)\/team$/, api(async (req, m) => fullTeam(req, m[1]))],
+    ['POST', /^\/meet\/bulk\/([\w-]+)\/team$/, api(async (req, m) => addTeam(req, m[1], await readBody(req)))],
+    ['GET', /^\/meet\/bulk\/([\w-]+)\/team\/me$/, api(async (req, m) => myJoinLink(req, m[1]))],
+    ['POST', /^\/meet\/bulk\/([\w-]+)\/team\/me\/intent$/, api(async (req, m) => joinIntent(req, m[1], await readBody(req)))],
+    ['GET', /^\/meet\/bulk\/([\w-]+)\/team\/attendance$/, api(async (req, m) => teamAttendance(req, m[1]))],
+    ['PATCH', /^\/meet\/bulk\/([\w-]+)\/team\/([\w-]+)$/, api(async (req, m) => updateTeamMember(req, m[1], m[2], await readBody(req)))],
+    ['DELETE', /^\/meet\/bulk\/([\w-]+)\/team\/([\w-]+)$/, api(async (req, m) => removeTeamMember(req, m[1], m[2]))],
     ['PUT', /^\/meet\/bulk\/([\w-]+)\/stats$/, api(async (req, m) => putStats(req, m[1], await readBody(req)))],
     ['GET', /^\/meet\/bulk\/([\w-]+)\/stats$/, api(async (req, m) => getStats(req, m[1]))],
     // ---- contract: company settings for bulk meets, employee directory ----
@@ -652,6 +832,22 @@ serve({
     ['POST', /^\/console\/meets\/([\w-]+)\/cancel$/, consoleAct(async (req, m) => {
       const b = await readBody(req)
       cancelBulkMeet({ site: 'prospect', headers: { 'x-actor-role': 'Admin', 'x-actor': 'meet-sim console' } }, m[1], { reason: b.reason || 'Cancelled from the simulator', notice: b.notice })
+    })],
+    // demo: this employee's team registration fails (until set again), as an email with "teamfail" does
+    ['POST', /^\/console\/team-fail$/, consoleAct(async (req) => { const b = await readBody(req); const id = str(b.mhfId, 20); const set = new Set(db.teamFail || []); if (b.clear) set.clear(); else if (id) set.has(id) ? set.delete(id) : set.add(id); db.teamFail = [...set]; return { teamFail: db.teamFail } })],
+    // the Team panel: an employee joins, leaves, drops (back a minute later) or becomes co-host, as Zoom would report it
+    ['POST', /^\/console\/meets\/([\w-]+)\/team\/([\w-]+)$/, consoleAct(async (req, m) => {
+      const x = meetById(m[1]); const t = onTeam(x).find((y) => y.mhfId === m[2]); if (!t) throw fail('MEET_NOT_FOUND', 'Not on the team.')
+      if (x.status !== 'live') throw fail('BAD_REQUEST', 'Start the meet first.')
+      const b = await readBody(req); const now = Date.now()
+      if (b.action === 'join') teamJoin(x, t)
+      else if (b.action === 'leave' || b.action === 'drop') {
+        const list = teamSessions(t, x, now).map((y) => ({ join: y.join, leave: y.leave ?? now }))
+        if (b.action === 'drop') list.push({ join: now + MIN, leave: null })
+        t.manual = list
+      } else if (b.action === 'cohost') { t.role = 'cohost'; t.becameCohostAt = now }
+      else if (b.action === 'attendee') { t.role = 'attendee'; t.becameCohostAt = null }
+      else throw fail('BAD_REQUEST', 'Unknown action.')
     })],
     ['POST', /^\/console\/one-to-ones\/([\w-]+)\/end$/, consoleAct(async (req, m) => {
       const o = db.oneToOnes.find((x) => x.providerId === m[1]); if (!o) throw fail('MEET_NOT_FOUND', 'No such meeting.')

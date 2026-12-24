@@ -72,7 +72,7 @@ const goTo = ref('')
         <div class="text-2xl font-semibold tabular-nums text-ink-gray-9">{{ nowText }}</div>
         <div class="text-sm text-ink-gray-6">{{ moved ? `Real time: ${fmt(realNow())}` : 'This is the real time.' }} Everyone using the demo sees the same clock.</div>
       </div>
-      <FormControl v-model="meetId" type="select" :options="[{ label: meet ? `${meet.topic} (next)` : 'No bulk meet', value: '' }, ...options]" label="Bulk meet" data-testid="demo-meet" />
+      <FormControl v-model="meetId" type="select" :options="[{ label: meet ? `${meet.topic} (next)` : 'No 1-Many Meet', value: '' }, ...options]" label="1-Many Meet" data-testid="demo-meet" />
       <div v-if="meet" class="grid gap-2 sm:grid-cols-2">
         <Button label="Jump to reminder day" icon-left="lucide-bell" :loading="busy === 'rem'" data-testid="demo-reminder" @click="jump(reminderAt, 'rem')" />
         <Button label="Jump to meet day 10:00 am" icon-left="lucide-calendar" :loading="busy === 'day'" data-testid="demo-meetday" @click="jump(atClock(meet.start, '10:00'), 'day')" />

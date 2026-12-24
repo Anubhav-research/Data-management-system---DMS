@@ -187,7 +187,7 @@ export function inviterIds(users, wci) {
 /** Teams to choose from: one per active TL, "David Miller's team". */
 export const teamChoices = (users) => users.filter((u) => u.role === 'TL' && u.active !== false).map((u) => ({ value: u.mhf_id, label: `${u.name}'s team` })).sort((a, b) => a.label.localeCompare(b.label))
 /** A website's employee directory entry as users (the meeting service keeps MHF IDs as the reporting line). */
-export const directoryAsUsers = (list) => (list || []).map((e) => ({ id: e.mhfId, mhf_id: e.mhfId, name: e.name, role: e.role, reportsTo: e.reportsTo, active: e.active !== false }))
+export const directoryAsUsers = (list) => (list || []).map((e) => ({ id: e.mhfId, mhf_id: e.mhfId, name: e.name, role: e.role, reportsTo: e.reportsTo, active: e.active !== false, email: e.email || '' }))
 
 // ---------------------------------------------------------------- messages (§5, Appendix A) [draft – for approval]
 // The fixed text needs Meta approval on WhatsApp; DMS fills the {variables}. Every message starts "Dear Investor," and

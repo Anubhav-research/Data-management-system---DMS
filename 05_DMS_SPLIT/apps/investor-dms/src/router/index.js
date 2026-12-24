@@ -27,14 +27,16 @@ const routes = [
   { path: '/events', name: 'Events', component: () => import('@/pages/Events.vue') },
   // bulk meets (docs/MEETINGS_V3_REPORT.md): Settings → Bulk Meets opens this Admin page; a meet's page is its report for Admin
   // and, until V2 Phase 3, the IS / TL working page. The old monthly-meets addresses still open them (§17).
-  { path: '/bulk-meets', name: 'BulkMeets', component: () => import('@/pages/BulkMeets.vue') },
+  { path: '/1-many-meets', name: 'BulkMeets', component: () => import('@/pages/BulkMeets.vue') },
   // V3 §8.1: the wizard is a full page (create, edit, duplicate)
-  { path: '/bulk-meets/new', name: 'BulkMeetNew', component: () => import('@/pages/BulkMeetEditor.vue'), props: { mode: 'create' } },
-  { path: '/bulk-meets/:meetId/edit', name: 'BulkMeetEdit', component: () => import('@/pages/BulkMeetEditor.vue'), props: (r) => ({ mode: 'edit', meetId: r.params.meetId }) },
-  { path: '/bulk-meets/:meetId/duplicate', name: 'BulkMeetDuplicate', component: () => import('@/pages/BulkMeetEditor.vue'), props: (r) => ({ mode: 'duplicate', meetId: r.params.meetId }) },
-  { path: '/bulk-meets/:meetId', name: 'BulkMeet', component: () => import('@/pages/BulkMeet.vue'), props: true },
-  { path: '/monthly-meets', redirect: (to) => ({ path: useDb().me?.role === 'Admin' ? '/bulk-meets' : '/events', query: to.query }) },
-  { path: '/monthly-meets/:meetId', redirect: (to) => ({ path: `/bulk-meets/${to.params.meetId}`, query: to.query }) },
+  { path: '/1-many-meets/new', name: 'BulkMeetNew', component: () => import('@/pages/BulkMeetEditor.vue'), props: { mode: 'create' } },
+  { path: '/1-many-meets/:meetId/edit', name: 'BulkMeetEdit', component: () => import('@/pages/BulkMeetEditor.vue'), props: (r) => ({ mode: 'edit', meetId: r.params.meetId }) },
+  { path: '/1-many-meets/:meetId/duplicate', name: 'BulkMeetDuplicate', component: () => import('@/pages/BulkMeetEditor.vue'), props: (r) => ({ mode: 'duplicate', meetId: r.params.meetId }) },
+  { path: '/1-many-meets/:meetId', name: 'BulkMeet', component: () => import('@/pages/BulkMeet.vue'), props: true },
+  // the old addresses (Bulk Meets, before them Monthly meets) open the new ones, query kept, so old notifications still work
+  { path: '/bulk-meets/:rest(.*)*', redirect: (to) => ({ path: `/1-many-meets${to.path.slice('/bulk-meets'.length)}`, query: to.query }) },
+  { path: '/monthly-meets', redirect: (to) => ({ path: useDb().me?.role === 'Admin' ? '/1-many-meets' : '/events', query: to.query }) },
+  { path: '/monthly-meets/:meetId', redirect: (to) => ({ path: `/1-many-meets/${to.params.meetId}`, query: to.query }) },
   { path: '/calendar', name: 'Calendar', component: () => import('@/pages/Calendar.vue') },
   { path: '/call-logs', name: 'CallLogs', component: () => import('@/pages/CallLogs.vue') },
   { path: '/whatsapp-logs', name: 'WhatsAppLogs', component: () => import('@/pages/MessageLogs.vue'), props: { channel: 'wa' } },
@@ -55,10 +57,12 @@ router.beforeEach((to, from) => {
   if (to.meta.public) { showSettings.value = false; return true } // a fresh sign-in starts without the modal
   if (!db.me) return { name: 'Login', query: { next: to.fullPath } }
   // the bulk meet pages are Admin's (product owner, 9 Dec 2026): everyone else lands on their own Bulk Meet list in Events
-  if (to.path.startsWith('/bulk-meets/') && db.me.role !== 'Admin') {
+  if (to.path.startsWith('/1-many-meets/') && db.me.role !== 'Admin') {
     const id = to.path.split('/')[2]
-    return { path: '/events', query: { view: 'bulk', ...(id && id !== 'new' ? { meet: id } : {}) }, replace: true }
+    return { path: '/events', query: { view: '1-many', ...(id && id !== 'new' ? { meet: id } : {}) }, replace: true }
   }
+  // the Events tab's old key (?view=bulk) opens the 1-Many Meet tab
+  if (to.path === '/events' && to.query.view === 'bulk') return { path: '/events', query: { ...to.query, view: '1-many' }, replace: true }
   if (to.name !== 'Invalid' && !canAccessPath(to.path)) {
     // GEN-004: same message for forbidden and non-existent pages; URL is kept
     return { name: 'Invalid', params: { pathMatch: to.path.slice(1).split('/') }, replace: true }

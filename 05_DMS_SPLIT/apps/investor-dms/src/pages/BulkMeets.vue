@@ -29,17 +29,17 @@ const list = computed(() => {
 })
 const counts = computed(() => Object.fromEntries(list.value.map((m) => [m.meetId, meetListCounts(m.meetId)])))
 const whoText = (w) => (w?.mode === 'all' ? 'All employees' : w?.mode === 'teams' ? `${w.teams.length} team${w.teams.length === 1 ? '' : 's'}` : `${(w?.people || []).length} people`)
-const open = (m, query = {}) => router.push({ path: `/bulk-meets/${m.meetId}`, query })
+const open = (m, query = {}) => router.push({ path: `/1-many-meets/${m.meetId}`, query })
 const openIds = (m, v, label) => (v?.to ? router.push(v.to) : v?.ids?.length && open(m, { tab: 'people', ids: v.ids.join(','), from: label })) // Interested opens Events → Bulk Meet (V3 §5.4)
 const hasDraft = computed(() => manage.value && !!meetDraft())
 const COLS = [['interested', 'Interested'], ['registered', 'Registered'], ['linkSent', 'Link sent'], ['attended', 'Attended']]
 </script>
 <template>
   <div class="flex h-full flex-col">
-    <PageHeader :crumbs="[{ label: 'Settings', to: '/settings/meetings' }, { label: 'Bulk Meets', to: '/bulk-meets' }, { label: 'List', chevron: true }]">
-      <template v-if="manage" #right><Button variant="solid" icon-left="lucide-plus" :label="hasDraft ? 'Continue draft' : 'Create bulk meet'" data-testid="meet-create" @click="router.push('/bulk-meets/new')" /></template>
+    <PageHeader :crumbs="[{ label: 'Settings', to: '/settings/meetings' }, { label: '1-Many Meets', to: '/1-many-meets' }, { label: 'List', chevron: true }]">
+      <template v-if="manage" #right><Button variant="solid" icon-left="lucide-plus" :label="hasDraft ? 'Continue draft' : 'Create 1-Many Meet'" data-testid="meet-create" @click="router.push('/1-many-meets/new')" /></template>
     </PageHeader>
-    <p v-if="!manage" class="border-b border-outline-gray-1 bg-surface-gray-1 px-5 py-2 text-sm text-ink-gray-7" data-testid="meets-readonly">Bulk meets are created in Prospect DMS. Here you see the investor side.</p>
+    <p v-if="!manage" class="border-b border-outline-gray-1 bg-surface-gray-1 px-5 py-2 text-sm text-ink-gray-7" data-testid="meets-readonly">1-Many Meets are created in Prospect DMS. Here you see the investor side.</p>
     <nav class="flex gap-5 overflow-x-auto border-b border-outline-gray-1 px-5" role="tablist">
       <button v-for="t in TABS" :key="t[0]" role="tab" :aria-selected="tab === t[0]" class="-mb-px whitespace-nowrap border-b-2 py-2.5 text-base" :class="tab === t[0] ? 'border-ink-gray-9 font-medium text-ink-gray-9' : 'border-transparent text-ink-gray-6 hover:text-ink-gray-8'" :data-testid="`meets-tab-${t[0]}`" @click="tab = t[0]">{{ t[1] }}</button>
     </nav>
@@ -47,8 +47,8 @@ const COLS = [['interested', 'Interested'], ['registered', 'Registered'], ['link
       <p v-if="failed" class="mb-3 flex items-center gap-2 rounded-4 bg-surface-amber-1 px-3 py-2 text-sm text-ink-amber-8" role="alert"><span class="min-w-0 flex-1">{{ failed }} Showing the meets as last read.</span><Button size="sm" label="Retry" @click="load" /></p>
       <BulkDefaults v-if="tab === 'defaults'" />
       <template v-else>
-        <div v-if="loading && !list.length" class="space-y-2" aria-busy="true" aria-label="Loading bulk meets"><div v-for="i in 4" :key="i" class="h-10 animate-pulse rounded-6 bg-surface-gray-2" /></div>
-        <p v-else-if="!list.length" class="py-10 text-center text-base text-ink-gray-6" data-testid="meets-empty">{{ tab === 'upcoming' ? (manage ? 'No bulk meet is scheduled. Create the next one.' : 'No bulk meet for investors is scheduled.') : tab === 'past' ? 'No past bulk meets.' : 'No cancelled bulk meets.' }}</p>
+        <div v-if="loading && !list.length" class="space-y-2" aria-busy="true" aria-label="Loading 1-Many Meets"><div v-for="i in 4" :key="i" class="h-10 animate-pulse rounded-6 bg-surface-gray-2" /></div>
+        <p v-else-if="!list.length" class="py-10 text-center text-base text-ink-gray-6" data-testid="meets-empty">{{ tab === 'upcoming' ? (manage ? 'No 1-Many Meet is scheduled. Create the next one.' : 'No 1-Many Meet for investors is scheduled.') : tab === 'past' ? 'No past 1-Many Meets.' : 'No cancelled 1-Many Meets.' }}</p>
         <!-- phone: one card per meet -->
         <ul v-if="list.length" class="divide-y divide-outline-gray-1 rounded-8 border border-outline-gray-2 sm:hidden" data-testid="meets-cards">
           <li v-for="m in list" :key="m.meetId" class="cursor-pointer px-3 py-2.5" @click="open(m)">

@@ -9,11 +9,16 @@ import { Button, FormControl, TextInput, Checkbox, Switch, toast } from 'frappe-
 import PageHeader from '@/components/PageHeader.vue'
 import RelativeWhen from '@/components/meetings/RelativeWhen.vue'
 import { newMeetDraft, meetDraft, saveMeetDraft, discardMeetDraft, syncDraftSchedule, draftDetailsProblems, draftDayWarning, draftScheduleProblems, draftAsMeet,
-  draftStart, createBulkMeet, updateBulkMeet, loadDirectory, audienceCounts, inviteChoices, inviterNames, bulkSettings, accessLoss, registeredTotals, meetById,
+  draftStart, createBulkMeet, updateBulkMeet, loadDirectory, audienceCounts, inviterNames, inviterMhfIds, bulkSettings, accessLoss, registeredTotals, meetById,
   canManageBulkMeets, refreshMeets, sendTestToMe } from '@/services/meetings'
 import { AUDIENCES, WHO_MODES, DURATIONS, BULK_TEMPLATES, ITEM_KINDS, CHANNEL_LABEL, newItem, itemLocked, atClock, fullDate, clock12, durationText, audienceLabel,
   formatMeetingId, bulkMessage, firstLine, SAMPLE_LINK } from '@mh/core-ui/meet/bulk.js'
 import { timeOptions, TIME_FORMAT, todayIso } from '@/utils/timeOptions'
+import TeamField from '@mh/core-ui/meet/TeamField.vue'
+import PeoplePickerPanel from '@mh/core-ui/components/PeoplePickerPanel.vue'
+import PickSummary from '@mh/core-ui/components/PickSummary.vue'
+import { teamChoicesFor, teamShowsSite, teamDraftOf, teamPeople, inviterPeople, inviterTeams, inviteCopyOf } from '@/services/meetTeam'
+import { MAX_COHOSTS, cohostCount } from '@mh/core-ui/meet/team.js'
 
 const props = defineProps({ mode: { type: String, default: 'create' }, meetId: { type: String, default: null } }) // create | duplicate | edit
 const router = useRouter()
@@ -22,7 +27,7 @@ const meet = computed(() => (props.meetId ? meetById(props.meetId) : null))
 const d = ref(null) // the draft
 let untouched = ''
 const busy = ref(false); const error = ref(''); const made = ref(null); const leave = ref({ ask: false, to: null, ok: false })
-const showNames = ref(false); const search = ref(''); const focusField = ref('intro')
+const focusField = ref('intro')
 const notice = ref({ send: null, channels: ['wa', 'email'] }); const totals = ref(null)
 
 onMounted(async () => {
@@ -31,8 +36,10 @@ onMounted(async () => {
   else if (props.mode === 'duplicate' && meet.value) d.value = newMeetDraft(meet.value, { duplicate: true })
   else d.value = meetDraft() || newMeetDraft()
   d.value.step = editing.value ? 1 : d.value.step || 1
+  await loadDirectory() // both websites' employees: "Who can invite" and "Employees who join"
+  // the team of the meet being edited or duplicated, read from the meeting service (null if it can't be read: left as it is)
+  if (d.value.team === null || d.value.team === undefined) d.value.team = meet.value && props.mode !== 'create' ? await teamDraftOf(meet.value, { duplicate: props.mode === 'duplicate' }) : []
   untouched = JSON.stringify(d.value)
-  loadDirectory()
   if (editing.value) registeredTotals(props.meetId).then((t) => { totals.value = t })
 })
 // the draft saves itself (create / duplicate) once Admin changes something
@@ -54,20 +61,33 @@ const STEP2_ONLY = ['Topic is required.', 'Hosted by is required.']
 const step1Problems = computed(() => detailsProblems.value.filter((p) => !STEP2_ONLY.includes(p)))
 const dayWarning = computed(() => (d.value ? draftDayWarning(d.value) : null))
 const scheduleProblems = computed(() => (d.value?.schedule ? draftScheduleProblems(d.value) : []))
-const choices = computed(() => inviteChoices())
 const counts = computed(() => (d.value ? audienceCounts(d.value.audience, d.value.whoCanInvite) : { prospect: 0, investor: 0 }))
 const notifiedTotal = computed(() => counts.value.prospect + (counts.value.investor || 0))
 const names = computed(() => (d.value ? inviterNames(d.value.audience, d.value.whoCanInvite) : []))
 const moved = computed(() => editing.value && meet.value && d.value && (start.value !== meet.value.start || Number(d.value.duration) !== meet.value.duration))
 const lost = computed(() => (editing.value && d.value ? accessLoss(props.meetId, d.value.audience, d.value.whoCanInvite) : []))
-const pickList = computed(() => {
-  const list = d.value?.whoCanInvite.mode === 'teams' ? choices.value.teams : choices.value.people
-  const q = search.value.trim().toLowerCase()
-  return list.filter((o) => !q || o.label.toLowerCase().includes(q))
-})
+// "Who can invite": a compact summary; people or teams are chosen in the shared side picker (PeoplePickerPanel)
 const picked = computed(() => (d.value?.whoCanInvite.mode === 'teams' ? d.value.whoCanInvite.teams : d.value?.whoCanInvite.people || []))
-const labelOf = (v) => [...choices.value.teams, ...choices.value.people].find((o) => o.value === v)?.label || v
-function togglePick(v) { const arr = picked.value; const i = arr.indexOf(v); i >= 0 ? arr.splice(i, 1) : arr.push(v) }
+const invPeople = computed(() => (d.value ? inviterPeople() : []))
+const invTeams = computed(() => inviterTeams(invPeople.value))
+const whoOpen = ref(false)
+const whoIds = computed({ get: () => [...picked.value], set: (v) => { if (d.value.whoCanInvite.mode === 'teams') d.value.whoCanInvite.teams = v; else d.value.whoCanInvite.people = v } })
+const whoLabels = computed(() => {
+  const w = d.value?.whoCanInvite; if (!w || w.mode === 'all') return []
+  if (w.mode === 'teams') return w.teams.map((id) => invTeams.value.find((t) => t.value === id)?.label || id)
+  return w.people.map((id) => invPeople.value.find((p) => p.mhf_id === id)?.name || allPeople.value.find((p) => p.mhf_id === id)?.name || id)
+})
+const whoError = computed(() => ['Choose at least one team.', 'Choose at least one person.'].includes(error.value))
+const canInvite = computed(() => (d.value ? inviterMhfIds(d.value.audience, d.value.whoCanInvite) : new Set()))
+const inviteCopy = computed(() => (d.value ? inviteCopyOf(d.value.audience, d.value.whoCanInvite) : null))
+// the Review step's "(who)": the same picker, read-only
+const reviewWho = ref({ invite: false, team: false })
+const everyone = computed(() => teamChoicesFor('b2c'))
+// "Employees who join" (docs/ONE_MANY_MEET_TEAM.md): active employees of the audience's websites (DECISION-1M-01)
+const teamChoices = computed(() => (d.value ? teamChoicesFor(d.value.audience) : []))
+const allPeople = computed(() => teamPeople())
+// a new audience keeps only the people who can still join it
+watch(() => d.value?.audience, (a, was) => { if (!was || !d.value?.team) return; const ok = new Set(teamChoices.value.map((p) => p.mhf_id)); const out = d.value.team.filter((t) => !ok.has(t.mhfId)).length; if (out) { d.value.team = d.value.team.filter((t) => ok.has(t.mhfId)); toast.warning(`${out} employee${out === 1 ? ' was' : 's were'} removed from the team: not in this audience's websites.`) } })
 function insertVar(name) { const f = focusField.value; const em = d.value.messages.email; em[f] = `${em[f] || ''}{${name}}` }
 
 // ---------------------------------------------------------------- steps
@@ -90,8 +110,8 @@ function goTo(n) {
   if (n === 3 && messageProblems.value.length) { error.value = messageProblems.value[0]; d.value.step = 2; return }
   d.value.step = n
 }
-function saveDraftNow() { if (editing.value) return; saveMeetDraft(d.value); untouched = JSON.stringify(d.value); toast.success('Draft saved. Continue it from Settings → Bulk Meets.') }
-function discard() { discardMeetDraft(); leave.value.ok = true; router.push('/bulk-meets') }
+function saveDraftNow() { if (editing.value) return; saveMeetDraft(d.value); untouched = JSON.stringify(d.value); toast.success('Draft saved. Continue it from Settings → 1-Many Meets.') }
+function discard() { discardMeetDraft(); leave.value.ok = true; router.push('/1-many-meets') }
 
 // ---------------------------------------------------------------- Step 2: invitation, reminders to employees, automatic messages to clients
 // Topic, agenda and hosted by are asked once, here beside the preview (product owner, 9 Dec 2026), within the WhatsApp
@@ -169,6 +189,8 @@ const checklist = computed(() => [
   (() => { const p = [...step1Problems.value, ...messageProblems.value, ...scheduleProblems.value]; return { ok: !p.length, text: p.length ? p[0] : 'All details and times are valid', fix: step1Problems.value.length ? 1 : 2 } })(),
   { ok: true, text: editing.value ? 'The Zoom meeting will be updated (links stay the same)' : 'The Zoom meeting will be created' },
   { ok: true, text: `${notifiedTotal.value} employees will be ${editing.value ? 'able to see it' : 'notified'}` },
+  ...(d.value?.team?.length ? [{ ok: true, text: `${d.value.team.length} employee${d.value.team.length === 1 ? '' : 's'} on the team, each with their own join link` }] : []),
+  ...(cohostCount(d.value?.team) > MAX_COHOSTS ? [{ ok: false, text: `Up to ${MAX_COHOSTS} employees can co-host. Turn some off in Employees who join.`, fix: 1 }] : []),
 ])
 const ready = computed(() => checklist.value.every((c) => c.ok))
 
@@ -182,7 +204,8 @@ async function confirm() {
     : await createBulkMeet(d.value)
   busy.value = false
   if (!r.ok) { error.value = r.message; return }
-  if (editing.value) { toast.success(r.unchanged ? 'Nothing changed.' : 'Bulk meet updated.'); leave.value.ok = true; router.push(`/bulk-meets/${props.meetId}`); return }
+  if (r.teamFailed?.length) toast.warning(`${r.teamFailed.length} employee${r.teamFailed.length === 1 ? " couldn't" : "s couldn't"} be registered: ${r.teamFailed.map((x) => x.name).join(', ')}. Retry on the meet page.`)
+  if (editing.value) { toast.success(r.unchanged ? 'Nothing changed.' : '1-Many Meet updated.'); leave.value.ok = true; router.push(`/1-many-meets/${props.meetId}`); return }
   made.value = { ...r, topic: d.value.topic, start: start.value, type: d.value.type, audience: d.value.audience, whoCanInvite: JSON.parse(JSON.stringify(d.value.whoCanInvite)) }
 }
 async function copy(text) { try { await navigator.clipboard.writeText(text) } catch { /* plain http on a LAN address */ } toast.success('Copied') }
@@ -191,7 +214,7 @@ function sendCircular() {
   const title = `${m.type} meet: ${m.topic} – ${fullDate(m.start)}`
   const body = [
     `<p><b>${m.type} meet: ${m.topic}</b></p>`, `<p>${fullDate(m.start)}, ${clock12(m.start)} IST · Audience: ${audienceLabel(m.audience)}</p>`,
-    '<p>How to invite your clients:</p><ol><li>When you call a client, ask if they would like to join.</li><li>Add a <b>Bulk Meet</b> event for each interested client.</li>',
+    '<p>How to invite your clients:</p><ol><li>When you call a client, ask if they would like to join.</li><li>Add a <b>1-Many Meet</b> event for each interested client.</li>',
     '<li>Register each person in that event and send their own link.</li><li>On the meet day, call them before the start.</li></ol>',
   ].join('')
   const people = names.value.map((n) => (n.match(/\((MHF\d+)\)/) || [])[1]).filter(Boolean)
@@ -203,8 +226,8 @@ const title = computed(() => (made.value ? 'Meet created' : editing.value ? 'Edi
 </script>
 <template>
   <div class="flex h-full flex-col">
-    <PageHeader :crumbs="[{ label: 'Settings', to: '/settings/meetings' }, { label: 'Bulk Meets', to: '/bulk-meets' }, ...(meet && editing ? [{ label: meet.topic, to: `/bulk-meets/${meet.meetId}` }] : []), { label: title }]" />
-    <div v-if="!canManageBulkMeets()" class="p-8 text-center text-base text-ink-gray-6">Bulk meets are created and changed by Admin in Prospect DMS.</div>
+    <PageHeader :crumbs="[{ label: 'Settings', to: '/settings/meetings' }, { label: '1-Many Meets', to: '/1-many-meets' }, ...(meet && editing ? [{ label: meet.topic, to: `/1-many-meets/${meet.meetId}` }] : []), { label: title }]" />
+    <div v-if="!canManageBulkMeets()" class="p-8 text-center text-base text-ink-gray-6">1-Many Meets are created and changed by Admin in Prospect DMS.</div>
     <div v-else-if="!d" class="p-8 text-center text-base text-ink-gray-6">Loading…</div>
 
     <!-- success panel -->
@@ -217,11 +240,12 @@ const title = computed(() => (made.value ? 'Meet created' : editing.value ? 'Edi
           <div class="min-w-0 flex-1 break-all text-ink-gray-8" :data-testid="`created-${row[0].toLowerCase().replace(/ /g, '-')}`">{{ row[1] }}</div>
           <Button size="sm" label="Copy" @click="copy(row[1])" />
         </div>
+        <p v-if="made.teamFailed?.length" class="rounded-4 bg-surface-amber-1 px-2 py-1 text-sm text-ink-amber-8" data-testid="created-team-failed">{{ made.teamFailed.length }} employee{{ made.teamFailed.length === 1 ? " couldn't" : "s couldn't" }} be registered: {{ made.teamFailed.map((x) => x.name).join(', ') }}. Retry on the meet page.</p>
         <p class="text-ink-gray-7" data-testid="created-notified">Notified {{ made.notifiedTotal }} employees ({{ made.notified.prospect }} in Prospect DMS<template v-if="made.notified.investor != null"> · {{ made.notified.investor }} in Investor DMS</template>).<template v-if="made.notified.investor == null && made.audience !== 'prospects'"> Investor DMS tells its employees when it next reads the meet.</template></p>
         <div class="flex flex-wrap gap-2 pt-2">
           <Button label="Send circular" data-testid="created-circular" @click="sendCircular" />
-          <Button label="View meet" data-testid="created-view" @click="router.push(`/bulk-meets/${made.meetId}`)" />
-          <Button variant="solid" label="Done" data-testid="created-done" @click="router.push('/bulk-meets')" />
+          <Button label="View meet" data-testid="created-view" @click="router.push(`/1-many-meets/${made.meetId}`)" />
+          <Button variant="solid" label="Done" data-testid="created-done" @click="router.push('/1-many-meets')" />
         </div>
       </div>
     </div>
@@ -273,18 +297,18 @@ const title = computed(() => (made.value ? 'Meet created' : editing.value ? 'Edi
                 <div class="flex flex-wrap gap-x-4 gap-y-1 pt-1.5" role="radiogroup" aria-label="Who can invite">
                   <label v-for="w in WHO_MODES" :key="w.value" class="flex items-center gap-1.5 text-ink-gray-8"><input v-model="d.whoCanInvite.mode" type="radio" :value="w.value" :data-testid="`bm-who-${w.value}`" />{{ w.label }}</label>
                 </div>
-                <div v-if="d.whoCanInvite.mode !== 'all'" class="mt-2 rounded-8 border border-outline-gray-2 p-2">
-                  <div v-if="picked.length" class="mb-2 flex flex-wrap gap-1">
-                    <span v-for="v in picked" :key="v" class="flex items-center gap-1 rounded bg-surface-gray-2 px-2 py-0.5 text-sm text-ink-gray-8">{{ labelOf(v) }}<button type="button" class="text-ink-gray-5 hover:text-ink-gray-8" :aria-label="`Remove ${labelOf(v)}`" @click="togglePick(v)">✕</button></span>
-                  </div>
-                  <TextInput v-model="search" :placeholder="d.whoCanInvite.mode === 'teams' ? 'Search teams' : 'Search people'" class="mb-1 w-full" />
-                  <div class="dms-scroll max-h-40 overflow-y-auto">
-                    <label v-for="o in pickList" :key="o.value" class="flex items-center gap-2 rounded px-1 py-1 text-sm text-ink-gray-8 hover:bg-surface-gray-1" :data-testid="`bm-pick-${o.value}`"><Checkbox :model-value="picked.includes(o.value)" @update:model-value="togglePick(o.value)" />{{ o.label }}</label>
-                    <p v-if="!pickList.length" class="px-1 py-1 text-sm text-ink-gray-6">No match.</p>
-                  </div>
-                </div>
-                <p class="mt-1 text-sm text-ink-gray-6" data-testid="bm-counts">{{ notifiedTotal }} employees · {{ counts.prospect }} in Prospect DMS · {{ counts.investor ?? 'not known yet' }} in Investor DMS</p>
+                <PickSummary v-if="d.whoCanInvite.mode !== 'all'" class="mt-2" :labels="whoLabels" :error="whoError" data-testid="bm-who-summary" @choose="whoOpen = true">
+                  <p class="mt-0.5 text-sm text-ink-gray-6" data-testid="bm-counts">{{ notifiedTotal }} employees · {{ counts.prospect }} in Prospect DMS · {{ counts.investor ?? 'not known yet' }} in Investor DMS</p>
+                </PickSummary>
+                <p v-else class="mt-1 text-sm text-ink-gray-6" data-testid="bm-counts">{{ notifiedTotal }} employees · {{ counts.prospect }} in Prospect DMS · {{ counts.investor ?? 'not known yet' }} in Investor DMS</p>
+                <PeoplePickerPanel v-model="whoIds" v-model:open="whoOpen" :mode="d.whoCanInvite.mode === 'teams' ? 'teams' : 'people'" :title="d.whoCanInvite.mode === 'teams' ? 'Choose teams who can invite' : 'Choose who can invite'" :people="invPeople" :teams="invTeams" :known="allPeople" :show-site="teamShowsSite(d.audience)" />
                 <p v-if="lost.length" class="mt-1 rounded-4 bg-surface-amber-1 px-2 py-1 text-sm text-ink-amber-8" data-testid="bm-access-loss">{{ lost.join(', ') }} already registered clients and would no longer see this meet. Their registrations are kept.</p>
+              </div>
+              <label class="pt-1.5 text-ink-gray-6">Employees who join</label>
+              <div data-testid="bm-team">
+                <p class="pt-1.5 text-sm text-ink-gray-6">Each employee gets their own join link. Clients never see who is on the team.</p>
+                <TeamField v-if="d.team" v-model="d.team" class="mt-2" :people="teamChoices" :known="allPeople" :show-site="teamShowsSite(d.audience)" :can-invite="canInvite" :invite="inviteCopy" />
+                <p v-else class="mt-1 text-sm text-ink-gray-6">The team could not be read. It stays as it is; change it on the meet page.</p>
               </div>
               <label class="pt-1.5 text-ink-gray-6">Registration closes</label>
               <div class="flex flex-wrap items-center gap-2">
@@ -448,12 +472,14 @@ const title = computed(() => (made.value ? 'Meet created' : editing.value ? 'Edi
                 </div>
                 <button type="button" class="shrink-0 text-sm text-ink-gray-6 underline" @click="goTo(1)">Edit</button>
               </div>
-              <dl class="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+              <dl class="mt-4 grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
                 <div class="rounded-6 bg-surface-gray-1 px-3 py-2"><dt class="text-xs text-ink-gray-6">Audience</dt><dd class="text-ink-gray-9">{{ audienceLabel(d.audience) }}</dd></div>
-                <div class="rounded-6 bg-surface-gray-1 px-3 py-2"><dt class="text-xs text-ink-gray-6">Who can invite</dt><dd class="text-ink-gray-9">{{ WHO_MODES.find((w) => w.value === d.whoCanInvite.mode).label }} · {{ notifiedTotal }} <button type="button" class="underline" data-testid="bm-names-toggle" @click="showNames = !showNames">{{ showNames ? 'hide' : 'who' }}</button></dd></div>
+                <div class="rounded-6 bg-surface-gray-1 px-3 py-2"><dt class="text-xs text-ink-gray-6">Who can invite</dt><dd class="text-ink-gray-9">{{ WHO_MODES.find((w) => w.value === d.whoCanInvite.mode).label }} · {{ notifiedTotal }} employees <button type="button" class="text-ink-gray-6 underline" data-testid="bm-names-toggle" @click="reviewWho.invite = true">(who)</button></dd></div>
+                <div class="rounded-6 bg-surface-gray-1 px-3 py-2" data-testid="review-employees"><dt class="text-xs text-ink-gray-6">Employees who join</dt><dd class="text-ink-gray-9"><template v-if="d.team?.length">{{ d.team.length }} · {{ d.team.filter((t) => t.canCohost).length }} can co-host <button type="button" class="text-ink-gray-6 underline" data-testid="review-team-who" @click="reviewWho.team = true">(who)</button></template><template v-else>None</template></dd></div>
                 <div class="rounded-6 bg-surface-gray-1 px-3 py-2"><dt class="text-xs text-ink-gray-6">Registration closes</dt><dd class="text-ink-gray-9">{{ d.regCloses === 'start' ? 'When the meet starts' : `${d.regClosesDate} ${d.regClosesTime} IST` }}</dd></div>
               </dl>
-              <p v-if="showNames" class="mt-2 text-xs text-ink-gray-6" data-testid="bm-names">{{ names.join(' · ') }}</p>
+              <PeoplePickerPanel v-model:open="reviewWho.invite" readonly :model-value="[...canInvite]" title="Who can invite" :people="everyone" :known="allPeople" :show-site="teamShowsSite(d.audience)" />
+              <PeoplePickerPanel v-model:open="reviewWho.team" readonly :model-value="(d.team || []).map((t) => t.mhfId)" title="Employees who join" :people="teamChoices" :known="allPeople" :show-site="teamShowsSite(d.audience)" />
             </section>
             <section class="rounded-8 border border-outline-gray-2 p-4">
               <div class="mb-2 flex items-baseline justify-between"><h2 class="text-base font-semibold text-ink-gray-9">What happens and when <span class="font-normal text-ink-gray-6">· {{ scheduled }} reminders and messages</span></h2><button type="button" class="text-sm text-ink-gray-6 underline" @click="goTo(2)">Edit</button></div>
@@ -517,7 +543,7 @@ const title = computed(() => (made.value ? 'Meet created' : editing.value ? 'Edi
       <footer class="flex flex-wrap items-center justify-end gap-2 border-t border-outline-gray-1 bg-surface-base px-5 py-3" data-testid="wizard-footer">
         <Button v-if="!editing && meetDraft()" class="mr-auto" variant="ghost" theme="red" label="Discard draft" data-testid="wizard-discard-yes" @click="discard" />
         <Button v-if="d.step > 1" label="Back" data-testid="wizard-back" @click="back" />
-        <Button v-else label="Cancel" @click="router.push(editing ? `/bulk-meets/${meetId}` : '/bulk-meets')" />
+        <Button v-else label="Cancel" @click="router.push(editing ? `/1-many-meets/${meetId}` : '/1-many-meets')" />
         <Button v-if="!editing" label="Save draft" data-testid="wizard-save-draft" @click="saveDraftNow" />
         <Button v-if="d.step < 3" variant="solid" :label="d.step === 1 ? 'Next: Messages & reminders' : 'Next: Review'" data-testid="wizard-next" @click="next" />
         <Button v-else variant="solid" :label="editing ? 'Save changes' : `Create meet · notify ${notifiedTotal} employees`" :loading="busy" data-testid="wizard-confirm" @click="confirm" />

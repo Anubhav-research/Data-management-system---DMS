@@ -8,7 +8,7 @@ const val = (x) => (x ? Number(x.value) || 0 : 0)
 /** The bulk meet snapshot from the Meetings funnel card ("Bulk meet: Tax Planning 2026 (2 Dec)"). */
 function bulk(funnel) {
   if (!funnel) return { key: 'bulk', type: 'bulkmeet', span: 4, openLabel: 'Open Meetings', more: 'meetings', meet: null }
-  const m = /^Bulk meet: (.*?)(?: \(([^)]+)\))?$/.exec(funnel.title || '')
+  const m = /^1-Many Meet: (.*?)(?: \(([^)]+)\))?$/.exec(funnel.title || '')
   const pick = ['invited', 'linkSent', 'attended'].map((k) => item(funnel, k)).filter(Boolean)
   return { key: 'bulk', type: 'bulkmeet', span: 4, openLabel: 'Open Meetings', more: 'meetings',
     meet: { topic: m?.[1] || funnel.title, when: m?.[2] || funnel.sub || '', status: null },

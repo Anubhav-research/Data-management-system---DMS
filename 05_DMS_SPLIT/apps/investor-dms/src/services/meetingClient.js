@@ -12,6 +12,7 @@ export const {
   registerForBulkMeet, cancelRegistration,
   getBulkMeetSummary, getBulkMeetAttendance, getBulkMeetLive, getBulkMeetRecording, putBulkMeetStats, getBulkMeetStats,
   getBulkSettings, putBulkSettings, putDirectory, getDirectory,
+  addBulkTeam, updateBulkTeamMember, removeBulkTeamMember, getBulkTeam, getMyJoinLink, markJoinIntent, getBulkTeamAttendance,
   createOneToOneMeeting, updateOneToOneMeeting, cancelOneToOneMeeting, getOneToOneAttendance, getOneToOneRecording, getFreeBusy, sendTestMessage, getClock, setClock, demoStartMeet, demoEndMeet,
   uploadMeetingRecording, getRecordingPlayback,
 } = client

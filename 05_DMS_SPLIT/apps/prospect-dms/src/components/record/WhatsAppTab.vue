@@ -85,7 +85,7 @@ function registerFirst(t, close) { const x = bulkNow.value.find((y) => y.name ==
 /** Why a meeting template cannot go to the chosen number (null = it can). */
 function tplHint(t) {
   if (!t.meeting) return null
-  if (needsReg(t)) return 'Register first to create the personal link. Click to open the bulk meet of this client.'
+  if (needsReg(t)) return 'Register first to create the personal link. Click to open the 1-Many Meet of this client.'
   const key = memberKeyOfNumber(props.client, sendTo.value)
   if (!key) return 'Choose the number of the person the link is for.'
   const ctx = meetingTemplateFor({ client: props.client, template: t.name, memberKey: key, channel: 'wa' })

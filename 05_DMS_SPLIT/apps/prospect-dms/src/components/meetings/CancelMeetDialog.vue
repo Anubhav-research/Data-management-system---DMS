@@ -21,7 +21,7 @@ async function confirm() {
 }
 </script>
 <template>
-  <Dialog v-model:open="open" title="Cancel bulk meet" size="lg">
+  <Dialog v-model:open="open" title="Cancel 1-Many Meet" size="lg">
     <div class="space-y-3 text-base" data-testid="cancel-meet">
       <p class="text-ink-gray-8">Are you sure you want to cancel <span class="font-medium">{{ meet.topic }}</span> on {{ meetWhen(meet.start) }}?</p>
       <label class="flex items-start gap-2 text-sm text-ink-gray-8">

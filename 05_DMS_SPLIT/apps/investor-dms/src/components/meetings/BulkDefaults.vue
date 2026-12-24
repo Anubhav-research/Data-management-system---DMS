@@ -19,7 +19,7 @@ const busy = ref(false)
 async function save() {
   busy.value = true; const r = await saveBulkSettings(draft.value); busy.value = false
   if (!r.ok) { toast.error(r.message); return }
-  toast.success('Bulk meet defaults saved for both websites')
+  toast.success('1-Many Meet defaults saved for both websites')
 }
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 function toggleDay(i, on) { const s = new Set(draft.value.workingDays); on ? s.add(i) : s.delete(i); draft.value.workingDays = [...s].sort() }

@@ -4,11 +4,20 @@ import { reactive, toRaw } from 'vue'
 import { useDb } from '@/stores/db'
 import { clientName } from './lifecycle'
 import { workEmail } from '@mh/core-ui/meet/settings.js'
+import { oneManyWording } from '@mh/core-ui/meet/labels.js'
 import { EMAIL_TEMPLATES } from '@/data/masters'
 
 export function migrateData() {
   const db = useDb()
   let changed = 0
+  // 1-Many Meet (docs/ONE_MANY_MEET_TEAM.md, 24 Dec 2026): saved wording written as "bulk meet" reads "1-Many Meet".
+  // Stored values (event type 'Bulk Meet', call result 'Bulk meet') stay; they get their label where shown.
+  {
+    const fix = (o, k) => { if (typeof o?.[k] === 'string' && /bulk meet/i.test(o[k])) { o[k] = oneManyWording(o[k]); changed++ } }
+    for (const x of db.activities || []) fix(x, 'text')
+    for (const x of db.notifications || []) { fix(x, 'text'); fix(x, 'title') }
+    for (const x of db.events || []) { fix(x, 'closedReason'); if (/^Bulk meet( – date to be announced)?$/.test(x.title || '')) fix(x, 'title') } // only titles the app wrote, never a user's own
+  }
   changed += stripWordingMarker(db)
   // quiz notifications that reached Admin by mistake (21 Nov 2026): Admin is never notified of quizzes
   { const admins = new Set(db.users.filter((x) => x.role === 'Admin').map((x) => x.id)); const before = db.notifications.length; db.notifications = db.notifications.filter((n) => !(n.code === 'QUIZ' && admins.has(n.to))); changed += before - db.notifications.length }
@@ -37,7 +46,7 @@ export function migrateData() {
       const mid = e.v1Meeting?.kind === 'monthly' ? e.v1Meeting.meetId : null
       if (!mid || e.cancelled || e.type === 'Bulk Meet' || !e.clientId) continue
       const other = db.events.find((x) => x !== e && x.type === 'Bulk Meet' && x.bulkMeetId === mid && x.clientId === e.clientId && !x.cancelled)
-      if (other) Object.assign(e, { cancelled: true, closedReason: 'Merged into the Bulk Meet event', closedAt: Date.now() })
+      if (other) Object.assign(e, { cancelled: true, closedReason: 'Merged into the 1-Many Meet event', closedAt: Date.now() })
       else {
         const m = meets.get(mid)
         Object.assign(e, { type: 'Bulk Meet', bulkMeetId: mid, ...(m ? { title: m.topic, start: m.start, end: m.start + m.duration * 60000 } : {}), notifications: [], reminders: [] })
@@ -56,7 +65,7 @@ export function migrateData() {
       let e = db.events.find((x) => x.type === 'Bulk Meet' && x.bulkMeetId === w.meetId && x.clientId === w.clientId && !x.cancelled)
       if (!e) {
         const m = meets.get(w.meetId); const start = m?.start ?? db.events.find((x) => x.id === w.from)?.start ?? w.at
-        e = { id: db.nextId('EV'), type: 'Bulk Meet', bulkMeetId: w.meetId, title: m?.topic || 'Bulk meet', allDay: false, start, end: start + (m?.duration || 60) * 60000,
+        e = { id: db.nextId('EV'), type: 'Bulk Meet', bulkMeetId: w.meetId, title: m?.topic || '1-Many Meet', allDay: false, start, end: start + (m?.duration || 60) * 60000,
           clientId: w.clientId, clientNames: [], attendees: [w.by].filter(Boolean), createdBy: w.by || null, createdAt: w.at || start, description: 'Added from an earlier interest tick', notifications: [], reminders: [] }
         db.events.push(e); changed++
       }

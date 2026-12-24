@@ -6,7 +6,7 @@ export function makeClient(prefix, getActor) {
     try {
       const r = await fetch(prefix + path, {
         method,
-        headers: { 'content-type': 'application/json', 'x-actor': me ? `${me.name} (${me.mhf_id})` : 'system job', 'x-actor-role': me?.role || '', ...extraHeaders },
+        headers: { 'content-type': 'application/json', 'x-actor': me ? `${me.name} (${me.mhf_id})` : 'system job', 'x-actor-role': me?.role || '', 'x-actor-mhf': me?.mhf_id || '', ...extraHeaders },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(8000),
       })

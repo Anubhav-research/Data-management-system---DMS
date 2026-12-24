@@ -1,4 +1,5 @@
 <script setup>
+import { outcomeText } from '@mh/core-ui/meet/labels.js'
 // "Call Details" pop-up (port of Frappe CRM Modals/CallLogDetailModal.vue; Fig 21531; CALL-011).
 // Opened from a call card on the record's Calls tab and from a row on the Call Logs page.
 // Recording player only with the "Play Call Recordings" switch (D06 §9.6). The comment is locked after
@@ -62,7 +63,7 @@ const empSub = (p) => (p.kind === 'user' && isAdmin() ? p.sub : '')
         <div class="flex min-h-7 items-center">{{ callDuration(l.duration) }}</div></div>
 
       <div class="flex gap-2"><div class="grid size-7 shrink-0 place-content-center"><span class="lucide-circle-check size-4" /></div>
-        <div class="flex min-h-7 items-center" :class="callStatusClass(l)">{{ l.subStatus }}<span v-if="l.status !== 'Connected'" class="ml-1.5 text-ink-gray-5">· Not Connected</span></div></div>
+        <div class="flex min-h-7 items-center" :class="callStatusClass(l)">{{ outcomeText(l.subStatus) }}<span v-if="l.status !== 'Connected'" class="ml-1.5 text-ink-gray-5">· Not Connected</span></div></div>
 
       <div v-if="l.recording" class="flex gap-2"><div class="grid size-7 shrink-0 place-content-center"><span class="lucide-circle-play size-4" /></div>
         <div class="flex min-h-7 w-full items-center">

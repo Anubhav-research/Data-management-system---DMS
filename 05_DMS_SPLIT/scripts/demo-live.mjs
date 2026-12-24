@@ -51,7 +51,7 @@ const prev = st.prospect.s.liveDemo || null
 if (RESTART) {
   if (!prev?.liveMeetId) { console.log('No live demo yet. Run  npm run demo:live  first.'); process.exit(0) }
   await http(`${SIM}/console/meets/${prev.liveMeetId}/start`, { method: 'POST', body: { minutesAgo: LIVE_AGO } })
-  console.log(`'${prev.liveTopic}' is live again, started ${LIVE_AGO} minutes ago. Open Events → Bulk Meet.`)
+  console.log(`'${prev.liveTopic}' is live again, started ${LIVE_AGO} minutes ago. Open Events → 1-Many Meet.`)
   process.exit(0)
 }
 if (prev) {
@@ -70,7 +70,7 @@ if (prev) {
 // ---------------------------------------------------------------- the meets: the next scheduled one, and a new live one
 const sim = await http(`${SIM}/console/state`)
 const next = sim.meets.filter((m) => m.status === 'scheduled' && m.start > now + DAY && (m.registrationClosesAt || m.start) > now && m.audience === 'b2c').sort((a, b) => a.start - b.start)[0]
-if (!next) { console.error('No scheduled bulk meet for all B2C clients. Create one as Admin (Settings → Bulk Meets), then run this again.'); process.exit(1) }
+if (!next) { console.error('No scheduled 1-Many Meet for all B2C clients. Create one as Admin (Settings → 1-Many Meets), then run this again.'); process.exit(1) }
 const liveTopic = 'Monthly Market Meet – December'
 const live = await http(`${SIM}/console/meets`, { method: 'POST', body: { type: 'Monthly', topic: liveTopic, start: now - LIVE_AGO * MIN, duration: 60, agenda: 'Where the markets stand this month, and your questions.', hostedBy: BULK_DEFAULTS.hostedBy, audience: 'b2c', whoCanInvite: { mode: 'all' }, allowCommonLink: true, schedule: [], createdBy: 'James Wilson (MHF500001)' } })
 const liveMeet = { ...live, topic: liveTopic, start: now - LIVE_AGO * MIN, duration: 60, type: 'Monthly', commonJoinLink: live.commonJoinLink }
@@ -163,7 +163,7 @@ for (const site of Object.keys(SITES)) {
   }
   // what the IS did in the first minutes: calls to people not in yet, a quick note on someone with a bad connection
   // a demo call restarts the record's 90-day clock like a real one (PL-004)
-  const call = (r, minutesAgo, connected) => { r.c.lastCallAt = Math.max(r.c.lastCallAt || 0, now - minutesAgo * MIN); r.c.lastCalled = r.c.lastCallAt; r.c.totalCalls = (r.c.totalCalls || 0) + 1; return s.calls.push({ id: nid('CL'), clientId: r.c.id, stageAtCall: r.c.stage, direction: 'Outbound', mobile: contactOf(r.p), at: now - minutesAgo * MIN, duration: connected ? 75 : 0, status: connected ? 'Connected' : 'Not Connected', subStatus: connected ? 'Followup' : 'Busy', comment: connected ? 'Bulk meet: joining in a few minutes' : 'Bulk meet: no answer', clientName: fullName(r.p), madeBy: r.u.id }) }
+  const call = (r, minutesAgo, connected) => { r.c.lastCallAt = Math.max(r.c.lastCallAt || 0, now - minutesAgo * MIN); r.c.lastCalled = r.c.lastCallAt; r.c.totalCalls = (r.c.totalCalls || 0) + 1; return s.calls.push({ id: nid('CL'), clientId: r.c.id, stageAtCall: r.c.stage, direction: 'Outbound', mobile: contactOf(r.p), at: now - minutesAgo * MIN, duration: connected ? 75 : 0, status: connected ? 'Connected' : 'Not Connected', subStatus: connected ? 'Followup' : 'Busy', comment: connected ? '1-Many Meet: joining in a few minutes' : '1-Many Meet: no answer', clientName: fullName(r.p), madeBy: r.u.id }) }
   const never = liveRows.filter((r) => r.profile === 'never')
   never.slice(0, 3).forEach((r, i) => { call(r, 2 + i * 2, i === 1); if (i === 1) r.inv.liveNote = { text: 'Travelling', by: r.u.id, byName: r.u.name, at: now - 4 * MIN } })
   const trouble = liveRows.find((r) => r.profile === 'trouble')
@@ -186,4 +186,4 @@ for (const site of Object.keys(SITES)) {
   const t = totals[site]
   console.log(`${site === 'prospect' ? 'Prospect' : 'Investor'} DMS: next meet ${t.nextGroups} interested groups, ${t.nextRegs} registrations · live meet ${t.livePeople} people in ${t.liveGroups} groups (${t.byIS}) · Zoom profiles ${JSON.stringify(t.profiles)}`)
 }
-console.log('Done. Reload both websites: Events → Bulk Meet (as John Smith, David Miller or James Wilson).')
+console.log('Done. Reload both websites: Events → 1-Many Meet (as John Smith, David Miller or James Wilson).')

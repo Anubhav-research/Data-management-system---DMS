@@ -103,7 +103,7 @@ function endLiveMeetCall(c, call, base, connected, reason) {
   const log = { id: db().nextId('CL'), ...base, status: connected ? 'Connected' : 'Not Connected', subStatus: connected ? LIVE_MEET_OUTCOME : reason, clientName: call.personName, comment: connected ? note : '', liveMeet: { ...call.live } }
   db().calls.push(log)
   afterAnyCall(c)
-  db().addActivity(c.id, 'call', `made a call during the bulk meet "${call.live.topic}": ${connected ? 'Connected' : `Not Connected (${reason})`}`, { callId: log.id })
+  db().addActivity(c.id, 'call', `made a call during the 1-Many Meet "${call.live.topic}": ${connected ? 'Connected' : `Not Connected (${reason})`}`, { callId: log.id })
   return { log, live: true, connected }
 }
 export const LIVE_MEET_OUTCOME = 'Live meet'
@@ -161,7 +161,7 @@ export function messagingBlockReason(c, channel, kind, opts = {}) {
   // DECISION-MEET-21 (default, confirm; compliance): the link of an upcoming 1-1 meeting, to that meeting's own client, is not
   // held back by the 12-hour-after-call window. WhatsApp free text still needs the client's message in the last 24 hours (Meta).
   if (opts.meetingLink) return channel === 'wa' && kind === 'custom' && !replyOpen(c) ? 'Free text is allowed only within 24 hours of the client\'s reply.' : null
-  if (kind === 'template' && !windowOpen(c)) return 'Messaging opens for 12 hours after a Followup or Bulk meet call.'
+  if (kind === 'template' && !windowOpen(c)) return 'Messaging opens for 12 hours after a Followup or 1-Many Meet call.'
   if ((kind === 'custom' || kind === 'document') && !replyOpen(c)) return 'Free text is allowed only within 24 hours of the client\'s reply.'
   return null
 }
@@ -235,7 +235,7 @@ export function sendSystemMessage(c, { channel, to, template, body, subject = ''
   if (channel === 'wa') {
     const msg = { id: db().nextId('WA'), ...base, mobile: to, from: COMPANY_SENDER.wa, status: 'Sent' }
     db().wa.push(msg)
-    db().addActivity(c.id, 'whatsapp', 'was sent a WhatsApp automatically (bulk meet)')
+    db().addActivity(c.id, 'whatsapp', 'was sent a WhatsApp automatically (1-Many Meet)')
     if (String(to).endsWith('0')) { msg.status = 'Not on WhatsApp'; return { failed: true, msg } } // simulated gateway (D04 §13.6)
     setTimeout(() => { msg.status = 'Delivered' }, 1500)
     return { msg }
@@ -243,7 +243,7 @@ export function sendSystemMessage(c, { channel, to, template, body, subject = ''
   const msg = { id: db().nextId('EM'), ...base, email: to, to: [to], cc: [], bcc: [], from: COMPANY_SENDER.email, subject, html: '', replyTo: null,
     docs: ics ? [{ docId: `ics-${Date.now().toString(36)}`, name: 'invite.ics', mime: 'text/calendar', size: ics.length, local: true }] : [], status: 'Sent' }
   db().emails.push(msg)
-  db().addActivity(c.id, 'email', `was sent an email automatically (bulk meet): ${subject}`)
+  db().addActivity(c.id, 'email', `was sent an email automatically (1-Many Meet): ${subject}`)
   setTimeout(() => { msg.status = 'Delivered' }, 1500)
   return { msg }
 }

@@ -1,4 +1,5 @@
 <script setup>
+import { typeText, outcomeText } from '@mh/core-ui/meet/labels.js'
 // Activity timeline (D03 §3; GEN-014; Fig 7263 / 11415). Newest first (D01 §1.4).
 // Fresh view (POOL-016): items before `since` are hidden. Grid icon = Ownership History, Investor + Admin only (D03 §10).
 import { computed, ref } from 'vue'
@@ -24,7 +25,7 @@ const items = computed(() => {
   }
   for (const c of db.calls) if (c.clientId === id) out.push({ key: c.id, at: c.at, actor: c.madeBy, kind: 'call', call: c, text: 'has made a call' })
   for (const e of db.events) if (e.clientId === id) out.push(e.type === 'Bulk Meet' // interest in a bulk meet is not an event (10 Dec 2026)
-    ? { key: e.id, at: e.createdAt, actor: e.createdBy, kind: 'meet', text: `marked the client interested in the bulk meet "${e.title}"` }
+    ? { key: e.id, at: e.createdAt, actor: e.createdBy, kind: 'meet', text: `marked the client interested in the 1-Many Meet "${e.title}"` }
     : { key: e.id, at: e.createdAt, actor: e.createdBy, kind: 'event', event: e, text: 'has created an event' })
   for (const n of db.notes) if (n.clientId === id) out.push({ key: n.id, at: n.createdAt, actor: n.createdBy, kind: 'note', note: n, text: 'added a note' })
   for (const w of db.wa) if (w.clientId === id) out.push({ key: w.id, at: w.at, actor: w.direction === 'Sent' ? w.sentBy : null, kind: 'wa', msg: w, text: w.direction === 'Sent' ? `sent a WhatsApp ${w.type === 'Template' ? 'template' : 'message'}` : 'Client replied on WhatsApp' })
@@ -63,12 +64,12 @@ const icon = { tags: 'lucide-tag', call: 'lucide-phone', event: 'lucide-calendar
               <span>{{ fmtDateTime(it.call.at) }}</span>
               <span class="tabular">{{ fmtDuration(it.call.duration) }}</span>
               <span class="rounded-full px-2 py-0.5 text-xs" :class="it.call.status === 'Connected' ? 'bg-surface-green-2 text-ink-green-7' : 'bg-surface-red-2 text-ink-red-7'">{{ it.call.status }}</span>
-              <span class="rounded-full bg-surface-gray-2 px-2 py-0.5 text-xs">{{ it.call.subStatus }}</span>
+              <span class="rounded-full bg-surface-gray-2 px-2 py-0.5 text-xs">{{ outcomeText(it.call.subStatus) }}</span>
             </div>
             <p v-if="it.call.comment" class="mt-2 flex gap-2 rounded-4 bg-surface-gray-1 p-2 text-ink-gray-7"><span class="lucide-sticky-note mt-0.5 size-3.5 shrink-0" />{{ it.call.comment }}</p>
           </div>
           <div v-else-if="it.kind === 'event'" class="mt-2 rounded-6 border p-3 text-sm text-ink-gray-7">
-            <span class="font-medium text-ink-gray-8">{{ it.event.type }}</span> · {{ it.event.title }} · {{ it.event.allDay ? 'All Day' : fmtDateTime(it.event.start) }}
+            <span class="font-medium text-ink-gray-8">{{ typeText(it.event.type) }}</span> · {{ it.event.title }} · {{ it.event.allDay ? 'All Day' : fmtDateTime(it.event.start) }}
           </div>
           <div v-else-if="it.kind === 'note'" class="mt-2 rounded-6 border p-3 text-sm"><span class="font-medium text-ink-gray-8">{{ it.note.title }}</span><p class="mt-1 line-clamp-2 text-ink-gray-6">{{ it.note.content }}</p></div>
           <div v-else-if="it.kind === 'wa' || it.kind === 'email'" class="mt-1 text-sm text-ink-gray-5">Status: {{ it.msg.status }}<span v-if="it.msg.template"> · {{ it.msg.template }}</span></div>
