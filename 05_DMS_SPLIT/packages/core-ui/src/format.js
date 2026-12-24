@@ -94,10 +94,6 @@ export function initials(name = '') {
   return ((p[0]?.[0] || '') + (p[1]?.[0] || '')).toUpperCase() || '?'
 }
 // ---- Masking (GEN-008, D04 §7.3 / §15 / §16) ----
-export function maskPhoneDots(m) { // Call logs Pool-stage: "+91 •••••76655"
-  const d = String(m || '').replace(/\D/g, '').slice(-10)
-  return `+91 •••••${d.slice(-5)}`
-}
 export function maskPhoneX(m) { // WhatsApp logs: "+91 98XXXX3210"
   const d = String(m || '').replace(/\D/g, '').slice(-10)
   return `+91 ${d.slice(0, 2)}XXXX${d.slice(-4)}`

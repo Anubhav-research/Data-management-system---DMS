@@ -113,12 +113,13 @@ export function duplicateStart(type, start) {
 }
 
 // ---------------------------------------------------------------- messages and reminders (Addendum A)
+// when: which side of the meet the item always falls on (the schedule editor applies it; it is not a choice)
 export const ITEM_KINDS = {
-  isReminder: { label: 'Reminder notification to IS', to: 'Each IS with interested clients (TL and above: a team summary)', channels: false, multi: true },
-  isDayCall: { label: 'Meet-day call reminder to IS', to: 'Each IS with registered clients', channels: false, multi: true },
-  clientReminder: { label: 'Automatic reminder to registered clients', to: 'Every registered person (personal or common link)', channels: true, multi: true },
-  thankYou: { label: 'Thank-you message', to: 'Only people marked present', channels: true },
-  missedYou: { label: 'Missed-you message', to: 'Registered people still absent (never "To mark")', channels: true },
+  isReminder: { label: 'Reminder notification to IS', to: 'Each IS with interested clients (TL and above: a team summary)', channels: false, multi: true, when: 'before' },
+  isDayCall: { label: 'Meet-day call reminder to IS', to: 'Each IS with registered clients', channels: false, multi: true, when: 'before' },
+  clientReminder: { label: 'Automatic reminder to registered clients', to: 'Every registered person (personal or common link)', channels: true, multi: true, when: 'before' },
+  thankYou: { label: 'Thank-you message', to: 'Only people marked present', channels: true, when: 'after' },
+  missedYou: { label: 'Missed-you message', to: 'Registered people still absent (never "To mark")', channels: true, when: 'after' },
 }
 export const CHANNEL_LABEL = { wa: 'WhatsApp', email: 'Email' }
 let seq = 0
