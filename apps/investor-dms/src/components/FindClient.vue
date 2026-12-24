@@ -127,9 +127,9 @@ watch(() => route.fullPath, () => { if (open.value) close(); reset() })
     <span class="lucide-search pointer-events-none absolute left-2 top-1/2 size-4 -translate-y-1/2 text-ink-gray-5" />
     <input ref="inputEl" v-model="q" type="text" placeholder="Find a client" autocomplete="off" spellcheck="false" aria-label="Find a client"
       role="combobox" :aria-expanded="open" aria-controls="find-dropdown" :aria-activedescendant="active >= 0 ? `find-opt-${active}` : undefined"
-      class="h-8 w-full rounded-4 border border-outline-gray-2 bg-surface-base pl-8 pr-14 text-base text-ink-gray-8 placeholder:text-ink-gray-5 focus:border-outline-gray-4 focus:outline-none focus:ring-0"
+      class="h-8 w-full rounded-4 border border-transparent bg-surface-gray-2 pl-8 pr-14 text-base text-ink-gray-8 placeholder:text-ink-gray-5 hover:bg-surface-gray-3 focus:border-outline-gray-4 focus:bg-surface-base focus:shadow-sm focus:outline-none focus:ring-0"
       data-testid="find-input" @focus="show" @keydown="onKey" />
-    <kbd v-if="!q && !open" class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded-sm border border-outline-gray-2 bg-surface-gray-1 px-1 font-sans text-2xs text-ink-gray-5">Ctrl K</kbd>
+    <kbd v-if="!q && !open" class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 font-sans text-xs text-ink-gray-5">Ctrl K</kbd>
     <button v-else-if="q" class="absolute right-1.5 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-sm text-ink-gray-5 hover:text-ink-gray-8" aria-label="Clear" @mousedown.prevent @click="reset(); inputEl?.focus()">
       <span class="lucide-x size-3.5" />
     </button>

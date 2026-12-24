@@ -9,7 +9,7 @@ import { useList } from '@/composables/useList'
 import { NOT_CONNECTED_REASONS } from '@/data/masters'
 import { visibleUserIds, isAdmin, isSupervisor, downline } from '@/services/access'
 import { clientName } from '@/services/lifecycle'
-import { fmtDateTime, fmtDurationShort, maskPhoneDots, fmtMobile, DAY } from '@/utils/format'
+import { fmtDateTime, fmtDurationShort, maskPhoneX, DAY } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import ListToolbar from '@/components/ListToolbar.vue'
 import SilentFilterBar from '@/components/SilentFilterBar.vue'
@@ -25,7 +25,7 @@ const source = () => {
     .map((l) => {
       const c = db.clientById(l.clientId)
       return { id: l.id, l, clientId: l.clientId, cid: c?.id || '-', clientName: l.clientName || (c ? clientName(c) : 'Unknown'),
-        number: l.stageAtCall === 'Pool' ? maskPhoneDots(l.mobile) : fmtMobile(l.mobile), rawMobile: l.mobile, stage: l.stageAtCall, direction: l.direction, status: l.status,
+        number: maskPhoneX(l.mobile), rawMobile: l.mobile, stage: l.stageAtCall, direction: l.direction, status: l.status,
         subStatus: l.subStatus, duration: l.duration, at: l.at, madeBy: l.madeBy, madeByName: db.userById(l.madeBy)?.name }
     })
 }
