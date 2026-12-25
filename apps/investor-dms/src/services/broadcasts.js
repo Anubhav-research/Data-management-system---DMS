@@ -9,9 +9,10 @@ import { notify } from './notify'
 import { RuleError, fullName } from './lifecycle'
 import { transact } from '@/stores/sync'
 import { COMPANY_SENDER } from './calls'
+import templatesLib from './templates'
 
 const bc = createBroadcasts({
-  db: () => useDb(), downline, approvalChain, notify, RuleError, fullName, transact, sender: COMPANY_SENDER,
+  db: () => useDb(), downline, approvalChain, notify, RuleError, fullName, transact, sender: COMPANY_SENDER, templates: templatesLib, // Settings → Templates
   site: { label: 'Investor DMS', stages: ['Investor'], isInvestor: () => false },
 })
 
@@ -21,7 +22,7 @@ export const {
   createList, editList, renameList, describeList, setAddMode, duplicateList, deleteList,
   addPeople, removeMembers, removeFamily, canRemoveRow, changeMemberTo, memberChoices, listRows, listSummary, familyLists, familyChoices, previewAdd, canAddFromRecord, needsApproval, firstApprover,
   addRequestById, addRequestsFor, addRequestPeople, approveAdd, rejectAdd, cancelAdd, isMyAddTurn, currentStep, waitingForMe,
-  templates, templateById, pickableTemplates, saveTemplate, deleteTemplate,
+  templates, templateById, pickableTemplates, pickable, hasEmail, pairOf, joinedOf, valuesProblem, displayValues, testKey, contextFor,
   requestById, scheduledOf, sendPlan, sendBroadcast, cancelBroadcast, dailyUse, scheduledBroadcasts,
   undoBroadcast, holdingBroadcasts, saveDraft, drafts, deleteDraft, draftProblems, sendTestToMe, myTests, isTested, templateUsage, versionOf,
   sendDue, advanceMessages, receiveReply, messagesOf, reportRows, reportCounts, sentRequests, followUpAdds, cleanMembers, runJobs,

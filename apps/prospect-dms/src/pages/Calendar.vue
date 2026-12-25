@@ -1,5 +1,7 @@
 <script setup>
+import { typeText } from '@mh/core-ui/meet/labels.js'
 import { visibleMeets, myRegistered } from '@/services/meetings'
+import { myTeamMeets } from '@/services/meetTeam'
 // Calendar (Fig 21602 / 21784; D05 §5; EVT-003..006). Week view default (Sun-Sat), Day and Month views,
 // Today, prev/next, user switcher (TL+ downline, Admin all; IS own only). Upcoming only: past events leave
 // the Calendar but stay in the client's Events tab (EVT-004). Scheduled deals are read-only entries (EVT-006).
@@ -72,8 +74,12 @@ const entries = computed(() => {
     .filter((e) => { const c = e.clientId ? db.clientById(e.clientId) : null; return e.createdBy === u || e.attendees?.includes(u) || c?.assignedTo === u })
     .map((e) => ({ id: e.id, kind: 'event', e, title: e.title || e.type, type: e.type, color: EVENT_COLOR[e.type] || 'gray', start: e.start, end: e.end, allDay: e.allDay, clientId: e.clientId }))
   // the company's bulk meet: one read-only block on the calendar of everyone in its "Who can invite" (docs/MEETINGS_V3_REPORT.md)
-  const meets = visibleMeets().filter((m) => (m.status === 'scheduled' || m.status === 'live') && m.start + m.duration * 60000 >= now)
+  // on the team of a meet (docs/ONE_MANY_MEET_TEAM.md): the same one block, in their own words; only on their own calendar
+  const team = u === db.sessionUserId ? myTeamMeets() : []
+  const onTeam = new Set(team.map((m) => m.meetId))
+  const meets = [...new Map([...visibleMeets(), ...team].map((m) => [m.meetId, m])).values()].filter((m) => (m.status === 'scheduled' || m.status === 'live') && m.start + m.duration * 60000 >= now)
     .map((m) => {
+      if (onTeam.has(m.meetId)) { const n = myRegistered(m.meetId, u); return { id: m.meetId, kind: 'bulkgroup', title: `${m.topic} · You're on the team · ${n} of my clients registered`, color: 'teal', start: m.start, end: m.start + m.duration * 60000, allDay: false, meetId: m.meetId, team: true } }
       // DECISION-MEET-25 (default, confirm): this person's Bulk Meet events for the meet, grouped into the meet's one block
       const groups = db.events.filter((e) => e.type === 'Bulk Meet' && e.bulkMeetId === m.meetId && !e.cancelled && (e.createdBy === u || db.clientById(e.clientId)?.assignedTo === u)).length
       if (groups) return { id: m.meetId, kind: 'bulkgroup', title: `${m.topic} · ${groups} client${groups === 1 ? '' : 's'}`, color: 'teal', start: m.start, end: m.start + m.duration * 60000, allDay: false, meetId: m.meetId }
@@ -107,8 +113,8 @@ const createOpen = ref(false)
 const edit = ref({ open: false, event: null })
 function openEntry(x) {
   if (x.kind === 'busy') return // Busy blocks can't be opened, edited or exported
-  if (x.kind === 'bulkgroup') return router.push({ path: '/events', query: { view: 'bulk', meet: x.meetId } }) // V3 §5.5: the Bulk Meet view for that meet
-  if (x.kind === 'meet') return router.push(`/bulk-meets/${x.meetId}`) // company block: opens the meet
+  if (x.kind === 'bulkgroup') return router.push({ path: '/events', query: { view: '1-many', meet: x.meetId } }) // V3 §5.5: the Bulk Meet view for that meet
+  if (x.kind === 'meet') return router.push(`/1-many-meets/${x.meetId}`) // company block: opens the meet
   if (x.kind === 'deal') return router.push(`/record/${x.clientId}?tab=deals`) // read-only on Calendar (EVT-006)
   if (x.clientId) return router.push(`/record/${x.clientId}?tab=events`) // EVT-005
   edit.value = { open: true, event: x.e } // Internal Meeting -> Event Details
@@ -176,7 +182,7 @@ function openEntry(x) {
     </div>
 
     <div class="flex flex-wrap items-center gap-4 border-t px-5 py-2 text-xs text-ink-gray-6">
-      <span v-for="(c, t) in EVENT_COLOR" :key="t" class="inline-flex items-center gap-1"><span class="size-2.5 rounded-1 border-l-2" :class="colorCls[c]" />{{ t }}</span>
+      <span v-for="(c, t) in EVENT_COLOR" :key="t" class="inline-flex items-center gap-1"><span class="size-2.5 rounded-1 border-l-2" :class="colorCls[c]" />{{ typeText(t) }}</span>
       <span class="inline-flex items-center gap-1"><span class="size-2.5 rounded-1 border-l-2" :class="colorCls.busy" />{{ BUSY_LABEL }}</span>
       <span class="ml-auto">Past events leave the Calendar and remain in the client's Events tab (EVT-004).</span>
     </div>

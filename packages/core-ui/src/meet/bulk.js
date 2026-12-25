@@ -187,7 +187,7 @@ export function inviterIds(users, wci) {
 /** Teams to choose from: one per active TL, "David Miller's team". */
 export const teamChoices = (users) => users.filter((u) => u.role === 'TL' && u.active !== false).map((u) => ({ value: u.mhf_id, label: `${u.name}'s team` })).sort((a, b) => a.label.localeCompare(b.label))
 /** A website's employee directory entry as users (the meeting service keeps MHF IDs as the reporting line). */
-export const directoryAsUsers = (list) => (list || []).map((e) => ({ id: e.mhfId, mhf_id: e.mhfId, name: e.name, role: e.role, reportsTo: e.reportsTo, active: e.active !== false }))
+export const directoryAsUsers = (list) => (list || []).map((e) => ({ id: e.mhfId, mhf_id: e.mhfId, name: e.name, role: e.role, reportsTo: e.reportsTo, active: e.active !== false, email: e.email || '' }))
 
 // ---------------------------------------------------------------- messages (§5, Appendix A) [draft – for approval]
 // The fixed text needs Meta approval on WhatsApp; DMS fills the {variables}. Every message starts "Dear Investor," and
@@ -247,7 +247,12 @@ export function bulkVars(meet, { link, now = Date.now() } = {}) {
 export const firstLine = (s) => String(s || '').split(/\n|(?<=\.)\s/)[0].trim()
 export const formatMeetingId = (n) => String(n || '').replace(/^(\d{3})(\d{4})(\d+)$/, '$1 $2 $3')
 const fillAll = (text, vars) => String(text || '').replace(/\{(\w+)\}/g, (m, k) => (k in vars && vars[k] != null ? String(vars[k]) : m))
-/** A message ready to show or send: { wa, subject, email } with every variable filled. */
+/**
+ * Deprecated (Template Library, 24 Dec 2026): the websites fill meet messages with renderTemplate (services/meetings.js
+ * meetMessage), from the WhatsApp and the email template each meet picked. Kept for the demo scripts (demo-live,
+ * demo-meetings), which fill the starting templates only: for those it gives exactly the same text.
+ * A message ready to show or send: { wa, subject, email } with every variable filled.
+ */
 export function bulkMessage(name, meet, opts = {}) {
   const t = bulkTemplate(name); if (!t) return null
   const vars = bulkVars(meet, opts)

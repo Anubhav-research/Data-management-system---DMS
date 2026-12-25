@@ -25,6 +25,9 @@ import MeetStatusPill from '@mh/core-ui/meet/MeetStatusPill.vue'
 import { relativeTime } from '@mh/core-ui/meet/time.js'
 import { LIVE_GROUPS, LIVE_RULES, liveCounts, liveSegments, liveTrail, liveFeed, liveByOwner } from '@mh/core-ui/meet/live.js'
 import { clock12 } from '@mh/core-ui/meet/bulk.js'
+import TeamTable from '@/components/meetings/TeamTable.vue'
+import { teamMemberRows, teamFiguresOf, pullTeamAttendance, teamAttendance } from '@/services/meetTeam'
+import { isAdmin } from '@/services/access'
 
 const props = defineProps({ meet: { type: Object, required: true }, owner: { type: String, default: '' } })
 const route = useRoute(); const router = useRouter()
@@ -32,6 +35,7 @@ const now = ref(Date.now()); const loading = ref(true); const failed = ref('')
 let poll = null; let tick = null
 async function read() {
   const r = await pullLive(props.meet.meetId)
+  if ((props.meet.team || []).length || isAdmin()) pullTeamAttendance(props.meet.meetId) // the Team line
   loading.value = false; failed.value = r.ok ? '' : r.message || 'Could not read the live meet.'
   now.value = Date.now()
   if (r.ok && r.status !== 'live') refreshMeets() // it ended: the usual list comes back
@@ -90,6 +94,13 @@ function resend(r) { try { const x = resendLiveLink(r.inviteId); toast.success(`
 const resendTitle = (r) => (!r.hasWa ? 'No WhatsApp number saved for this person' : !r.talked ? 'Call them first. The link can be sent after a connected call.' : 'Send their own join link on WhatsApp')
 const openRow = (r) => router.push({ path: `/record/${r.clientId}`, query: { tab: 'events', ...(r.eventId ? { event: r.eventId } : {}) } })
 const showFeed = ref(true)
+// the Team line (docs/ONE_MANY_MEET_TEAM.md §5): employees on the team in this person's scope, never mixed with the clients
+const team = computed(() => { void teamAttendance.value; return teamMemberRows(props.meet, { owner: props.owner, now: now.value }) })
+const teamFig = computed(() => teamFiguresOf(team.value))
+const teamNotYet = computed(() => team.value.filter((r) => !r.joined))
+const teamWants = computed(() => (isAdmin() ? team.value.filter((r) => r.wantsCohost) : []))
+const teamAlert = computed(() => (team.value.some((r) => r.alert === 'red') ? 'red' : team.value.some((r) => r.alert === 'amber') ? 'amber' : ''))
+const showTeam = ref(false)
 const wide = computed(() => big.value || (mid.value && !showFeed.value))
 // one grid for the header and every row (V4 §2.1); below 1024 px a two-line card
 const GRID = 'lg:grid-cols-[minmax(220px,1.4fr)_128px_minmax(140px,1fr)_minmax(200px,1.2fr)_var(--live-actions)]'
@@ -124,6 +135,16 @@ const actionsWidth = computed(() => (wide.value ? '20.5rem' : '8.25rem'))
       <span class="min-w-0 truncate">Showing the {{ all.length }} {{ all.length === 1 ? 'person' : 'people' }} from the notification</span>
       <button type="button" class="ml-auto shrink-0 font-medium underline" @click="router.replace({ query: { ...route.query, ids: undefined } })">Remove filter</button>
     </div></div>
+
+    <p v-if="team.length" class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-5 pb-2 text-sm text-ink-gray-7" data-testid="live-team-line">
+      <span class="lucide-users size-3.5 text-ink-gray-5" aria-hidden="true" /><span class="font-medium text-ink-gray-8">Team:</span>
+      <span><b class="font-semibold tabular-nums text-ink-gray-9">{{ teamFig.joined }}</b> of {{ teamFig.requested }} joined</span>
+      <span v-if="teamFig.cohosts" :class="teamAlert === 'red' ? 'text-ink-red-7' : teamAlert === 'amber' ? 'text-ink-amber-8' : ''" data-testid="live-team-cohosts">· Co-hosts {{ teamFig.cohostsJoined }} of {{ teamFig.cohosts }}</span>
+      <span v-if="teamNotYet.length" class="min-w-0 truncate">· Not yet: {{ teamNotYet.slice(0, 3).map((r) => r.name).join(', ') }}<template v-if="teamNotYet.length > 3"> and {{ teamNotYet.length - 3 }} more</template></span>
+      <span v-if="teamWants.length" class="text-ink-amber-8" data-testid="live-team-wants">· Wants co-host: {{ teamWants.map((r) => r.name).join(', ') }}</span>
+      <button type="button" class="font-medium text-ink-gray-8 underline" data-testid="live-team-all" @click="showTeam = !showTeam">{{ showTeam ? 'Hide' : 'See all' }}</button>
+    </p>
+    <TeamTable v-if="showTeam" class="dms-scroll max-h-[45vh] overflow-y-auto border-t border-outline-gray-1 px-5 py-3" :meet="meet" :owner="owner" />
 
     <div class="flex min-h-0 flex-1 border-t border-outline-gray-1">
       <!-- relative: the screen-reader text inside rows stays in this box, so the page never gets a second scrollbar -->

@@ -3,14 +3,15 @@
 // shared rules are in core-ui (clients/tags.js).
 //
 // Tags are personal (product owner, 23 Dec 2026; DECISION-ST-04 (default, confirm)): every role makes their own tags,
-// up to 10 per section, and puts them on any family they can see in that section. Only they ever see them.
+// as many as they like (no limit since 25 Dec 2026), and puts them on any family they can see in that section. Only they ever see them.
+// One tag per family for each person (product owner, 25 Dec 2026): putting a tag on takes off their other one.
 import { watch } from 'vue'
 import { useDb } from '@/stores/db'
-import { TAG_COLORS, cleanTagName, tagNameProblem, tagLimitProblem, nextColor, byName } from '@mh/core-ui/clients/tags.js'
+import { TAG_COLORS, cleanTagName, tagNameProblem, nextColor, byName } from '@mh/core-ui/clients/tags.js'
 import { canOpenClient, downline } from '@/services/access'
 import { SITE } from '@/site'
 
-// the sections that have tags, and how messages name them ("You can have up to 10 tags in Leads")
+// the sections that have tags, and how screens name them ("Your tags in Leads")
 export const TAG_SECTIONS = SITE.key === 'prospect'
   ? [{ stage: 'Prospect', label: 'Prospects' }, { stage: 'Lead', label: 'Leads' }, { stage: 'Investor Family', label: 'Investor Family' }]
   : [{ stage: 'Investor', label: 'Investors' }]
@@ -46,12 +47,12 @@ function own(tagId) {
   return t
 }
 
-/** A new tag for the signed-in person (limit 10 per section; name unique among theirs in that section). */
+/** A new tag for the signed-in person (no limit on how many; name unique among theirs in that section). */
 export function createTag(section, name, color) {
   if (!isTagSection(section)) fail('Tags are not used in this section.')
   if (!db().sessionUserId) fail('Sign in first.')
   const mine = myTags(section)
-  const problem = tagLimitProblem(mine, sectionLabel(section)) || tagNameProblem(mine, name)
+  const problem = tagNameProblem(mine, name)
   if (problem) fail(problem)
   const t = { id: db().nextId('TAG'), ownerId: db().sessionUserId, site: SITE.key, section, name: cleanTagName(name), color: TAG_COLORS.some((c) => c.key === color) ? color : nextColor(mine), createdAt: Date.now() }
   if (!db().tags) db().tags = []
@@ -80,14 +81,17 @@ export function deleteTag(tagId) {
 }
 
 /**
- * Puts the signed-in person's tags on families and takes them off (§7 setFamilyTags). Each tag applies only to the
- * families of its own section. A family the person can't tag is skipped and counted.
+ * Puts the signed-in person's tag on families and takes tags off (§7 setFamilyTags). A family has at most one of the
+ * person's tags, so add is one tag at most, and it replaces the person's other tag on each family (product owner,
+ * 25 Dec 2026). A tag applies only to the families of its own section. A family the person can't tag is skipped and counted.
  * Returns { tagged, skipped, changed, undo } (undo: for restoreTags).
  * Adding or removing a tag by hand writes no Activity: tags are personal, and Activity is read by others
  * (DECISION-ST-11 (default, confirm)).
  */
 export function setFamilyTags(clientIds, add = [], remove = []) {
+  if (add.length > 1) fail('A family can have only one of your tags. Pick one.')
   const adds = add.map(own); const removes = remove.map(own)
+  const mine = myTagIndex()
   let tagged = 0, skipped = 0, changed = 0
   const undo = {}
   for (const id of clientIds) {
@@ -96,8 +100,12 @@ export function setFamilyTags(clientIds, add = [], remove = []) {
     tagged++
     const before = [...(c.tagIds || [])]
     const ids = new Set(before)
-    for (const t of adds) if (t.section === c.stage) ids.add(t.id)
     for (const t of removes) ids.delete(t.id)
+    for (const t of adds) {
+      if (t.section !== c.stage) continue
+      for (const x of [...ids]) if (x !== t.id && mine.get(x)?.section === c.stage) ids.delete(x) // their other tag comes off
+      ids.add(t.id)
+    }
     if (ids.size !== before.length || before.some((x) => !ids.has(x))) { undo[c.id] = before; c.tagIds = [...ids]; changed++ }
   }
   return { tagged, skipped, changed, undo }

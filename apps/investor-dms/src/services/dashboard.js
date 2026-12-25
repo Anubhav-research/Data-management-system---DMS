@@ -22,7 +22,7 @@ import { teamOf } from '@mh/core-ui/dash/admin.js'
 import { weekHeat } from '@mh/core-ui/dash/cards.js'
 import { inrShort, fmtTalk } from '@mh/core-ui/format.js'
 import { adminOperations } from './dashboardAdmin'
-import { meetingsSection, meetingTodo } from './meetings' // docs/MEETINGS_V3_REPORT.md
+import { meetingTodo } from './meetings' // docs/MEETINGS_V3_REPORT.md
 
 // While the dashboard is worked out it reads the plain data (fast with thousands of records); see core-ui dash/data.js
 const { db, run } = plainStore(useDb)
@@ -49,6 +49,8 @@ function teamMembers(t) {
   if (s.userById(t)) return [t, ...downline(t)]
   return s.users.filter((u) => u.active !== false && u.role !== 'Admin' && teamName(u.id) === t).map((u) => u.id)
 }
+/** The filters with `since`: the date of joining of the people in view (for "Since joining"). */
+export function withSince(f) { return f ? { ...f, since: R.sinceOf(scopeUsers(f.scope).map((id) => db().userById(id))) } : f }
 export function scopeUsers(sel) {
   const vis = visibleUserIds(); const { kind, list } = parseScope(sel)
   if (kind === 'users') return list.filter((id) => vis.includes(id))
@@ -124,6 +126,16 @@ function toUnassignedOf(p) {
 function buckets(p) {
   if (p.to - p.from <= DAY) { const out = []; for (let h = 0; h < 24; h++) out.push({ from: p.from + h * 3600000, to: p.from + (h + 1) * 3600000, label: hourLabel(h) }); return out.filter((b) => b.from <= Date.now()) }
   const out = []
+  // a long period (Since joining) goes by month, so a chart has a bar a month instead of hundreds of days
+  if (R.monthly(p)) {
+    const stop = Math.min(p.to, R.startOfDay() + DAY); const d = new Date(p.from)
+    for (let m = new Date(d.getFullYear(), d.getMonth(), 1); m.getTime() < stop; m = new Date(m.getFullYear(), m.getMonth() + 1, 1)) {
+      const from = Math.max(m.getTime(), p.from); const to = Math.min(new Date(m.getFullYear(), m.getMonth() + 1, 1).getTime(), p.to)
+      const full = m.toLocaleString('en-GB', { month: 'short', year: 'numeric' })
+      out.push({ from, to, label: !out.length || m.getMonth() === 0 ? full : m.toLocaleString('en-GB', { month: 'short' }), title: full })
+    }
+    return out
+  }
   for (let t = p.from; t < Math.min(p.to, R.startOfDay() + DAY); t += DAY) {
     const d = new Date(t); const full = `${d.getDate()} ${d.toLocaleString('en-GB', { month: 'short' })}`
     out.push({ from: t, to: t + DAY, label: !out.length || d.getDate() === 1 ? full : String(d.getDate()), title: full })
@@ -176,7 +188,7 @@ function requests() {
 // cards are the work done in this website: deals (closed = marked Completed, with their final amount), the pipeline
 // and calling.
 function overview(p, prev, users) {
-  const now = Date.now(); const bs = buckets(p); const per = p.to - p.from <= DAY ? 'by hour' : 'per day'
+  const now = Date.now(); const bs = buckets(p); const per = p.to - p.from <= DAY ? 'by hour' : R.monthly(p) ? 'per month' : 'per day'
   const deals = dealsOf(users); const dp = deals.filter((d) => inP(d.start, p)); const dpp = deals.filter((d) => inP(d.start, prev))
   const ahead = deals.filter((d) => d.status === 'Scheduled' && (d.end || d.start) >= now)
   const c = callsIn(p, users); const cp = callsIn(prev, users); const conn = c.filter(isConnected)
@@ -215,7 +227,7 @@ function overview(p, prev, users) {
     { key: 'calls', icon: 'lucide-phone', label: 'Calls', value: c.length, prev: cp.length, delta: change(c.length, cp.length), sub: `${conn.length} connected`, spark: bs.map((b) => dayCalls(b).length), listCount: c.length, drill: dCalls(ids(c), 'Calls') },
     { key: 'rate', icon: 'lucide-signal', label: 'Connect rate', value: cr, fmt: 'pct', tone: R.connectTone(cr), prev: crP, delta: change(cr, crP), sub: `${conn.length} of ${c.length} calls`, spark: bs.map((b) => { const d = dayCalls(b); return d.length ? Math.round((d.filter(isConnected).length / d.length) * 100) : null }), drill: dCalls(ids(c), 'All calls') },
     { key: 'talk', icon: 'lucide-timer', label: 'Talk time', value: talk, fmt: 'time', prev: talkP, delta: change(talk, talkP), sub: talkSub, spark: bs.map((b) => R.talkTime(dayCalls(b)) / 60), drill: dCalls(ids(conn), 'Connected calls (talk time)') },
-  ].map((it) => ({ ...it, trend: { ...trend[it.key], info: DEF.trend, per: p.to - p.from <= DAY ? 'hour' : 'day' } }))
+  ].map((it) => ({ ...it, trend: { ...trend[it.key], info: DEF.trend, per: p.to - p.from <= DAY ? 'hour' : R.monthly(p) ? 'month' : 'day' } }))
   return { key: 'overview', kind: 'overview', items, side: todo(users) }
 }
 
@@ -465,7 +477,7 @@ function compareSection(p, sel) {
  *  held, deals planned and moves to Unassigned): the same drill-down as a card would give. Null when unknown. */
 export function extraDrill(key, f) {
   return run(() => {
-    const s = db(); const p = R.periodOf(f); const users = scopeUsers(f.scope); const set = new Set(users)
+    const s = db(); const p = R.periodOf(withSince(f)); const users = scopeUsers(f.scope); const set = new Set(users)
     const sent = (l) => ids(l.filter((m) => m.direction === 'Sent' && set.has(m.sentBy) && inP(m.at, p)))
     switch (key) {
       case 'wa': return R.drill('/whatsapp-logs', 'WhatsApp Logs', sent(s.wa || []), 'WhatsApp sent')
@@ -479,12 +491,12 @@ export function extraDrill(key, f) {
 }
 
 // ---------------------------------------------------------------- the page
-export function buildDashboard(f) { return run(() => build(f)) }
+export function buildDashboard(f) { const g = withSince(f); return run(() => (g.range === R.SINCE_JOINING ? R.dropChanges(build(g)) : build(g))) }
 function build(f) {
   const p = R.periodOf(f); const prev = R.previousOf(p, f.range)
   const users = scopeUsers(f.scope)
   const tl = isSupervisor() || isAdmin()
-  const sections = [overview(p, prev, users), dealsSection(p, users), meetingsSection(p, users, { tl, outcomeLabel: 'Deal completed', money: true }), bookSection(users), calling(p, users)]
+  const sections = [overview(p, prev, users), dealsSection(p, users), bookSection(users), calling(p, users)]
   if (tl) sections.push(team(p, users))
   if (isAdmin()) sections.push(adminOperations())
   // two or more teams (or people) chosen: their comparison at the bottom (the page scrolls to it)

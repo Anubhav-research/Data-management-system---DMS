@@ -157,25 +157,19 @@ for (const site of SITES) {
   check(results, 'DV-07 contrast AA (light and dark, both accents)', !out.length, out.length ? out.join('; ') : '16 pairs × 4 themes pass')
   await pg.context().close()
 }
-// ---- DV-13b the meetings cards add up as their definitions say (both websites, Admin, last 90 days):
-// in-person "whose time has passed": held, and with + without recording, never more than those meetings;
-// 1-1: held + client didn't join never more than scheduled
+// ---- DV-13b the dashboard has no Meetings section (removed 25 Dec 2026), both websites, Admin
 {
   const res = []
   for (const site of SITES) {
-    const pg = await openAs(browser, site.base, ROLES.Admin, problems, `${site.tag}-cons`)
+    const pg = await openAs(browser, site.base, ROLES.Admin, problems, `${site.tag}-nomeet`)
     await go(pg, site.base, '/dashboard', 3000)
     res.push(await pg.evaluate((tag) => {
       const D = window.__qa.s['./services/dashboard.js']; const d = D.buildDashboard({ range: 'Last 90 days', from: '', to: '', scope: '' }, { state: 'loading' })
-      const cards = d.sections.flatMap((s) => s.cards || []); const v = (c, k) => cards.find((x) => x.key === c)?.items.find((x) => x.key === k)?.value ?? 0
-      const now = Date.now(); const from = now - 90 * 86400000
-      const past = window.__qa.db.events.filter((e) => (e.meeting?.kind === 'in_person' || e.type === 'In-Person Meeting') && !e.cancelled && e.start >= from && e.end <= now).length
-      return { tag, past, held: v('meetInPerson', 'iHeld'), rec: v('meetInPerson', 'iRec'), noRec: v('meetInPerson', 'iNoRec'), sched: v('meetOne', 'oScheduled'), oHeld: v('meetOne', 'oHeld'), noShow: v('meetOne', 'oNoShow') }
+      return { tag, meetings: d.sections.some((s) => s.key === 'meetings') || d.sections.flatMap((s) => s.cards || []).some((c) => /^meet(Funnel|Quality|Common|One|InPerson|Recordings|Team)$/.test(c.key)), shown: document.querySelectorAll('[data-testid=dash-section-meetings]').length }
     }, site.tag))
     await pg.context().close()
   }
-  const ok = res.every((r) => r.held <= r.past && r.rec + r.noRec <= r.past && r.oHeld + r.noShow <= r.sched)
-  check(results, 'DV-13b meetings cards add up', ok, res.map((r) => `${r.tag}: in-person past ${r.past} ≥ held ${r.held}, ≥ with ${r.rec} + without ${r.noRec}; 1-1 scheduled ${r.sched} ≥ held ${r.oHeld} + didn't join ${r.noShow}`).join(' · '))
+  check(results, 'DV-13b no Meetings section', res.every((r) => !r.meetings && !r.shown), res.map((r) => `${r.tag}: section ${r.meetings || r.shown ? 'still there' : 'gone'}`).join(' · '))
 }
 await browser.close()
 const report = { at: new Date().toISOString(), suite: 'dashboard-v2', results, problems }

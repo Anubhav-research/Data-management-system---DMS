@@ -27,7 +27,7 @@ import BulkMeetView from '@/components/meetings/BulkMeetView.vue'
 const db = useDb(); const route = useRoute(); const router = useRouter()
 const dot = { blue: 'bg-surface-blue-7', violet: 'bg-surface-violet-7', green: 'bg-surface-green-7', orange: 'bg-surface-orange-7', gray: 'bg-surface-gray-7', teal: 'bg-surface-teal-7' }
 // always the same three tabs (10 Dec 2026): Bulk Meet no longer appears and disappears while the meets load; with no meet it says so
-const VIEWS = [{ key: 'all', label: 'All events' }, { key: 'meetings', label: 'Meetings' }, { key: 'bulk', label: 'Bulk Meet' }]
+const VIEWS = [{ key: 'all', label: 'All events' }, { key: 'meetings', label: 'Meetings' }, { key: '1-many', label: '1-Many Meet' }]
 const view = computed({ get: () => (VIEWS.some((v) => v.key === route.query.view) ? route.query.view : 'all'), set: (v) => router.replace({ query: { view: v === 'all' ? undefined : v } }) })
 const visible = () => {
   const ids = visibleUserIds(); const me = db.sessionUserId
@@ -97,10 +97,10 @@ watch(() => route.query.event, (id) => {
       <div class="flex rounded-6 bg-surface-gray-2 p-0.5 text-sm" role="tablist" aria-label="View">
         <button v-for="v in VIEWS" :key="v.key" type="button" role="tab" :aria-selected="view === v.key" class="rounded-4 px-2.5 py-1" :class="view === v.key ? 'bg-surface-base text-ink-gray-9 shadow-sm' : 'text-ink-gray-6 hover:text-ink-gray-8'" :data-testid="`events-view-${v.key}`" @click="view = v.key">{{ v.label }}</button>
       </div>
-      <!-- the Bulk Meet view puts its meet picker here, so the people get the room below (21 Dec 2026) -->
-      <div id="events-view-tools" class="flex min-w-0 flex-1 flex-wrap items-center gap-3" />
+      <!-- the 1-Many Meet view puts its meet picker here (its own line on a phone), so the people get the room below (21 Dec 2026) -->
+      <div id="events-view-tools" class="flex min-w-0 flex-1 basis-full flex-wrap items-center gap-3 sm:basis-0" />
     </div>
-    <BulkMeetView v-if="view === 'bulk'" />
+    <BulkMeetView v-if="view === '1-many'" />
     <template v-else>
     <ListToolbar v-model:search="L.search.value" v-model:quick-values="L.quickValues.value" v-model:advanced="L.advanced.value" v-model:sort="L.sort.value"
       placeholder="Client ID/Name" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="L.refresh" />

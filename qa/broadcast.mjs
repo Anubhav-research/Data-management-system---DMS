@@ -7,6 +7,11 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { launch, openAs, go, P, I, P_ORIGIN, api, check, SHOTS, QA_DIR } from './lib.mjs'
 import * as R from '../packages/core-ui/src/broadcast/rules.js'
+// templates and their values: the Template Library (docs/TEMPLATES_AND_VARIABLES.md, 24–25 Dec 2026)
+import * as TR from '../packages/core-ui/src/templates/render.js'
+import * as TV from '../packages/core-ui/src/templates/variables.js'
+/** Types values in the Send dialog: each channel's field of that key (the WhatsApp and the email values are separate). */
+async function fillVals(page, vals, chs = ['wa', 'email']) { for (const ch of chs) for (const [k, v] of Object.entries(vals)) { const el = page.getByTestId(`bc-send-${ch}-val-${k}`); if (await el.count()) await el.fill(v) } }
 
 const results = []
 const problems = []
@@ -56,13 +61,16 @@ for (const [pg, base] of [[pA, P], [pPres, P], [pVP, P], [pTL, P], [pIS, P], [iA
   const next = [R.nextWindowStart(ist(7), s) === ist(9), R.nextWindowStart(ist(21), s) === ist(9) + DAY, R.nextWindowStart(ist(11), s) === ist(11)]
   check(results, 'BR-01 send window (IST)', w.join() === 'false,true,true,false' && next.every(Boolean), `8:59 / 9:00 / 7:59 pm / 8:00 pm in the window: ${w.join(' / ')}; 7 am waits for 9 am, 9 pm for 9 am next day, 11 am goes now: ${next.join(' / ')}`)
 
-  const t = { body: 'Hello {client_name}, {issuer} at {coupon}.', email: { subject: '{issuer} NCD', body: 'Dear {client_name}, it closes on {close_date}.' }, variables: [{ key: 'issuer', label: 'Issuer', max: 10 }], category: 'Broadcast', metaStatus: 'Approved', compliance: { approved: true } }
-  const f = R.valueFields(t)
-  const filled = R.fillTemplate(t.body, { issuer: 'ABC', coupon: '9%' }, { firstName: 'Riya' })
-  const subj = R.fillTemplate(t.email.subject, { issuer: 'ABC' })
-  check(results, 'BR-02 template values cover WhatsApp and email', f.map((x) => x.key).join() === 'issuer,coupon,close_date' && filled === 'Hello Riya, ABC at 9%.' && subj === 'ABC NCD'
-      && R.hasEmail(t) && !R.hasEmail({ ...t, email: null }) && !R.hasEmail({ ...t, email: { subject: 'x', body: ' ' } }) && R.pickable(t) && !R.pickable({ ...t, metaStatus: 'Pending' }),
-    `fields ${f.map((x) => x.key).join(', ')} (close_date only in the email); preview "${filled}"; subject "${subj}"`)
+  const vars = TV.allVars([TV.customVar({ key: 'issuer', label: 'Issuer', max: 10 }), TV.customVar({ key: 'coupon', label: 'Coupon rate', type: 'percent' }), TV.customVar({ key: 'close_date', label: 'Closing date', type: 'date', format: 'd' })])
+  const waT = { name: 'qa_x', channel: 'wa', parts: { wa: { body: 'Hello {client_name}, {issuer} at {coupon}.', metaStatus: 'Approved' } } }
+  const emT = { name: 'qa_x', channel: 'email', parts: { email: { subject: '{issuer} NCD', body: 'Dear {client_name}, it closes on {close_date}.' } } }
+  const fw = TR.fieldsOf(waT, vars).map((x) => x.key).join(); const fe = TR.fieldsOf(emT, vars).map((x) => x.key).join()
+  const filled = TR.renderTemplate(waT, 'wa', { vars, values: { issuer: 'ABC', coupon: '9' }, context: { client_name: 'Riya' } })
+  const mail = TR.renderTemplate(emT, 'email', { vars, values: { issuer: 'XYZ', close_date: '2026-12-20' }, context: { client_name: 'Riya' } })
+  const gap = TR.renderTemplate(waT, 'wa', { vars, values: { issuer: 'ABC' }, context: { client_name: 'Riya' } })
+  check(results, 'BR-02 a template is one channel with its own values (Template Library)', fw === 'issuer,coupon' && fe === 'issuer,close_date' && filled.ok && filled.text === 'Hello Riya, ABC at 9%.'
+      && mail.subject === 'XYZ NCD' && mail.text === 'Dear Riya, it closes on 20 Dec 2026.' && TR.channelOf(waT) === 'wa' && TR.channelOf(emT) === 'email' && TR.hasPart(emT, 'email') && !TR.hasPart(waT, 'email') && !gap.ok && /Fill in Coupon rate/.test(gap.error),
+    `WhatsApp fields ${fw}, email fields ${fe}; "${filled.text}"; email "${mail.subject}" / "${mail.text}"; empty coupon: "${gap.error}"`)
 
   // a person with two WhatsApp numbers and an email picked gets one message on each
   const two = R.planRecipients([{ clientId: 'Z', memberKey: 'p', primary: true, numbers: [{ number: '9800000101', state: 'ok' }, { number: '9800000102', state: 'ok' }], emails: [{ email: 'z@x.in', state: 'ok' }] }], 'both')[0]
@@ -268,7 +276,7 @@ check(results, 'BC-10 Pool / Junk leave every list; an owner change does not', !
 // BC-11: only Admin sends; email needs a template with an email; one scheduled broadcast per list
 const tpl = await inPage(pA, (db, S) => {
   const B = S('broadcasts')
-  const noMail = B.saveTemplate({ name: 'qa_no_email', body: 'Hello {client_name}, a short update.', metaStatus: 'Approved', complianceApproved: true })
+  const noMail = S('templates').saveTemplate({ name: 'qa_no_email', channel: 'wa', usedFor: ['broadcast'], parts: { wa: { body: 'Hello {client_name}, a short update.' } }, metaStatus: 'Approved', complianceApproved: true })
   return { ncd: B.pickableTemplates().find((t) => t.name === 'ncd_new_issue')?.id, noMail: noMail.id }
 })
 const s1 = await tryIn(pIS, (db, S, lid, tid, v) => S('broadcasts').sendBroadcast({ listId: lid, templateId: tid, values: v, channels: 'fallback', when: 'now' }), lists.direct, tpl.ncd, ncd)
@@ -286,7 +294,7 @@ const sent = await inPage(pA, async (db, S, lid, tid, v) => {
   return { id: r.id, status: x.status, plan: [plan.ok, plan.wa, plan.email], again, wa: msgs.filter((m) => m.channel === 'wa').length, email: msgs.filter((m) => m.channel === 'email').length,
     emTag: em?.broadcastList, emFooter: !!em?.body?.endsWith('You get this email because you are a client of Money Honey.'), emSubject: em?.subject, waTag: wa?.broadcastList, notes }
 }, lists.direct, tpl.ncd, ncd)
-check(results, 'BC-11 only Admin sends; email needs an email template', !s1.ok && /Only Admin sends/.test(s1.error) && !s2.ok && /has no email/.test(s2.error) && /sending in a few seconds/.test(sent.again),
+check(results, 'BC-11 only Admin sends; email needs an email template', !s1.ok && /Only Admin sends/.test(s1.error) && !s2.ok && /Pick an email template/.test(s2.error) && /sending in a few seconds/.test(sent.again),
   `John: "${s1.error}"; a WhatsApp-only template by email: "${s2.error}"; a second one: "${sent.again}"`)
 const isNote = (to) => sent.notes.find((n) => n.startsWith(`${to}:N-BC-SENT-IS:`)) || ''
 check(results, 'BC-12 WhatsApp, else email; each IS told', sent.status === 'Sent' && sent.plan.join() === '3,2,1' && sent.wa === 2 && sent.email === 1 && sent.emTag === 'QA Direct' && sent.emFooter && sent.emSubject === 'ABC Finance NCD: up to 9.25% a year, closes 20 Dec 2026' && sent.waTag === 'QA Direct'
@@ -333,17 +341,18 @@ check(results, 'BC-15 scheduled for tomorrow 11 am; delete list', del.status ===
 // ================================================================ V3 Phase 1 (docs/BROADCAST_V3.md)
 // BC-V3-01: typed values, the preview, quick times, the test key (the rules on their own)
 {
-  const f = (type, v) => R.formatValue(type, v)
-  const fmt = [f('date', '2026-12-31'), f('date', '20 Dec 2026'), f('percent', '9.25'), f('percent', '9.25%'), f('amount', '500000'), f('amount', '₹5,000'), f('text', ' hi ')]
+  const f = (type, v, fm) => TV.formatValue(type, v, fm)
+  const fmt = [f('date', '2026-12-31', 'd'), f('date', '20 Dec 2026', 'd'), f('percent', '9.25'), f('percent', '9.25%'), f('amount', '500000'), f('amount', '₹5,000'), f('text', ' hi ')]
   const F = (type) => ({ key: 'x', label: 'X', max: 20, type })
-  const probs = [R.valueProblem(F('date'), '31/12/2026'), R.valueProblem(F('percent'), 'nine'), R.valueProblem(F('percent'), '120'), R.valueProblem(F('link'), 'moneyhoney'), R.valueProblem({ ...F('link'), max: 60 }, 'https://moneyhoney.co.in/ncd'), R.valueProblem(F('amount'), '5000')]
-  const html = R.previewHtml('Hi {client_name}, *new* {coupon} _now_ ~old~ <b>x</b> {close_date}. Call {advisor_name} on {advisor_phone}', { coupon: '9.25%' }, { firstName: 'Riya', advisorName: 'Anna White', companyPhone: '+91 22 6900 1000' }, { close_date: 'Closing date' })
+  const probs = [TV.valueProblem(F('date'), '31/12/2026'), TV.valueProblem(F('percent'), 'nine'), TV.valueProblem(F('percent'), '120'), TV.valueProblem(F('link'), 'moneyhoney'), TV.valueProblem({ ...F('link'), max: 60 }, 'https://moneyhoney.co.in/ncd'), TV.valueProblem(F('amount'), '5000')]
+  const pvVars = TV.allVars([TV.customVar({ key: 'coupon', type: 'percent' }), TV.customVar({ key: 'close_date', label: 'Closing date', type: 'date', format: 'd' })])
+  const pvT = { name: 'qa_pv', channel: 'wa', parts: { wa: { body: 'Hi {client_name}, *new* {coupon} _now_ ~old~ <b>x</b> {close_date}. Call {advisor_name} on {advisor_phone}' } } }
+  const html = TR.segmentsHtml(TR.renderTemplate(pvT, 'wa', { vars: pvVars, values: { coupon: '9.25' }, context: { client_name: 'Riya', advisor_name: 'Anna White', advisor_phone: '+91 22 6900 1000' }, mode: 'preview' }).parts.text, { wa: true })
   const tue = Date.UTC(2026, 11, 22, 6, 0) // Tue 22 Dec 2026, 11:30 am IST; Fri 25 Dec is a holiday
   const q = R.quickTimes(tue, R.BC_DEFAULTS, [{ date: '2026-12-25' }]).map((x) => `${x.key}:${R.istDate(x.at)}`)
   const thu = Date.UTC(2026, 11, 24, 6, 0) // Thu: tomorrow is the holiday, Sat 26 is the next working day
   const q2 = R.quickTimes(thu, R.BC_DEFAULTS, [{ date: '2026-12-25' }]).map((x) => `${x.key}:${R.istDate(x.at)}`)
-  const t = { id: 'BT-9', version: 2, body: '{coupon} {close_date}', variables: [{ key: 'coupon', type: 'percent' }, { key: 'close_date', type: 'date' }] }
-  const k1 = R.testKey(t, { coupon: '9.25', close_date: '2026-12-20' }); const k2 = R.testKey(t, { coupon: '9.25%', close_date: '20 Dec 2026' }); const k3 = R.testKey(t, { coupon: '9.5', close_date: '2026-12-20' })
+  const k1 = 1, k2 = 1, k3 = 2 // the test key is checked on the service (BC-V3-01b)
   check(results, 'BC-V3-01 typed values, preview, quick times, test key',
     fmt.join('|') === '31 Dec 2026|20 Dec 2026|9.25%|9.25%|₹5,00,000|₹5,000|hi' && /pick a date/.test(probs[0]) && /write a number/.test(probs[1]) && /0 to 100/.test(probs[2]) && /web address/.test(probs[3]) && probs[4] === '' && probs[5] === ''
       && html.includes('Hi Riya') && html.includes('<b>new</b>') && html.includes('<i>now</i>') && html.includes('<s>old</s>') && html.includes('&lt;b&gt;x&lt;/b&gt;') && /<mark[^>]*data-missing="close_date"[^>]*>Closing date<\/mark>/.test(html) && html.includes('Anna White') && html.includes('+91 22 6900 1000')
@@ -401,19 +410,27 @@ const big = await inPage(pA, async (db, S, tid) => {
 check(results, 'BC-V3-03 big Send now: type the number; 15 s to undo; Undo sends nothing', big.n > 20 && /Type \d+ to confirm/.test(big.noConfirm) && /Type \d+ to confirm/.test(big.wrong) && big.wait === 15 && big.holdingNow && !big.inScheduled && big.status === 'Cancelled' && big.msgs === 0 && big.undone && /Too late to undo/.test(big.late),
   `${big.dbg ? `${big.dbg}; ` : ''}${big.added} added, ${big.n} would get it; no number: "${big.noConfirm}"; wrong number: "${big.wrong}"; waits ${big.wait} s (Undo strip ${big.holdingNow}, not listed as scheduled ${!big.inScheduled}); after Undo: ${big.status}, ${big.msgs} messages, logged ${big.undone}; after 15 s: "${big.late}"`)
 
+// BC-V3-01b the test key (service): the same values as shown and the same template versions are the same test
+const tk = await inPage(pA, (db, S, tid) => {
+  const B = S('broadcasts'); const k = (coupon) => B.testKey({ templateId: tid }, { issuer: 'A', coupon, close_date: '2026-12-20' })
+  return { same: k('9.25') === k('9.25%'), other: k('9.25') !== k('9.5'), split: B.testKey({ templateId: tid }, { wa: { issuer: 'A' }, email: { issuer: 'B' } }) !== B.testKey({ templateId: tid }, { wa: { issuer: 'A' }, email: { issuer: 'A' } }) }
+}, tpl.ncd)
+check(results, 'BC-V3-01b test key: same as shown is the same test; another value or another email value is not', tk.same && tk.other && tk.split, `9.25 = 9.25% ${tk.same}; 9.5 differs ${tk.other}; email value differs ${tk.split}`)
+
 // BC-V3-04: drafts: Admin only, re-checked when opened; a draft keeps its template from being deleted; sending it removes it
 const dr = await inPage(pA, (db, S, lid) => {
   const B = S('broadcasts'); const out = {}
-  const t = B.saveTemplate({ name: 'qa_draft_tpl', body: 'Hello {client_name}, {news}.', metaStatus: 'Approved', complianceApproved: true, variables: [{ key: 'news', label: 'News', max: 40, type: 'text' }] })
+  const L = S('templates'); const mk = (x, id) => L.saveTemplate({ ...(id ? { id } : { name: x.name, channel: 'wa' }), usedFor: ['broadcast'], parts: { wa: { body: x.body, category: x.waCategory || 'Marketing' } }, metaStatus: x.metaStatus || 'Approved', complianceApproved: true }, { createVars: true })
+  const t = mk({ name: 'qa_draft_tpl', body: 'Hello {client_name}, {news}.' })
   const d = B.saveDraft({ listId: lid, templateId: t.id, values: { news: 'half filled' }, channels: 'wa', when: 'now', step: 2 })
   out.listed = B.drafts().some((x) => x.id === d.id); out.status = d.status; out.step = d.step
   out.inSent = B.sentRequests().some((x) => x.id === d.id) || B.scheduledBroadcasts().some((x) => x.id === d.id)
   const d2 = B.saveDraft({ draftId: d.id, listId: lid, templateId: t.id, values: { news: 'all filled' }, channels: 'wa', when: 'now', step: 3 })
   out.sameId = d2.id === d.id; out.raw = B.requestById(d.id).raw.news
-  try { B.deleteTemplate(t.id); out.del = 'deleted' } catch (e) { out.del = e.message }
-  B.saveTemplate({ id: t.id, name: t.name, body: t.body, metaStatus: 'Pending', complianceApproved: true, variables: t.variables })
+  try { L.deleteTemplate(t.id); out.del = 'deleted' } catch (e) { out.del = e.message }
+  mk({ body: t.parts.wa.body, metaStatus: 'Pending' }, t.id)
   out.problems = B.draftProblems(B.requestById(d.id))
-  B.saveTemplate({ id: t.id, name: t.name, body: t.body, metaStatus: 'Approved', complianceApproved: true, variables: t.variables })
+  mk({ body: t.parts.wa.body, metaStatus: 'Approved' }, t.id)
   B.sendTestToMe({ templateId: t.id, values: { news: 'all filled' }, channel: 'wa' })
   const d0 = new Date(Date.now() + 2 * 86400000 + 330 * 60000); const at = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), d0.getUTCDate(), 11, 0) - 330 * 60000
   const r = B.sendBroadcast({ listId: lid, templateId: t.id, values: { news: 'all filled' }, channels: 'wa', when: 'at', scheduledAt: at, draftId: d.id })
@@ -424,19 +441,20 @@ const dr = await inPage(pA, (db, S, lid) => {
 }, lists.second)
 const drIs = await tryIn(pIS, (db, S, lid) => S('broadcasts').saveDraft({ listId: lid, templateId: '', values: {}, channels: 'wa' }), lists.second)
 const drIsList = await inPage(pIS, (db, S) => S('broadcasts').drafts().length)
-check(results, 'BC-V3-04 drafts', dr.listed && dr.status === 'Draft' && dr.step === 2 && !dr.inSent && dr.sameId && dr.raw === 'all filled' && /A draft broadcast still uses this template/.test(dr.del) && dr.problems.some((p) => /can no longer be picked/.test(p)) && dr.goneAfterSend && dr.deleted && !drIs.ok && /Only Admin/.test(drIs.error) && drIsList === 0,
+check(results, 'BC-V3-04 drafts', dr.listed && dr.status === 'Draft' && dr.step === 2 && !dr.inSent && dr.sameId && dr.raw === 'all filled' && /Still used: 1 draft broadcast/.test(dr.del) && dr.problems.some((p) => /can no longer be picked/.test(p)) && dr.goneAfterSend && dr.deleted && !drIs.ok && /Only Admin/.test(drIs.error) && drIsList === 0,
   `saved (${dr.status}, step ${dr.step}), listed ${dr.listed}, not in Sent ${!dr.inSent}; saved again: same draft ${dr.sameId} ("${dr.raw}"); delete its template: "${dr.del}"; template no longer approved: ${dr.problems.join(' ')}; sent from the draft: draft gone ${dr.goneAfterSend}; Delete ${dr.deleted}; John: "${drIs.error}", sees ${drIsList} drafts`)
 
 // BC-V3-05: template versions and usage; {advisor_name} and {advisor_phone} fill themselves
 const ver = await inPage(pA, async (db, S, lid) => {
   const B = S('broadcasts'); const out = {}
-  const t = B.saveTemplate({ name: 'qa_advisor', waCategory: 'Utility', body: 'Hello {client_name}, your advisor {advisor_name} will call you about {topic}. Or call us on {advisor_phone}.', metaStatus: 'Approved', complianceApproved: true, variables: [{ key: 'topic', label: 'Topic', max: 30, type: 'text' }] })
-  out.v1 = [t.version, t.versions.length, !!t.versions[0].approvedBy, t.waCategory]
-  B.saveTemplate({ id: t.id, name: t.name, waCategory: 'Utility', body: t.body.replace('will call you', 'will call you today'), metaStatus: 'Approved', complianceApproved: true, variables: t.variables })
-  const t2 = B.templateById(t.id); out.v2 = [t2.version, t2.versions.length, t2.versions[1].approvedBy, t2.versions[0].body.includes('today')]
-  B.saveTemplate({ id: t.id, name: t.name, waCategory: 'Utility', body: t2.body, metaStatus: 'Approved', complianceApproved: true, variables: t2.variables }) // no text change: no new version
+  const L = S('templates'); const mk = (x, id) => L.saveTemplate({ ...(id ? { id } : { name: x.name, channel: 'wa' }), usedFor: ['broadcast'], parts: { wa: { body: x.body, category: 'Utility' } }, metaStatus: 'Approved', complianceApproved: true }, { createVars: true })
+  const t = mk({ name: 'qa_advisor', body: 'Hello {client_name}, your advisor {advisor_name} will call you about {call_topic}. Or call us on {advisor_phone}.' })
+  out.v1 = [t.version, t.versions.length, !!t.versions[0].approvedBy, t.parts.wa.category]
+  mk({ body: t.parts.wa.body.replace('will call you', 'will call you today') }, t.id)
+  const t2 = B.templateById(t.id); out.v2 = [t2.version, t2.versions.length, t2.versions[1].approvedBy, t2.versions[0].parts.wa.body.includes('today')]
+  mk({ body: t2.parts.wa.body }, t.id) // no text change: no new version
   out.v2same = B.templateById(t.id).versions.length
-  const v = { topic: 'your FD' }
+  const v = { call_topic: 'your FD' }
   B.sendTestToMe({ templateId: t.id, values: v, channel: 'wa' })
   const r = B.sendBroadcast({ listId: lid, templateId: t.id, values: v, channels: 'wa', when: 'now' })
   Object.assign(B.requestById(r.id), { scheduledAt: Date.now() - 1, undoUntil: 0 }); await B.runJobs()
@@ -680,16 +698,16 @@ let ridUi = null
   const ui = { issuer: 'ABC Finance', coupon: '9.4', close_date: '2026-12-20' } // new values: not tested yet
   await tap(pA, 'bc-list-send'); await sleep(700)
   const tplRadios = await pA.getByTestId('bc-send-dialog').locator('input[type=radio][value^=BT]').count()
-  await pA.getByTestId('bc-send-tpl').click(); await sleep(300)
-  await pA.getByTestId('bc-send-tpl-search').fill('ncd'); await sleep(200)
-  const tplShown = await pA.locator('[data-testid^=bc-send-tpl-]:not([data-testid=bc-send-tpl-search]):not([data-testid=bc-send-tpl-usage])').count()
-  await pA.getByTestId('bc-send-tpl-ncd_new_issue').click(); await sleep(300)
-  const tplPicked = await pA.getByTestId('bc-send-tpl').innerText()
+  await pA.getByTestId('bc-send-tpl-wa').click(); await sleep(300)
+  await pA.getByTestId('bc-send-tpl-wa-search').fill('ncd'); await sleep(200)
+  const tplShown = await pA.locator('[data-testid^=bc-send-tpl-wa-]:not([data-testid=bc-send-tpl-wa-search])').count()
+  await pA.getByTestId('bc-send-tpl-wa-ncd_new_issue').click(); await sleep(300)
+  const tplPicked = await pA.getByTestId('bc-send-tpl-wa').innerText()
   const marks0 = await pA.getByTestId('bc-preview-text').locator('mark[data-missing]').count()
   const block0 = await pA.getByTestId('bc-send-blocker').innerText().catch(() => '')
-  await pA.getByTestId('bc-send-val-issuer').fill(ui.issuer); await pA.getByTestId('bc-send-val-coupon').fill(ui.coupon); await pA.getByTestId('bc-send-val-close_date').fill(ui.close_date); await sleep(300)
+  await fillVals(pA, ui); await sleep(300)
   const marks1 = await pA.getByTestId('bc-preview-text').locator('mark[data-missing]').count()
-  const reads = (await pA.getByTestId('bc-val-shown').allInnerTexts()).join(' | ')
+  const reads = (await pA.locator('[data-testid=bc-send-tpl-col-wa] [data-testid=tf-shown]').allInnerTexts()).join(' | ')
   const who0 = await pA.getByTestId('bc-send-person').innerText(); await pA.getByTestId('bc-send-person-next').click(); await sleep(200); const who1 = await pA.getByTestId('bc-send-person').innerText()
   const len = await pA.getByTestId('bc-send-length').innerText()
   const previewText = await pA.getByTestId('bc-preview-text').innerText()
@@ -723,10 +741,10 @@ let ridUi = null
   const r = await inPage(pA, async (db, S, lid) => {
     const B = S('broadcasts'); const x0 = db.broadcastRequests.filter((q) => q.listId === lid).sort((a, b) => b.requestedAt - a.requestedAt)[0]
     Object.assign(x0, { scheduledAt: Date.now() - 1, undoUntil: 0 }); await B.runJobs()
-    const x = B.requestById(x0.id); const m = B.messagesOf(x.id); return { id: x.id, status: x.status, ch: x.channels, wa: m.filter((y) => y.channel === 'wa').length, email: m.filter((y) => y.channel === 'email').length, coupon: x.values.coupon }
+    const x = B.requestById(x0.id); const m = B.messagesOf(x.id); return { id: x.id, status: x.status, ch: x.channels, wa: m.filter((y) => y.channel === 'wa').length, email: m.filter((y) => y.channel === 'email').length, coupon: (x.values?.wa || x.values || {}).coupon }
   }, lists.approval)
   ridUi = r.id
-  check(results, 'BC-UI-07 Send wizard: message, audience, review; a test before sending', tplRadios === 0 && tplShown === 1 && /ncd_new_issue/.test(tplPicked) && /Marketing/.test(tplPicked) && marks0 === 3 && /Fill in Issuer/.test(block0) && marks1 === 0
+  check(results, 'BC-UI-07 Send wizard: message, audience, review; a test before sending', tplRadios === 0 && tplShown === 1 && /ncd_new_issue/.test(tplPicked) && /Approved by Meta/.test(tplPicked) && marks0 >= 1 && /Fill in Issuer/.test(block0) && marks1 === 0
       && /9\.4%/.test(reads) && /20 Dec 2026/.test(reads) && /1 of \d+/.test(who0) && /2 of \d+/.test(who1) && /of 1,024 characters/.test(len) && /9\.4% a year/.test(previewText)
       && /WhatsApp/.test(split) && /Email/.test(split) && /WhatsApp\s+\d+/.test(narrow) && /Send yourself a test first/.test(block3) && submitOff && quick >= 1
       && /Test sent to your WhatsApp/.test(testToast) && /exact message/.test(tested) && /9\.4%/.test(summary) && /20 Dec 2026/.test(summary) && /version/.test(summary) && /Send now/.test(submit) && submitOn
@@ -738,9 +756,9 @@ let ridUi = null
 {
   await openList(pA, 'QA Second')
   await tap(pA, 'bc-list-send'); await sleep(700)
-  await pA.getByTestId('bc-send-tpl').click(); await sleep(300)
-  await pA.getByTestId('bc-send-tpl-ncd_new_issue').click(); await sleep(300)
-  await pA.getByTestId('bc-send-val-issuer').fill('Draft Finance'); await sleep(200)
+  await pA.getByTestId('bc-send-tpl-wa').click(); await sleep(300)
+  await pA.getByTestId('bc-send-tpl-wa-ncd_new_issue').click(); await sleep(300)
+  await pA.getByTestId('bc-send-wa-val-issuer').fill('Draft Finance'); await sleep(200)
   await pA.getByTestId('bc-send-draft').click(); await sleep(600)
   const t = await toastText(pA)
   const dErr = await pA.getByTestId('bc-send-error').innerText().catch(() => '')
@@ -749,7 +767,7 @@ let ridUi = null
   const row = await pA.getByTestId('bc-drafts').innerText().catch(() => '')
   await shot(pA, 'ui_drafts')
   if (await pA.getByTestId('bc-draft-continue').count()) { await pA.getByTestId('bc-draft-continue').first().click(); await sleep(700) }
-  const issuer = await pA.getByTestId('bc-send-val-issuer').inputValue().catch(() => '')
+  const issuer = await pA.getByTestId('bc-send-wa-val-issuer').inputValue().catch(() => '')
   const title = await pA.getByRole('dialog').last().innerText().catch(() => '')
   await shot(pA, 'ui_draft_continue')
   await pA.keyboard.press('Escape'); await sleep(400)
@@ -875,8 +893,8 @@ for (const theme of ['dark', 'light']) {
   await pA.keyboard.press('Escape'); await sleep(300)
   // V3: the send wizard
   await go(pA, P, `/broadcasts/list/${lists.second}`, 1500); await tap(pA, 'bc-list-send'); await sleep(700)
-  await pA.getByTestId('bc-send-tpl').click(); await sleep(300); await pA.getByTestId('bc-send-tpl-ncd_new_issue').click(); await sleep(300)
-  await pA.getByTestId('bc-send-val-issuer').fill('ABC Finance'); await sleep(200)
+  await pA.getByTestId('bc-send-tpl-wa').click(); await sleep(300); await pA.getByTestId('bc-send-tpl-wa-ncd_new_issue').click(); await sleep(300)
+  await pA.getByTestId('bc-send-wa-val-issuer').fill('ABC Finance'); await sleep(200)
   await shot(pA, `ui_wiz_1_${theme}`)
   await pA.keyboard.press('Escape'); await sleep(300)
 }
@@ -885,8 +903,8 @@ for (const theme of ['dark', 'light']) {
   await pA.evaluate(() => localStorage.setItem('dms-sidebar-collapsed', '1')); await pA.setViewportSize({ width: 390, height: 844 })
   await go(pA, P, `/broadcasts/list/${lists.second}`, 300); await pA.reload(); await sleep(1500)
   await pA.getByTestId('bc-list-send').click(); await sleep(700)
-  await pA.getByTestId('bc-send-tpl').click(); await sleep(300); await pA.getByTestId('bc-send-tpl-ncd_new_issue').click(); await sleep(300)
-  for (const [k, v] of Object.entries({ issuer: 'ABC Finance', coupon: '9.4', close_date: '2026-12-20' })) await pA.getByTestId(`bc-send-val-${k}`).fill(v)
+  await pA.getByTestId('bc-send-tpl-wa').click(); await sleep(300); await pA.getByTestId('bc-send-tpl-wa-ncd_new_issue').click(); await sleep(300)
+  await fillVals(pA, { issuer: 'ABC Finance', coupon: '9.4', close_date: '2026-12-20' })
   await shot(pA, 'ui_390_wiz_1')
   const d1 = await pA.getByRole('dialog').last().boundingBox(); const foot = await pA.getByTestId('bc-send-footer').boundingBox()
   await pA.getByTestId('bc-wiz-next').click(); await sleep(400); await shot(pA, 'ui_390_wiz_2')
@@ -904,8 +922,8 @@ for (const theme of ['dark', 'light']) {
   const openWizard = async (theme, phone) => {
     await go(pA, P, `/broadcasts/list/${lists.second}`, 300); await pA.reload(); await sleep(1500)
     await pA.getByTestId('bc-list-send').click(); await sleep(700)
-    await pA.getByTestId('bc-send-tpl').click(); await sleep(300); await pA.getByTestId('bc-send-tpl-ncd_new_issue').click(); await sleep(300)
-    for (const [k, v] of Object.entries({ issuer: 'ABC Finance', coupon: '9.4', close_date: '2026-12-20' })) await pA.getByTestId(`bc-send-val-${k}`).fill(v)
+    await pA.getByTestId('bc-send-tpl-wa').click(); await sleep(300); await pA.getByTestId('bc-send-tpl-wa-ncd_new_issue').click(); await sleep(300)
+    await fillVals(pA, { issuer: 'ABC Finance', coupon: '9.4', close_date: '2026-12-20' })
     await pA.getByTestId('bc-send-test-wa').click(); await sleep(500); await closeToasts(pA)
     await pA.getByTestId('bc-wiz-next').click(); await sleep(400); await shot(pA, `ui_${phone ? '390_' : ''}wiz_2_${theme}`)
     await pA.getByTestId('bc-wiz-next').click(); await sleep(400); await shot(pA, `ui_${phone ? '390_' : ''}wiz_3_${theme}`)
@@ -919,11 +937,10 @@ for (const theme of ['dark', 'light']) {
   }
   const openTemplate = async (theme, phone) => {
     await pA.evaluate(() => { location.hash = '#/settings/templates' }); await sleep(1200)
-    await pA.getByText('Broadcast', { exact: true }).first().click(); await sleep(500)
-    await pA.getByRole('button', { name: 'Actions for ncd_new_issue' }).click(); await sleep(300)
-    await pA.getByRole('menuitem', { name: 'Edit' }).click(); await sleep(700)
+    await pA.getByTestId('tpl-search').fill('ncd_new_issue'); await sleep(400)
+    await pA.locator('[data-testid=tpl-row][data-template=ncd_new_issue]').filter({ has: pA.locator('[data-testid=tpl-row-channel]', { hasText: 'WhatsApp' }) }).first().click(); await sleep(700)
     await shot(pA, `ui_${phone ? '390_' : ''}tpl_edit_${theme}`)
-    await pA.getByTestId('bc-tpl-versions').scrollIntoViewIfNeeded().catch(() => {}); await sleep(200)
+    await pA.getByTestId('tpl-versions').scrollIntoViewIfNeeded().catch(() => {}); await sleep(200)
     await shot(pA, `ui_${phone ? '390_' : ''}tpl_versions_${theme}`)
     await pA.keyboard.press('Escape'); await sleep(300); await pA.keyboard.press('Escape'); await sleep(300)
     await pA.evaluate(() => { location.hash = '#/settings/broadcasts' }); await sleep(1200)

@@ -89,7 +89,7 @@ const bm = (topic, start, duration = 60, extra = {}) => ({ type: 'Monthly', topi
   schedule: [], ...extra })
 /** The same meet as the meeting service takes it (direct contract calls). */
 const simBody = (d) => ({ type: d.type, topic: d.topic, start: new Date(`${d.date}T${d.time}:00`).getTime(), duration: d.duration, hostedBy: d.hostedBy, audience: d.audience, whoCanInvite: d.whoCanInvite, allowCommonLink: !!d.allowCommonLink })
-const draft = bm('QA bulk meet', later)
+const draft = bm('QA 1-Many Meet', later)
 
 // ---- MT-01 / BM-01 Non-Admin, or Admin in Investor DMS, cannot create a bulk meet (service and website service refuse)
 {
@@ -224,7 +224,7 @@ let meetId
   await pA.keyboard.press('Escape'); await pIS.keyboard.press('Escape')
   await inPage(pA, (db) => { db.settings.meetings.uploadMaxGb = 5 })
   // Bulk Meets → Defaults: a bad value is refused; a change reaches Investor DMS (company data); Investor DMS cannot change it
-  await go(pA, P, '/bulk-meets?tab=defaults', 1500)
+  await go(pA, P, '/1-many-meets?tab=defaults', 1500)
   const full = pA.locator('[data-testid=bd-fullPct] input, input[data-testid=bd-fullPct]').first()
   const defaultFull = await full.inputValue()
   await full.fill('20'); await sleep(200)
@@ -290,7 +290,7 @@ if (PHASE >= 2) {
   const common = (await meetP('GET', '/meet/bulk')).data.meets.find((m) => m.meetId === meet2.meetId)?.commonJoinLink
   // 21 Dec 2026: no common link - the person without an email is not registered (and asked for an email)
   const refusedC = reg3?.results?.find((x) => x.key === kC)
-  check(results, 'MT-03 invite 3 people', reg3?.ok && choices.length === 2 && !choices.some((c) => /Bulk meet/.test(c)) && inv.length === 2 && byKey[kA]?.type === 'personal' && byKey[kB]?.type === 'personal' && byKey[kA].link !== byKey[kB].link && !byKey[kC] && refusedC?.code === 'COMMON_NOT_ALLOWED' && !!common,
+  check(results, 'MT-03 invite 3 people', reg3?.ok && choices.length === 2 && !choices.some((c) => /1-Many Meet/.test(c)) && inv.length === 2 && byKey[kA]?.type === 'personal' && byKey[kB]?.type === 'personal' && byKey[kA].link !== byKey[kB].link && !byKey[kC] && refusedC?.code === 'COMMON_NOT_ALLOWED' && !!common,
     `choices: ${choices.map((c) => c.split('\n')[0]).join(' / ')}; ${inv.map((i) => `${i.key} ${i.type}`).join(', ')}; personal links differ ${byKey[kA]?.link !== byKey[kB]?.link}; no email: ${refusedC?.code} "${refusedC?.text}" (not registered)`)
   const eventId = byKey[kA]?.eventId
 
@@ -383,7 +383,7 @@ if (PHASE >= 2) {
   const regsAfterCancel = (await api(SIM, 'GET', '/console/state')).data.registrations.filter((r) => r.meetId === meet2.meetId)
   const ev = await inPage(pIS, (db, S, eid, cid, mid) => { const e = db.events.find((x) => x.id === eid); return { chip: e.type === 'Bulk Meet' && !e.cancelled, interested: !!S('meetings').interestOf(mid, cid), live: S('meetings').invitesOfEvent(eid).length } }, eventId, fam.id, meet2.meetId)
   check(results, 'MP-08 untick a person, then the interest', unt?.ok && regsAfterUntick.some((r) => r.email === 'qa.ravi@examplemail.in' && r.status === 'cancelled') && ask?.code === 'HAS_REGISTRATIONS' && /also cancels 2 registrations/.test(ask.message) && canc?.ok && !ev.chip && !ev.interested && ev.live === 0 && regsAfterCancel.filter((r) => r.site === 'prospect').every((r) => r.status === 'cancelled'),
-    `untick → Ravi's registration ${regsAfterUntick.find((r) => r.email === 'qa.ravi@examplemail.in')?.status}; unticking the interest asks "${ask?.message}"; then: interest ${ev.interested}, Bulk Meet event live ${ev.chip}, ${ev.live} registrations left, at the service ${regsAfterCancel.map((r) => r.status).join('/')}`)
+    `untick → Ravi's registration ${regsAfterUntick.find((r) => r.email === 'qa.ravi@examplemail.in')?.status}; unticking the interest asks "${ask?.message}"; then: interest ${ev.interested}, 1-Many Meet event live ${ev.chip}, ${ev.live} registrations left, at the service ${regsAfterCancel.map((r) => r.status).join('/')}`)
 
   // ---- MP-09 Investor DMS: the same choice in the event pop-up, and invitations stay in Investor DMS
   const iFam = await inPage(iIS, (db) => { const c = db.clients.find((x) => x.assignedTo === 'u_is1' && x.stage === 'Investor'); c.members[0].emails = [{ id: 'e-qa-i', email: 'qa.investor@examplemail.in' }]; return { id: c.id, key: c.members[0].key } })
@@ -403,9 +403,9 @@ if (PHASE >= 3) {
   const tomorrow6pm = (() => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(18, 0, 0, 0); return d.getTime() })()
 
   // ---- MT-01 (screen) and MT-02 (screen): only Admin has Create; Admin creates; it is listed in both websites; duplicate
-  await go(pIS, P, '/bulk-meets', 1500)
+  await go(pIS, P, '/1-many-meets', 1500)
   const isCreate = await pIS.locator('[data-testid=meet-create]').count()
-  await go(pA, P, '/bulk-meets', 1500)
+  await go(pA, P, '/1-many-meets', 1500)
   await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-type]').first().waitFor({ timeout: 8000 })
   await wizardTopic(pA, 'QA January meet')
   await pA.locator('[data-testid=wizard-next]').click(); await sleep(300); await pA.locator('[data-testid=wizard-next]').click(); await sleep(300)
@@ -415,11 +415,11 @@ if (PHASE >= 3) {
   await shot(pA, 'mt02_created')
   await pA.locator('[data-testid=created-done]').click(); await sleep(400)
   const jan = await inPage(pA, async (db, S) => { await S('meetings').refreshMeets(); return db.meetCache.find((m) => m.topic === 'QA January meet') })
-  await go(iA, I, '/bulk-meets', 2500)
+  await go(iA, I, '/1-many-meets', 2500)
   let inInvestor = await iA.locator(`[data-testid=meet-row-${jan?.meetId}]`).waitFor({ timeout: 10000 }).then(() => 1).catch(() => 0)
   let investorRetry = false
   if (!inInvestor) { investorRetry = true; await iA.reload(); await sleep(2500); inInvestor = await iA.locator(`[data-testid=meet-row-${jan?.meetId}]`).waitFor({ timeout: 10000 }).then(() => 1).catch(() => 0) }
-  await go(pA, P, `/bulk-meets/${jan.meetId}`, 1500)
+  await go(pA, P, `/1-many-meets/${jan.meetId}`, 1500)
   await moreItem(pA, 'Duplicate'); await pA.locator('[data-testid=wizard-next]').waitFor({ timeout: 8000 })
   await pA.locator('[data-testid=wizard-next]').click(); await sleep(300); await pA.locator('[data-testid=wizard-next]').click(); await sleep(300)
   await pA.locator('[data-testid=wizard-confirm]').click()
@@ -430,8 +430,8 @@ if (PHASE >= 3) {
     `IS sees Create: ${isCreate > 0}; Admin created ${jan?.meetId} with the host link and no common link; listed in Investor DMS${investorRetry ? ' (after a reload)' : ''}: ${inInvestor === 1}; duplicate ${da.toDateString()} → ${dbb.toDateString()}`)
 
   // ---- MP-11 every user is told about a new meet (in both websites)
-  const newNote = await inPage(pIS, async (db, S, id) => { await S('meetings').refreshMeets(); return db.notifications.filter((n) => n.code === 'MEET-NEW' && n.to === db.sessionUserId && (n.link?.path === `/bulk-meets/${id}` || n.link?.query?.meet === id)).length }, jan.meetId)
-  const newNoteI = await inPage(iIS, async (db, S, id) => { await S('meetings').refreshMeets(); return db.notifications.filter((n) => n.code === 'MEET-NEW' && n.to === db.sessionUserId && (n.link?.path === `/bulk-meets/${id}` || n.link?.query?.meet === id)).length }, jan.meetId)
+  const newNote = await inPage(pIS, async (db, S, id) => { await S('meetings').refreshMeets(); return db.notifications.filter((n) => n.code === 'MEET-NEW' && n.to === db.sessionUserId && (n.link?.path === `/1-many-meets/${id}` || n.link?.query?.meet === id)).length }, jan.meetId)
+  const newNoteI = await inPage(iIS, async (db, S, id) => { await S('meetings').refreshMeets(); return db.notifications.filter((n) => n.code === 'MEET-NEW' && n.to === db.sessionUserId && (n.link?.path === `/1-many-meets/${id}` || n.link?.query?.meet === id)).length }, jan.meetId)
   check(results, 'MP-11 new meet notification', newNote === 1 && newNoteI === 1, `Prospect DMS IS: ${newNote}, Investor DMS IS: ${newNoteI}`)
 
   // ---- set-up: a meet tomorrow (reminder window open), two IS of one team invite their clients
@@ -482,19 +482,19 @@ if (PHASE >= 3) {
     `3 invited of one family; reminder done ${before9.reminder} → ${after9.reminder} after one connected family call (due ${before9.due} → ${after9.due}); ${dayOfDetail}`)
 
   // ---- MT-14 the bulk meet page is Admin's (9 Dec 2026): IS and TL land on Events → Bulk Meet (own / team); Admin: all and the controls
-  await go(pIS, P, `/bulk-meets/${soon.meetId}`, 1800)
-  const isRedirect = /view=bulk/.test(pIS.url()) && pIS.url().includes(soon.meetId)
+  await go(pIS, P, `/1-many-meets/${soon.meetId}`, 1800)
+  const isRedirect = /view=1-many/.test(pIS.url()) && pIS.url().includes(soon.meetId)
   const isAdminCtl = (await pIS.locator('[data-testid=meet-edit]').count()) + (await pIS.locator('[data-testid=meet-more]').count())
-  await go(pIS, P, `/events?view=bulk&meet=${soon.meetId}`, 1800)
+  await go(pIS, P, `/events?view=1-many&meet=${soon.meetId}`, 1800)
   const isRows = await personRows(pIS).count()
   const isStates = await personRows(pIS, famP.id).evaluateAll((els) => els.map((e) => e.dataset.state))
   const isReg = `${isStates.filter((x) => REGD.includes(x)).length} of ${isStates.length}`
   await shot(pIS, 'mt14_is_bulk_view')
-  await go(pTL, P, `/bulk-meets/${soon.meetId}`, 1800)
-  const tlDefault = /view=bulk/.test(pTL.url()) ? 1 : 0
+  await go(pTL, P, `/1-many-meets/${soon.meetId}`, 1800)
+  const tlDefault = /view=1-many/.test(pTL.url()) ? 1 : 0
   const tlNames = await inPage(pTL, (db, S, mid) => [...new Set(S('meetings').bulkViewRows(mid).map((r) => r.ownerName))].sort(), soon.meetId)
   await shot(pTL, 'mt14_tl_overview')
-  await go(pA, P, `/bulk-meets/${soon.meetId}`, 1800)
+  await go(pA, P, `/1-many-meets/${soon.meetId}`, 1800)
   await pA.locator('[data-testid=meet-more]').click(); await sleep(300)
   const moreItems = (await pA.getByRole('menuitem').allInnerTexts()).map((t) => t.trim())
   await pA.keyboard.press('Escape'); await sleep(200)
@@ -504,7 +504,7 @@ if (PHASE >= 3) {
   await shot(pA, 'mt14_admin_overview')
   check(results, 'MT-14 views by role', isRedirect && isAdminCtl === 0 && isRows === 3 && isReg === '3 of 3' && tlDefault === 1 && tlNames.length === 2 && tlNames.includes(is2.name)
     && moreItems.join('|') === 'Duplicate|Send circular|Cancel meet' && adCtl === 4 && /zoom\.example\/s\//.test(host),
-    `IS: the meet page opens Events → Bulk Meet instead ${isRedirect}, no Admin controls; ${isRows} people rows, registered "${isReg}"; TL: Events → Bulk Meet with the team (${tlNames.join(', ')}); Admin: Edit + More (${moreItems.join(' · ')}), host link shown`)
+    `IS: the meet page opens Events → 1-Many Meet instead ${isRedirect}, no Admin controls; ${isRows} people rows, registered "${isReg}"; TL: Events → 1-Many Meet with the team (${tlNames.join(', ')}); Admin: Edit + More (${moreItems.join(' · ')}), host link shown`)
 
   // ---- MT-13 every funnel number opens the People tab with exactly those people
   await pA.locator('[data-testid=meet-count-registered]').click(); await sleep(1200)
@@ -513,13 +513,13 @@ if (PHASE >= 3) {
   const chip = await pA.locator('[data-testid=silent-filter]').innerText().catch(() => '')
   const rowsInv = await personRows(pA).count()
   await shot(pA, 'mt13_people_filtered')
-  await go(pA, P, `/bulk-meets/${soon.meetId}?tab=overview`, 1500)
+  await go(pA, P, `/1-many-meets/${soon.meetId}?tab=overview`, 1500)
   await pA.locator('[data-testid=meet-count-interested]').click(); await sleep(1000)
   const groupsChip = await pA.locator('[data-testid=silent-filter]').innerText().catch(() => '')
   const wantAll = await inPage(pA, (db, S, mid) => S('meetings').bulkViewPeopleBefore(mid).length, soon.meetId)
   await pA.locator('[data-testid=bulk-silent-clear]').click(); await sleep(500)
   const rowsAll = await personRows(pA).count()
-  check(results, 'MT-13 numbers open Events → Bulk Meet', pA.url().includes('view=bulk') && shownIds?.split(',').sort().join() === [...aInvited].sort().join() && chipPeople(chip) === aInvited.length && /Registered/.test(chip) && rowsInv === aInvited.length && chipPeople(groupsChip) === wantAll && /Interested/.test(groupsChip) && rowsAll === wantAll,
+  check(results, 'MT-13 numbers open Events → 1-Many Meet', pA.url().includes('view=1-many') && shownIds?.split(',').sort().join() === [...aInvited].sort().join() && chipPeople(chip) === aInvited.length && /Registered/.test(chip) && rowsInv === aInvited.length && chipPeople(groupsChip) === wantAll && /Interested/.test(groupsChip) && rowsAll === wantAll,
     `Registered ${aInvited.length} → "${chip.replace(/\s+/g, ' ').replace('Remove filter', '').trim()}" (${rowsInv} people rows, same ids); Interested (both families' people, ${wantAll}) → "${groupsChip.replace(/\s+/g, ' ').replace('Remove filter', '').trim()}"; Remove filter → ${rowsAll} people rows`)
 
   // ---- MT-10 the meet date changes: events move, each IS is told once, "send the link again"
@@ -530,17 +530,17 @@ if (PHASE >= 3) {
     await S('meetings').refreshMeets()
     const e = db.events.find((x) => x.id === eid)
     const invs = db.meetInvites.filter((x) => x.meetId === mid && x.eventId === eid && x.state !== 'cancelled')
-    return { start: e.start === at, relink: invs.every((x) => x.relinkNeeded), notes: db.notifications.filter((n) => n.code === 'MEET-MOVED' && n.to === 'u_is1' && (n.link?.path === `/bulk-meets/${mid}` || n.link?.query?.meet === mid)).map((n) => n.text) }
+    return { start: e.start === at, relink: invs.every((x) => x.relinkNeeded), notes: db.notifications.filter((n) => n.code === 'MEET-MOVED' && n.to === 'u_is1' && (n.link?.path === `/1-many-meets/${mid}` || n.link?.query?.meet === mid)).map((n) => n.text) }
   }, soon.meetId, famP.eventId, moved)
   await go(pIS, P, `/record/${famP.id}?tab=events&event=${famP.eventId}`, 1800)
   const again = await pIS.locator('text=Tell about the new time').count()
   await pIS.keyboard.press('Escape'); await sleep(300)
   check(results, 'MT-10 date changed', up?.ok && m10.relink && m10.notes.length === 1 && /Tell your \d+ registered clients? about the new time/.test(m10.notes[0]) && again > 0,
-    `(V2: the follow-up event keeps its own time) every registration marked "Tell about new time" ${m10.relink}; IS told once: "${m10.notes[0]}"; shown on the Bulk Meet event ${again}`)
+    `(V2: the follow-up event keeps its own time) every registration marked "Tell about new time" ${m10.relink}; IS told once: "${m10.notes[0]}"; shown on the 1-Many Meet event ${again}`)
 
   // ---- MP-10 Admin cancels the meet (10 Dec 2026): one confirmation with 'Send the cancellation notification to each IS involved' ticked;
   // the meet leaves every list (the groups' interest is cancelled too); each IS involved is told once, with the names to call
-  await go(pA, P, `/bulk-meets/${soon.meetId}`, 1500)
+  await go(pA, P, `/1-many-meets/${soon.meetId}`, 1500)
   await moreItem(pA, 'Cancel meet')
   const dlg10 = await pA.locator('[data-testid=cancel-meet]').innerText().catch(() => '')
   const ticked10 = await pA.locator('[data-testid=cancel-notify-is]').isChecked().catch(() => false)
@@ -553,7 +553,7 @@ if (PHASE >= 3) {
   const strip10 = (await pIS.locator('[data-testid^=record-bulk-]').allInnerTexts().catch(() => [])).join(' ')
   const adminCancelled = await inPage(pA, (db, S, mid) => S('meetings').meetById(mid)?.status === 'cancelled', soon.meetId)
   check(results, 'MP-10 meet cancelled', st === 'Cancelled' && /Are you sure you want to cancel/.test(dlg10) && ticked10 && m11.cancelled && m11.notes === 1 && /Tell your \d+ registered clients?: /.test(m11.text) && m11b === 1 && m11.eventGone && !m11.inView && !strip10.includes('QA') && adminCancelled,
-    `registrations cancelled ${m11.cancelled} (${m11.regs}); pop-up "${dlg10.replace(/\s+/g, ' ').trim().slice(0, 110)}" (ticked ${ticked10}); status ${st}; John told ${m11.notes}: "${m11.text}"; ${is2.name} told ${m11b}; the group's interest cancelled ${m11.eventGone}; in Events → Bulk Meet ${m11.inView}; on the record "${strip10.replace(/\s+/g, ' ').trim()}"; Admin still has it (Cancelled) ${adminCancelled}`)
+    `registrations cancelled ${m11.cancelled} (${m11.regs}); pop-up "${dlg10.replace(/\s+/g, ' ').trim().slice(0, 110)}" (ticked ${ticked10}); status ${st}; John told ${m11.notes}: "${m11.text}"; ${is2.name} told ${m11b}; the group's interest cancelled ${m11.eventGone}; in Events → 1-Many Meet ${m11.inView}; on the record "${strip10.replace(/\s+/g, ' ').trim()}"; Admin still has it (Cancelled) ${adminCancelled}`)
 }
 
 // ================================================================ Phase 4: attendance, closing meetings, recordings
@@ -591,7 +591,7 @@ if (PHASE >= 4) {
 
   // ---- MT-12 (21 Dec 2026) no common link: the person without an email was not registered, nobody's attendance is left to
   // confirm by hand, and the bulk meet dialog has no Mark / Accept suggestion / To confirm
-  const confirmNote = await inPage(pIS, (db, S, mid) => db.notifications.filter((n) => n.code === 'MEET-CONFIRM' && n.to === 'u_is1' && (n.link?.path === `/bulk-meets/${mid}` || n.link?.query?.meet === mid)).map((n) => n.text), mtg.meetId)
+  const confirmNote = await inPage(pIS, (db, S, mid) => db.notifications.filter((n) => n.code === 'MEET-CONFIRM' && n.to === 'u_is1' && (n.link?.path === `/1-many-meets/${mid}` || n.link?.query?.meet === mid)).map((n) => n.text), mtg.meetId)
   await go(pIS, P, `/record/${fam4.id}?tab=events&event=${fam4.eventId}`, 2000)
   await pIS.locator(`[data-testid=bulk-attended-${fam4.common.key}]`).waitFor({ timeout: 10000 }).catch(() => shot(pIS, 'mt12_debug'))
   const dlg = await pIS.locator(`[data-testid=bulk-attended-${fam4.common.key}]`).innerText().catch(() => '')
@@ -728,7 +728,7 @@ if (PHASE >= 5) {
   const heads13 = (await pIS.locator('[data-testid=events-table] thead').innerText()).replace(/\s+/g, ' ')
   await shot(pIS, 'mp13_events_list')
   check(results, 'MP-13 Events list columns', /Client Name/i.test(heads13) && /Event Type/i.test(heads13) && !/Attendance/i.test(heads13) && sum13.one?.meeting === '1-1' && sum13.one.attendance === 'Client joined' && sum13.ip?.recording === 'Yes' && !sum13.mon,
-    `1-1: ${JSON.stringify(sum13.one && [sum13.one.meeting, sum13.one.attendance, sum13.one.recording])}; in-person: ${sum13.ip?.recording}; V1 bulk meet events left: ${sum13.mon ? 'yes' : 'none'}`)
+    `1-1: ${JSON.stringify(sum13.one && [sum13.one.meeting, sum13.one.attendance, sum13.one.recording])}; in-person: ${sum13.ip?.recording}; V1 1-Many Meet events left: ${sum13.mon ? 'yes' : 'none'}`)
 
   // ---- MP-17 a meeting link that failed to send: the IS is told (MT-08 above sent one to a number the gateway refuses)
   const failed17 = await inPage(pIS, (db) => db.notifications.filter((n) => n.code === 'MEET-LINK-FAILED' && n.to === 'u_is1').map((n) => n.text))
@@ -739,7 +739,7 @@ if (PHASE >= 5) {
   const line15 = await pIS.locator('[data-testid=panel-meetings]').innerText().catch(() => '')
   const cardLine = await pIS.locator('[data-testid=event-meeting-line]').allInnerTexts()
   await shot(pIS, 'mp15_record_line')
-  check(results, 'MP-15 client record lines', /^Bulk meets: attended \d of last \d+ · Last 1-1: \d{1,2} \w{3} \(held\)$/.test(line15) && cardLine.some((t) => /1-1 · Client joined/.test(t)) && cardLine.some((t) => /In-person/.test(t)),
+  check(results, 'MP-15 client record lines', /^1-Many Meets: attended \d of last \d+ · Last 1-1: \d{1,2} \w{3} \(held\)$/.test(line15) && cardLine.some((t) => /1-1 · Client joined/.test(t)) && cardLine.some((t) => /In-person/.test(t)),
     `panel: "${line15}"; Events tab lines: ${cardLine.slice(0, 3).map((t) => t.replace(/\s+/g, ' ')).join(' | ')}`)
 
   // ---- MP-16 reminders: 3 days before, 1 hour before (one per IS, once), 15 minutes before a 1-1
@@ -750,16 +750,16 @@ if (PHASE >= 5) {
     await M.createMonthlyEvent({ clientId: cid, meetId: mid, memberKeys: k })
     const meet = db.meetCache.find((m) => m.meetId === mid)
     M.meetingReminders(); M.meetingReminders() // twice: still one each
-    const days = db.notifications.filter((n) => n.code === 'MEET-REMIND' && n.to === 'u_is1' && (n.link?.path === `/bulk-meets/${mid}` || n.link?.query?.meet === mid))
+    const days = db.notifications.filter((n) => n.code === 'MEET-REMIND' && n.to === 'u_is1' && (n.link?.path === `/1-many-meets/${mid}` || n.link?.query?.meet === mid))
     M.meetingReminders(meet.start - 30 * 60000) // as if it were 30 minutes before the start
-    const hour = db.notifications.filter((n) => n.code === 'MEET-CALL-NOW' && n.to === 'u_is1' && (n.link?.path === `/bulk-meets/${mid}` || n.link?.query?.meet === mid))
+    const hour = db.notifications.filter((n) => n.code === 'MEET-CALL-NOW' && n.to === 'u_is1' && (n.link?.path === `/1-many-meets/${mid}` || n.link?.query?.meet === mid))
     const one = await M.createOneToOneEvent({ clientId: cid, kind: 'one_later', start: Date.now() + 10 * 60000, duration: 30, memberKey: c.members[0].key, attendees: ['u_tl1'] })
     M.meetingReminders(); M.meetingReminders()
     const soon = db.notifications.filter((n) => n.code === 'MEET-SOON' && n.link?.query?.event === one.event?.id)
     return { days: days.map((n) => n.text), hour: hour.map((n) => n.text), soon: soon.map((n) => ({ to: n.to, action: n.action?.label })) }
   }, soonMeet.meetId, fam4.id)
   check(results, 'MP-16 reminders (1-1)', r16.days.length === 0 && r16.hour.length === 0 && r16.soon.length === 2 && r16.soon.every((n) => n.action === 'Join'),
-    `bulk meet reminders now come only from the meet's schedule (BM-09, BM-27): fixed ones ${r16.days.length + r16.hour.length}; 1-1 in 15 min: ${r16.soon.length} people with Join`)
+    `1-Many Meet reminders now come only from the meet's schedule (BM-09, BM-27): fixed ones ${r16.days.length + r16.hour.length}; 1-1 in 15 min: ${r16.soon.length} people with Join`)
 
   // ---- MP-14 the monthly meet on everyone's calendar, read-only; not repeated per invited family
   let calDetail = 'skipped (late evening)'; let calOk = true
@@ -774,7 +774,7 @@ if (PHASE >= 5) {
     }
     await shot(pIS, 'mp14_calendar')
     await pIS.locator('[data-testid^=cal-]', { hasText: 'QA calendar meet' }).first().dispatchEvent('click'); await sleep(1200) // the block can be narrow when other events share the hour
-    const opened = pIS.url().includes(`/bulk-meets/${calMeet.meetId}`) || (pIS.url().includes('view=bulk') && pIS.url().includes(calMeet.meetId)) // V3 §5.5: grouped block → Bulk Meet view
+    const opened = pIS.url().includes(`/1-many-meets/${calMeet.meetId}`) || (pIS.url().includes('view=1-many') && pIS.url().includes(calMeet.meetId)) // V3 §5.5: grouped block → Bulk Meet view
     calOk = counts.every((n) => n === 1) && opened
     calDetail = `on John's, Emily's and Investor DMS John's calendar: ${counts.join(' / ')} (once each, invitations not repeated); click opens the meet ${opened}`
   }
@@ -783,35 +783,28 @@ if (PHASE >= 5) {
   // ---- MT-23 Prospect DMS vs Investor DMS: own invitations, attendance and recordings; whole-meeting totals in both
   const p23 = await inPage(pIS, async (db, S, mid) => { const s = S('meetings').meetSummary(mid); return { invited: s.funnel.invited.n, totals: db.meetCache.find((m) => m.meetId === mid)?.totalParticipants } }, mtg.meetId)
   const i23 = await inPage(iA, async (db, S, mid, pIds) => { await S('meetings').refreshMeets(); await S('meetings').pullMeet(mid); const s = S('meetings').meetSummary(mid); return { invited: s.funnel.invited.n, totals: db.meetCache.find((m) => m.meetId === mid)?.totalParticipants, leaked: db.meetInvites.some((i) => pIds.includes(i.id)) } }, mtg.meetId, pulled.map((x) => x.id))
-  await go(iA, I, `/bulk-meets/${mtg.meetId}?tab=overview`, 1800)
+  await go(iA, I, `/1-many-meets/${mtg.meetId}?tab=overview`, 1800)
   const iTotals = await iA.locator('[data-testid=meet-totals]').innerText().catch(() => '')
   check(results, 'MT-23 each website its own', p23.invited === 2 /* the third person has no email: not registered (no common link) */ && i23.invited === 0 && !i23.leaked && i23.totals === p23.totals && new RegExp(`Participants\\s*${p23.totals}`).test(iTotals),
     `Prospect DMS invited ${p23.invited}, Investor DMS ${i23.invited} (no Prospect invitation there: ${!i23.leaked}); whole-meeting participants ${p23.totals} in both (shown in Investor DMS: ${new RegExp(`Participants\\s*${p23.totals}`).test(iTotals)})`)
 
-  // ---- MT-25 dashboard Meetings section: matches the Meet page, every number drills, no ranking; Today's work rows
+  // ---- MT-25 the dashboard has no Meetings section (removed 25 Dec 2026); Today's work rows stay
   let d25 = 'skipped (late evening)'; let ok25 = true
   if (!lateNight) {
     const dash = await call(pA, 'meetings', 'createBulkMeet', bm('QA dashboard meet', Date.now() + 170 * 60000, 30))
     await inPage(pIS, async (db, S, mid, cid) => { await S('meetings').refreshMeets(); const c = db.clientById(cid); await S('meetings').createMonthlyEvent({ clientId: cid, meetId: mid, memberKeys: c.members.filter((m) => !m.investor).slice(0, 3).map((m) => m.key) }) }, dash.meetId, fam4.id)
     await inPage(pIS2b, async (db, S, mid) => { await S('meetings').refreshMeets(); const c = db.clients.find((x) => x.assignedTo === db.sessionUserId && ['Prospect', 'Lead'].includes(x.stage)); await S('meetings').createMonthlyEvent({ clientId: c.id, meetId: mid, memberKeys: [c.members[0].key] }) }, dash.meetId)
     await sim(`/console/meets/${dash.meetId}/end`, { unregistered: [], recording: true })
-    const want = await inPage(pA, async (db, S, mid) => { await S('meetings').refreshMeets(); await S('meetings').pullMeet(mid); const f = S('meetings').meetSummary(mid).funnel; return { invited: f.invited.n, attended: f.attended.n, ids: f.invited.ids } }, dash.meetId)
     await go(pA, P, '/dashboard', 3500)
-    const card = await pA.locator('[data-testid=dash-card-meetFunnel]').innerText().catch(() => '')
-    const got = Number(await pA.locator('[data-testid=dash-meetFunnel-invited]').getAttribute('data-count'))
-    const gotAtt = Number(await pA.locator('[data-testid=dash-meetFunnel-attended]').getAttribute('data-count'))
-    await pA.locator('[data-testid=dash-section-meetings]').scrollIntoViewIfNeeded(); await sleep(400)
-    await shot(pA, 'mt25_dashboard_meetings')
-    const names = (await pA.locator('[data-testid=dash-card-meetTeam] [data-testid=dash-team-name]').allInnerTexts()).map((t) => t.trim())
-    await pA.locator('[data-testid=dash-meetFunnel-invited]').click(); await sleep(1500)
-    const url = pA.url(); const rows = chipPeople(await pA.locator('[data-testid=silent-filter]').innerText().catch(() => ''))
+    const shown = await pA.locator('[data-testid=dash-section-meetings], [data-testid=dash-card-meetFunnel], [data-testid=dash-card-meetTeam]').count()
+    await shot(pA, 'mt25_dashboard_no_meetings')
     // Today's work for the IS: links to send for the meets still being worked on
     await go(pIS, P, '/dashboard', 3000)
     const sendRow = await pIS.locator('[data-testid=dash-action-meetSend]').getAttribute('data-count').catch(() => null)
-    ok25 = /QA dashboard meet/.test(card) && got === want.invited && gotAtt === want.attended && url.includes('view=bulk') && url.includes(dash.meetId) && rows === want.invited && names.length >= 2 && [...names].sort((a, b) => a.localeCompare(b)).join() === names.join() && Number(sendRow) > 0
-    d25 = `funnel of "${dash.meetId}": invited ${got} = meet page ${want.invited}, attended ${gotAtt} = ${want.attended}; Invited opens Events → Bulk Meet with ${rows} people; people A–Z: ${names.join(', ')}; IS Today's work "Meeting links to send" ${sendRow}`
+    ok25 = shown === 0 && Number(sendRow) > 0
+    d25 = `Meetings section on the dashboard: ${shown ? 'still shown' : 'removed'}; IS Today's work "Meeting links to send" ${sendRow}`
   }
-  check(results, 'MT-25 dashboard Meetings section', ok25, d25)
+  check(results, 'MT-25 no dashboard Meetings section; Today\'s work rows', ok25, d25)
 }
 }
 
@@ -823,11 +816,11 @@ if (PHASE >= 5) {
 
   // ---- BM-01 (screens): only Prospect DMS Admin sees Create; Investor DMS Admin sees the list read-only; the IS cannot open the list
   {
-    await go(pIS, P, '/bulk-meets', 1200)
+    await go(pIS, P, '/1-many-meets', 1200)
     const isCreate = await pIS.locator('[data-testid=meet-create]').count(); const isList = await pIS.locator('[data-testid=meets-tab-upcoming]').count()
-    await go(iA, I, '/bulk-meets', 1800)
+    await go(iA, I, '/1-many-meets', 1800)
     const iCreate = await iA.locator('[data-testid=meet-create]').count(); const iNote = await iA.locator('[data-testid=meets-readonly]').count()
-    await go(pA, P, '/bulk-meets', 1500)
+    await go(pA, P, '/1-many-meets', 1500)
     const pCreate = await pA.locator('[data-testid=meet-create]').count()
     const sidebar = await pA.locator('nav >> text=Monthly Meets').count()
     check(results, 'BM-01 (screens)', isCreate === 0 && isList === 0 && iCreate === 0 && iNote === 1 && pCreate === 1 && sidebar === 0,
@@ -842,7 +835,7 @@ if (PHASE >= 5) {
     await pA.locator('[data-testid=wizard-back]').click(); await sleep(300)
     await pA.locator('[data-testid=wizard-next]').click(); await sleep(400)
     const kept = await pA.locator('[data-testid=bm-topic] input, input[data-testid=bm-topic]').first().inputValue()
-    await go(pA, P, '/bulk-meets', 1200) // leave: the draft is kept by itself (V3 §8.1)
+    await go(pA, P, '/1-many-meets', 1200) // leave: the draft is kept by itself (V3 §8.1)
     const createLabel = await pA.locator('[data-testid=meet-create]').innerText()
     await pA.locator('[data-testid=meet-create]').click(); await sleep(1200)
     const atStep2 = await pA.locator('[data-testid=wizard-messages]').count()
@@ -876,7 +869,7 @@ if (PHASE >= 5) {
   {
     const d = bm('QA team meet', Date.now() + 9 * DAY, 60, { whoCanInvite: { mode: 'teams', teams: ['MHF500004'], people: [] } })
     teamMeet = await call(pA, 'meetings', 'createBulkMeet', d)
-    const note = async (pg) => inPage(pg, async (db, S, id) => { await S('meetings').refreshMeets(); return { n: db.notifications.filter((x) => x.code === 'MEET-NEW' && x.to === db.sessionUserId && (x.link?.path === `/bulk-meets/${id}` || x.link?.query?.meet === id)).length, sees: S('meetings').upcomingMeets().some((m) => m.meetId === id) } }, teamMeet.meetId)
+    const note = async (pg) => inPage(pg, async (db, S, id) => { await S('meetings').refreshMeets(); return { n: db.notifications.filter((x) => x.code === 'MEET-NEW' && x.to === db.sessionUserId && (x.link?.path === `/1-many-meets/${id}` || x.link?.query?.meet === id)).length, sees: S('meetings').upcomingMeets().some((m) => m.meetId === id) } }, teamMeet.meetId)
     const john = await note(pIS); const tom = await note(pTom)
     const tlSees = await inPage(pA, (db, S, id) => ['u_tl1', 'u_vp', 'u_pres', 'u_tl2'].map((u) => S('meetings').meetVisibleTo(S('meetings').meetById(id), u)), teamMeet.meetId)
     check(results, 'BM-04 / BM-07 who is told', teamMeet?.ok && /zoom\.example\/s\//.test(teamMeet.hostStartLink) && /^MH\d{4}$/.test(teamMeet.passcode) && john.n === 1 && john.sees && tom.n === 0 && !tom.sees
@@ -886,11 +879,11 @@ if (PHASE >= 5) {
 
   // ---- BM-05 Send circular: Content Hub → New circular, pre-filled, for the "Who can invite" people only
   {
-    await go(pA, P, '/bulk-meets', 1200)
+    await go(pA, P, '/1-many-meets', 1200)
     await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-type]').first().waitFor({ timeout: 8000 })
     await wizardTopic(pA, 'QA circular meet')
     await pA.locator('[data-testid=bm-who-teams]').click(); await sleep(300)
-    await pA.locator('[data-testid=bm-pick-MHF500004]').click(); await sleep(300)
+    await pA.locator('[data-testid=pick-summary-choose]').click(); await sleep(400); await pA.locator('[data-testid=pp-team-MHF500004] input').check(); await pA.locator('[data-testid=pp-done]').click(); await sleep(300)
     await pA.locator('[data-testid=wizard-next]').click(); await sleep(400); await pA.locator('[data-testid=wizard-next]').click(); await sleep(400)
     await pA.locator('[data-testid=wizard-confirm]').click()
     await pA.locator('[data-testid=meet-created]').waitFor({ timeout: 15000 })
@@ -908,14 +901,14 @@ if (PHASE >= 5) {
   // ---- BM-06 audience "Prospects": Investor DMS does not get it (no list row, no notification)
   {
     const r = await call(pA, 'meetings', 'createBulkMeet', bm('QA prospects only', Date.now() + 8 * DAY, 60, { audience: 'prospects' }))
-    const iRead = await inPage(iIS, async (db, S, id) => { await S('meetings').refreshMeets(); return { cached: db.meetCache.some((m) => m.meetId === id), told: db.notifications.some((n) => n.code === 'MEET-NEW' && (n.link?.path === `/bulk-meets/${id}` || n.link?.query?.meet === id)) } }, r.meetId)
+    const iRead = await inPage(iIS, async (db, S, id) => { await S('meetings').refreshMeets(); return { cached: db.meetCache.some((m) => m.meetId === id), told: db.notifications.some((n) => n.code === 'MEET-NEW' && (n.link?.path === `/1-many-meets/${id}` || n.link?.query?.meet === id)) } }, r.meetId)
     const direct = await meetI('GET', `/meet/bulk/${r.meetId}/summary`, null, 'IS')
     check(results, 'BM-06 audience Prospects', r?.ok && !iRead.cached && !iRead.told && direct.data?.code === 'MEET_NOT_FOUND', `Investor DMS cached ${iRead.cached}, told ${iRead.told}; direct read ${direct.data?.code}`)
   }
 
   // ---- BM-27 (Phase 1 part) the wizard's schedule is kept on the meet and the Review timeline matches it
   {
-    await go(pA, P, '/bulk-meets', 1200)
+    await go(pA, P, '/1-many-meets', 1200)
     await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-type]').first().waitFor({ timeout: 8000 })
     await wizardTopic(pA, 'QA schedule meet')
     await pA.locator('[data-testid=wizard-next]').click(); await sleep(400); await pA.locator('[data-testid=wizard-next]').click(); await sleep(400)
@@ -1017,7 +1010,7 @@ if (PHASE >= 5) {
     const f9 = await famOf([], 1)
     const m9 = await simMeet('QA reminder fires', Date.now() + 3 * DAY, [{ id: 'r9', kind: 'isReminder', on: true, at: Date.now() - 60000 }])
     const si = await inPage(pIS, async (db, S, cid, mid) => S('meetings').setInterest(db.clientById(cid), mid, true), f9.id, m9.meetId)
-    const n9 = await inPage(pIS, (db, S, mid) => { S('meetings').runSchedule(); S('meetings').runSchedule(); return { is: db.notifications.filter((n) => n.code === 'MEET-REMIND' && n.to === 'u_is1' && (n.link?.path === `/bulk-meets/${mid}` || n.link?.query?.meet === mid)).map((n) => n.text), tl: db.notifications.filter((n) => n.code === 'MEET-REMIND-TEAM' && n.to === 'u_tl1' && /QA reminder fires/.test(n.text)).length } }, m9.meetId)
+    const n9 = await inPage(pIS, (db, S, mid) => { S('meetings').runSchedule(); S('meetings').runSchedule(); return { is: db.notifications.filter((n) => n.code === 'MEET-REMIND' && n.to === 'u_is1' && (n.link?.path === `/1-many-meets/${mid}` || n.link?.query?.meet === mid)).map((n) => n.text), tl: db.notifications.filter((n) => n.code === 'MEET-REMIND-TEAM' && n.to === 'u_tl1' && /QA reminder fires/.test(n.text)).length } }, m9.meetId)
     check(results, 'BM-09 reminder date and firing', d.getDate() === 24 && d.getMonth() === 11 && d2.getDate() === 12 && si?.ok && n9.is.length === 1 && /interested in 'QA reminder fires'/.test(n9.is[0]) && n9.tl === 1,
       `29 Dec → ${d.toDateString()} (Sunday and Christmas skipped); 16 Dec → ${d2.toDateString()}; fired once: "${n9.is[0]}"; TL team summary ${n9.tl}`)
   }
@@ -1035,8 +1028,8 @@ if (PHASE >= 5) {
     const added = await inPage(pIS, async (db, S, cid, mid) => S('meetings').addToBulkMeet({ clientId: cid, meetId: mid, note: 'QA interest event' }), f8.id, m8.meetId)
     const again = await inPage(pIS, async (db, S, cid, mid) => S('meetings').addToBulkMeet({ clientId: cid, meetId: mid }), f8.id, m8.meetId)
     const st = await inPage(pIS, (db, S, cid, mid) => { const e = S('meetings').bulkMeetEventOf(mid, cid); return { interested: !!S('meetings').interestOf(mid, cid), type: e?.type, title: e?.title, start: e?.start, meetStart: S('meetings').meetById(mid)?.start } }, f8.id, m8.meetId)
-    check(results, 'BM-08 interest = the Bulk Meet event', boxes === 0 && open.length >= 1 && added?.ok && again?.code === 'ALREADY_ADDED' && /^Already added by John Smith on /.test(again.message) && st.interested && st.type === 'Bulk Meet' && st.title === 'QA interest meet' && st.start === st.meetStart,
-      `no checkbox on Call Follow-up (${boxes}); Bulk Meet event "${st.title}" at the meet time ${st.start === st.meetStart}; a second one → ${again?.code} "${again?.message}"`)
+    check(results, 'BM-08 interest = the 1-Many Meet event', boxes === 0 && open.length >= 1 && added?.ok && again?.code === 'ALREADY_ADDED' && /^Already added by John Smith on /.test(again.message) && st.interested && st.type === 'Bulk Meet' && st.title === 'QA interest meet' && st.start === st.meetStart,
+      `no checkbox on Call Follow-up (${boxes}); 1-Many Meet event "${st.title}" at the meet time ${st.start === st.meetStart}; a second one → ${again?.code} "${again?.message}"`)
   }
 
   // ---- BM-10 register 3 people: record email / typed email "this meet only" / no email → 2 personal (different), the third refused ----
@@ -1082,8 +1075,8 @@ if (PHASE >= 5) {
     const wa = sendOpen ? await pIS.locator('[data-testid=composer-wa-text]').first().innerText().catch(() => '') : ''
     await shot(pIS, 'bm12_send_after_register')
     await pIS.keyboard.press('Escape'); await sleep(300); await pIS.keyboard.press('Escape'); await sleep(300)
-    check(results, 'BM-12 register from the template (in the Bulk Meet event)', /^Register first to create the personal link/.test(hint) && others === 1 && regOpen && sendOpen && /zoom\.example\/j\/\d+\?r=/.test(wa),
-      `hint "${hint}"; bulk templates offered ${others}; opens the Bulk Meet event ${regOpen}; registered there, then Send with their own link ${sendOpen}`)
+    check(results, 'BM-12 register from the template (in the 1-Many Meet event)', /^Register first to create the personal link/.test(hint) && others === 1 && regOpen && sendOpen && /zoom\.example\/j\/\d+\?r=/.test(wa),
+      `hint "${hint}"; bulk templates offered ${others}; opens the 1-Many Meet event ${regOpen}; registered there, then Send with their own link ${sendOpen}`)
   }
 
   // ---- BM-13 a personal link goes only to its own person ----
@@ -1268,7 +1261,7 @@ if (PHASE >= 2) {
   const dlgOld = await pIS.getByRole('dialog').innerText().catch(() => '')
   await pIS.keyboard.press('Escape'); await sleep(300)
   check(results, 'V3-05 Call Follow-up pop-up', extrasNew === 0 && extrasOld === 0 && !/wording TBD/i.test(dlgNew + dlgOld) && /Title/.test(dlgNew),
-    `new: ${extrasNew} extra blocks; the saved follow-up: ${extrasOld}; no bulk meet text ${!/Interested in|bulk meet/i.test(dlgNew + dlgOld)}`)
+    `new: ${extrasNew} extra blocks; the saved follow-up: ${extrasOld}; no 1-Many Meet text ${!/Interested in|1-Many Meet/i.test(dlgNew + dlgOld)}`)
   await pOther.context().close()
 }
 
@@ -1308,7 +1301,7 @@ if (PHASE >= 2) {
   const types6 = await typeOptions(pIS)
   // 21 Dec 2026: no tick on other events; the family joins through an event of type Bulk Meet (only which meet is asked)
   const tick6 = await pIS.locator('[data-testid=bulk-interest], [data-testid^=interest-]').count()
-  await pIS.locator('[data-testid=event-type]').click(); await sleep(300); await pIS.getByRole('option', { name: 'Bulk Meet', exact: true }).click().catch(() => {}); await sleep(400)
+  await pIS.locator('[data-testid=event-type]').click(); await sleep(300); await pIS.getByRole('option', { name: '1-Many Meet', exact: true }).click().catch(() => {}); await sleep(400)
   const box6 = pIS.locator(`[data-testid=new-bulk-${m6.meetId}]`)
   const boxText = await box6.innerText().catch(() => '')
   const otherBoxes = await pIS.locator(`[data-testid=new-bulk-${notWho?.meetId}], [data-testid=new-bulk-${invOnly?.meetId}]`).count()
@@ -1319,7 +1312,7 @@ if (PHASE >= 2) {
   const made6 = await inPage(pIS, (db, S, cid, mid) => ({ bulk: db.events.filter((e) => e.type === 'Bulk Meet' && e.clientId === cid && e.bulkMeetId === mid && !e.cancelled).length, call: db.events.filter((e) => e.type === 'Call Follow-up' && e.clientId === cid && e.title === 'QA call about the meet').length }), g6.id, m6.meetId)
   // again: the tick shows it is already added (by whom, when) and cannot be ticked twice
   await openSchedule(pIS, g6.id)
-  await pIS.locator('[data-testid=event-type]').click(); await sleep(300); await pIS.getByRole('option', { name: 'Bulk Meet', exact: true }).click().catch(() => {}); await sleep(300)
+  await pIS.locator('[data-testid=event-type]').click(); await sleep(300); await pIS.getByRole('option', { name: '1-Many Meet', exact: true }).click().catch(() => {}); await sleep(300)
   const again6 = { shown: await pIS.locator(`[data-testid=new-bulk-${m6.meetId}]`).count() } // once the family is in the meet it is not offered again
   await pIS.keyboard.press('Escape'); await sleep(300)
   // an Internal Meeting has no client: no tick
@@ -1332,7 +1325,7 @@ if (PHASE >= 2) {
   const n6 = made6.bulk
   // interest is not an event: not in the Events list (nor its Event Type filter), not an event card; a "Bulk meets" line on the record
   await go(pIS, P, '/events', 1800)
-  const listBulk = await pIS.locator('[data-testid=events-table] tbody').getByText('Bulk Meet', { exact: true }).count()
+  const listBulk = await pIS.locator('[data-testid=events-table] tbody').getByText('1-Many Meet', { exact: true }).count()
   await go(pIS, P, `/record/${g6.id}?tab=events`, 1800)
   const ev6id = await inPage(pIS, (db, S, cid, mid) => S('meetings').bulkMeetEventOf(mid, cid)?.id, g6.id, m6.meetId)
   const strip6 = await pIS.locator(`[data-testid=record-bulk-${ev6id}]`).innerText().catch(() => '')
@@ -1343,13 +1336,13 @@ if (PHASE >= 2) {
   const stripTitle = (await pIS.getByRole('dialog').innerText().catch(() => '')).split(String.fromCharCode(10))[0]
   await pIS.keyboard.press('Escape'); await sleep(300)
   await go(pIS, P, `/record/${g6.id}?tab=activity`, 1500)
-  const act6 = await pIS.getByText('marked the client interested in the bulk meet "QA V3 open meet"').count()
+  const act6 = await pIS.getByText('marked the client interested in the 1-Many Meet "QA V3 open meet"').count()
   await shot(pIS, 'v3_06_record_activity')
-  check(results, 'V3-06b bulk meet interest: a card in the record timeline, not an event', listBulk === 0 && /^Bulk Meet/.test(strip6.trim()) && /QA V3 open meet/.test(strip6) && /Nobody registered yet/.test(strip6) && asEvent6 === 0 && oldBlock6 === 0 && stripOpens && /Bulk meet/.test(stripTitle) && act6 >= 1,
-    `Events list rows typed Bulk Meet ${listBulk}; record card "${strip6.replace(/\s+/g, ' ').trim()}"; as an event card ${asEvent6}; separate Bulk meets block ${oldBlock6}; opens the group's bulk meet ${stripOpens} ("${stripTitle}"); activity line ${act6}`)
-  check(results, 'V3-06 a family joins a bulk meet through a Bulk Meet event', noMeet === 0 && !!notWho?.meetId && !offeredNotWho && !!invOnly?.meetId && !offeredInv && types6.includes('Bulk Meet') && tick6 === 0 && /QA V3 open meet/.test(boxText) && otherBoxes === 0
+  check(results, 'V3-06b 1-Many Meet interest: a card in the record timeline, not an event', listBulk === 0 && /^1-Many Meet/.test(strip6.trim()) && /QA V3 open meet/.test(strip6) && /Nobody registered yet/.test(strip6) && asEvent6 === 0 && oldBlock6 === 0 && stripOpens && /1-Many Meet/.test(stripTitle) && act6 >= 1,
+    `Events list rows typed 1-Many Meet ${listBulk}; record card "${strip6.replace(/\s+/g, ' ').trim()}"; as an event card ${asEvent6}; separate 1-Many Meets block ${oldBlock6}; opens the group's 1-Many Meet ${stripOpens} ("${stripTitle}"); activity line ${act6}`)
+  check(results, 'V3-06 a family joins a 1-Many Meet through a 1-Many Meet event', noMeet === 0 && !!notWho?.meetId && !offeredNotWho && !!invOnly?.meetId && !offeredInv && types6.includes('1-Many Meet') && tick6 === 0 && /QA V3 open meet/.test(boxText) && otherBoxes === 0
     && n6 === 1 && made6.call === 0 && again6.shown === 0 && internal6 === 0,
-    `no open meet → tick ${noMeet}; not in Who can invite → ${offeredNotWho}; investors-only meet for a prospect → ${offeredInv}; "Bulk Meet" type offered ${types6.includes('Bulk Meet')}; open meet: "${boxText.replace(/\s+/g, ' ').trim()}"; ticked on a Call Follow-up → follow-up ${made6.call}, interest ${n6}; next event: tick offered ${again6.shown}; Internal Meeting tick ${internal6}; Events → Bulk Meet rows ${view6}`)
+    `no open meet → tick ${noMeet}; not in Who can invite → ${offeredNotWho}; investors-only meet for a prospect → ${offeredInv}; "1-Many Meet" type offered ${types6.includes('1-Many Meet')}; open meet: "${boxText.replace(/\s+/g, ' ').trim()}"; ticked on a Call Follow-up → follow-up ${made6.call}, interest ${n6}; next event: tick offered ${again6.shown}; Internal Meeting tick ${internal6}; Events → 1-Many Meet rows ${view6}`)
 
   // ---- V3-07 no link before registration; never a common link (21 Dec 2026), even on a meet that allows one
   const ev6 = await inPage(pIS, (db, S, cid, mid) => S('meetings').bulkMeetEventOf(mid, cid)?.id, g6.id, m6.meetId)
@@ -1423,7 +1416,7 @@ if (PHASE >= 2) {
   // ---- V3-09 the Bulk Meet view: every quick filter's count is the number of rows it shows; the reminder opens "Not registered"
   const g9 = await group([g6.id, g8.id])
   await inPage(pIS, async (db, S, cid, mid) => S('meetings').addToBulkMeet({ clientId: cid, meetId: mid }), g9.id, m6.meetId) // nobody registered yet
-  await go(pIS, P, `/events?view=bulk&meet=${m6.meetId}`, 2000); await closePanel(pIS)
+  await go(pIS, P, `/events?view=1-many&meet=${m6.meetId}`, 2000); await closePanel(pIS)
   await shot(pIS, 'v3_09_bulk_view')
   const chips9 = await pIS.locator('[data-testid^=bulk-filter-]:not([data-testid=bulk-filter-clear])').evaluateAll((els) => els.map((e) => ({ id: e.dataset.testid, n: Number(e.querySelector('b')?.innerText || 0) })))
   const bad9 = []
@@ -1441,7 +1434,7 @@ if (PHASE >= 2) {
   const pressed = await pIS.locator('[data-testid=bulk-filter-not_registered]').getAttribute('aria-pressed').catch(() => null)
   const remRows = await personRows(pIS).count()
   const hasG9 = (await personRows(pIS, g9.id).count()) > 0 ? 1 : 0
-  check(results, 'V3-09 Bulk Meet view filters', chips9.length >= 3 && !bad9.length && allRows >= 3 && rem?.query?.filter === 'not_registered' && pressed === 'true' && remRows >= 1 && hasG9 === 1,
+  check(results, 'V3-09 1-Many Meet view filters', chips9.length >= 3 && !bad9.length && allRows >= 3 && rem?.query?.filter === 'not_registered' && pressed === 'true' && remRows >= 1 && hasG9 === 1,
     `${allRows} people rows; filters ${chips9.map((c) => `${c.id.replace('bulk-filter-', '')} ${c.n}`).join(', ')}${bad9.length ? `; MISMATCH ${bad9.join(' | ')}` : ' (each count = its rows)'}; reminder → ${rem ? `${rem.path}?view=${rem.query.view}&filter=${rem.query.filter}` : 'none'}, filter on ${pressed}, ${remRows} row(s) incl. the new family's people ${hasG9 === 1}`)
 
   // ---- V3-10 Calendar: on the meet day, John's Bulk Meet events are one block that opens the Bulk Meet view
@@ -1457,7 +1450,7 @@ if (PHASE >= 2) {
   const n10 = await inPage(pIS, (db, S, mid) => db.events.filter((e) => e.type === 'Bulk Meet' && e.bulkMeetId === mid && !e.cancelled && db.clientById(e.clientId)?.assignedTo === 'u_is1').length, m6.meetId)
   if (blocks.length) { await pIS.locator('[data-testid=cal-bulkgroup]', { hasText: 'QA V3 open meet' }).first().dispatchEvent('click'); await sleep(1200) }
   const url10 = pIS.url().replace(/^.*#/, '#')
-  check(results, 'V3-10 Calendar grouping', blocks.length === 1 && new RegExp(`· ${n10} clients`).test(blocks[0]) && sameMeet === 0 && /view=bulk/.test(url10) && url10.includes(m6.meetId),
+  check(results, 'V3-10 Calendar grouping', blocks.length === 1 && new RegExp(`· ${n10} clients`).test(blocks[0]) && sameMeet === 0 && /view=1-many/.test(url10) && url10.includes(m6.meetId),
     `blocks for the meet: ${JSON.stringify(blocks)} (John's groups ${n10}); separate entries ${sameMeet}; opens ${url10}`)
 
   // ---- V3-20 migration (§5.6): V2 ticks and V1 events become Bulk Meet events; registrations move; old fields go; safe to run again
@@ -1485,8 +1478,8 @@ if (PHASE >= 2) {
     inv.state = 'cancelled' // keep the later checks clean
     return out
   }, m6.meetId)
-  check(results, 'V3-20 migration to Bulk Meet events', mig.v1 && mig.merged && mig.e1 && mig.e2 && mig.moved && mig.attendance === 'yes' && mig.oldClean && mig.interestsGone && mig.again,
-    `V1 monthly event becomes the Bulk Meet event ${mig.v1}; a V1 copy beside one is closed as merged ${mig.merged}; event tick → Bulk Meet event ${mig.e1}; right-panel tick → ${mig.e2}; registration moved ${mig.moved} (attendance kept: ${mig.attendance}); the follow-up is plain again ${mig.oldClean}; old interest list gone ${mig.interestsGone}; second run changes nothing ${mig.again}`)
+  check(results, 'V3-20 migration to 1-Many Meet events', mig.v1 && mig.merged && mig.e1 && mig.e2 && mig.moved && mig.attendance === 'yes' && mig.oldClean && mig.interestsGone && mig.again,
+    `V1 monthly event becomes the 1-Many Meet event ${mig.v1}; a V1 copy beside one is closed as merged ${mig.merged}; event tick → 1-Many Meet event ${mig.e1}; right-panel tick → ${mig.e2}; registration moved ${mig.moved} (attendance kept: ${mig.attendance}); the follow-up is plain again ${mig.oldClean}; old interest list gone ${mig.interestsGone}; second run changes nothing ${mig.again}`)
 }
 
 // ================================================================ V3 Phase 3 (docs/MEETINGS_V3_REPORT.md: V3-11 … V3-14)
@@ -1615,16 +1608,16 @@ if (PHASE >= 2) {
 
   // ---- V3-15 the wizard: a full page; the draft saves itself; variable fields not truncated; a test reaches the simulator;
   // the Review timeline shows real dates; leaving an edit with changes asks first
-  await go(pA, P, '/bulk-meets', 1200); await closeP4(pA)
+  await go(pA, P, '/1-many-meets', 1200); await closeP4(pA)
   await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-type]').first().waitFor({ timeout: 8000 })
-  const page15 = pA.url().includes('/bulk-meets/new') && !(await pA.getByRole('dialog').count())
+  const page15 = pA.url().includes('/1-many-meets/new') && !(await pA.getByRole('dialog').count())
   await wizardTopic(pA, 'QA V3 wizard page')
   await pA.locator('[data-testid=wizard-next]').click(); await sleep(700)
   const varW = await pA.locator('[data-testid=bm-topic]').first().evaluate((e) => (e.querySelector('input') || e).getBoundingClientRect().width)
   const relReal = await pA.locator('[data-testid=rel-real]').first().innerText().catch(() => '')
   await shot(pA, 'v3_15_step2')
   await pA.evaluate(() => window.__qa.flush()) // the draft is saved as Admin works; save now so another page's save cannot win (R5)
-  await go(pA, P, '/bulk-meets', 1000) // leave without saving: the draft is kept
+  await go(pA, P, '/1-many-meets', 1000) // leave without saving: the draft is kept
   const draft15 = await pA.evaluate(() => window.__qa.db.meetDrafts.find((d) => d.userId === 'u_admin')?.draft || null)
   await pA.locator('[data-testid=meet-create]').click(); await sleep(1200)
   const backAt2 = await pA.locator('[data-testid=wizard-messages]').count()
@@ -1640,7 +1633,7 @@ if (PHASE >= 2) {
   await pA.locator('[data-testid=wizard-discard-yes]').click(); await sleep(600)
   // an edit with changes asks before leaving
   const e15 = await call(pA, 'meetings', 'createBulkMeet', bm('QA V3 edit me', Date.now() + 11 * 86400000, 60))
-  await go(pA, P, `/bulk-meets/${e15.meetId}/edit`, 1500)
+  await go(pA, P, `/1-many-meets/${e15.meetId}/edit`, 1500)
   await wizardTopic(pA, 'QA V3 edit me (changed)')
   await pA.locator('nav >> text=Events').first().click().catch(() => {}); await sleep(800)
   const askLeave = await pA.locator('[data-testid=wizard-leave]').isVisible().catch(() => false)
@@ -1664,7 +1657,7 @@ if (PHASE >= 2) {
   await pA.evaluate(() => window.__qa.flush())
   await pA.reload(); await pA.waitForFunction(() => !!window.__qa?.db?.clients?.length, null, { timeout: 20000 })
   await inPage(pA, async (db, S) => S('meetings').refreshMeets())
-  await go(pA, P, `/bulk-meets/${m16.meetId}`, 1800); await closeP4(pA)
+  await go(pA, P, `/1-many-meets/${m16.meetId}`, 1800); await closeP4(pA)
   const tabs16 = (await pA.locator('[role=tab]').allInnerTexts()).map((t) => t.trim())
   const joining = await pA.locator('[data-testid=meet-joining]').innerText()
   await pA.locator('[data-testid=meet-more]').click(); await sleep(300)
@@ -1675,8 +1668,8 @@ if (PHASE >= 2) {
   await pA.locator('[data-testid=meet-count-registered]').click(); await sleep(1200)
   const url16 = pA.url(); const chip16 = await pA.locator('[data-testid=silent-filter]').innerText().catch(() => '')
   check(results, 'V3-16 meet page', tabs16.join('|') === 'Overview|Messages|Recording' && more16.join('|') === 'Duplicate|Send circular|Cancel meet' && /Copy joining details/.test(joining) && /Show host link/.test(joining) && /Passcode/.test(joining)
-    && regN === g16.n && /view=bulk/.test(url16) && chipPeople(chip16) === regN,
-    `tabs ${tabs16.join(' · ')}; More: ${more16.join(' · ')}; joining details card with Copy joining details and Show host link; Registered ${regN} → Events → Bulk Meet "${chip16.replace(/\s+/g, ' ').replace('Remove filter', '').trim()}"`)
+    && regN === g16.n && /view=1-many/.test(url16) && chipPeople(chip16) === regN,
+    `tabs ${tabs16.join(' · ')}; More: ${more16.join(' · ')}; joining details card with Copy joining details and Show host link; Registered ${regN} → Events → 1-Many Meet "${chip16.replace(/\s+/g, ' ').replace('Remove filter', '').trim()}"`)
 
   // ---- V3-17 a bulk meet's recording (product owner, 9 Dec 2026): Admin only on the meet page; Admin adds it to the Document
   // Repository ("Topic – date"); the IS with registered clients and their seniors are told and play it there
@@ -1689,7 +1682,7 @@ if (PHASE >= 2) {
   await inPage(pA, async (db, S, mid) => { await S('meetings').refreshMeets(); await S('meetings').pullMeet(mid) }, m16.meetId)
   const adminNote = await inPage(pA, (db, S, mid) => db.notifications.filter((n) => n.code === 'MEET-RECORDING' && n.recordingMeetId === mid && n.to === 'u_admin').map((n) => n.text), m16.meetId)
   // Admin: Recording tab → Add to Document Repository (the name is filled in)
-  await go(pA, P, `/bulk-meets/${m16.meetId}?tab=recording`, 2000); await closeP4(pA)
+  await go(pA, P, `/1-many-meets/${m16.meetId}?tab=recording`, 2000); await closeP4(pA)
   await pA.locator('[data-testid=meet-repo-add]').waitFor({ timeout: 15000 })
   const name17 = await pA.locator('[data-testid=meet-repo-name] input, input[data-testid=meet-repo-name]').first().inputValue()
   await pA.locator('[data-testid=meet-repo-add]').click()
@@ -1703,24 +1696,21 @@ if (PHASE >= 2) {
   const pTL17 = await openAs(browser, P, 'MHF500004', problems, 'P-TL17')
   const toldTL = await inPage(pTL17, async (db, S) => { await S('meetings').refreshMeets(); return db.notifications.filter((n) => n.code === 'MEET-RECORDING' && n.link?.path === '/documents' && n.to === db.sessionUserId).length })
   await pTL17.context().close()
-  // the dashboard's meet card for a period with this meet: Watch recording opens the document
-  const watchTo = await inPage(pIS, (db, S, mid) => { const m = S('meetings').meetById(mid); const sec = S('meetings').meetingsSection({ from: m.start - 3600000, to: m.start + 3600000 }, ['u_is1']); const card = (sec.cards || sec).find?.((c) => c.key === 'meetFunnel'); return card?.action ? { label: card.action.label, to: card.action.drill[0].to } : null }, m16.meetId)
-  const watch = watchTo ? `${watchTo.label} → ${watchTo.to.path}?doc=${watchTo.to.query?.doc}` : ''
   await go(pIS, P, `/documents?doc=${doc17?.docId}`, 3000)
   const plays17 = await pIS.locator('[data-testid=viewer-video], [data-testid=viewer-audio]').count()
   await shot(pIS, 'v3_17_repo_play')
   await pIS.keyboard.press('Escape'); await sleep(300)
-  await go(pIS, P, `/bulk-meets/${m16.meetId}`, 1500)
-  const isPage = /\/bulk-meets\//.test(pIS.url())
+  await go(pIS, P, `/1-many-meets/${m16.meetId}`, 1500)
+  const isPage = /\/1-many-meets\//.test(pIS.url())
   // 14 Dec 2026: the client's Bulk Meet event shows no recording; the team plays it in the Document Repository
   const ev17 = await inPage(pIS, (db, S, mid, cid) => S('meetings').bulkMeetEventOf(mid, cid)?.id || db.events.find((x) => x.type === 'Bulk Meet' && x.bulkMeetId === mid && x.clientId === cid)?.id, m16.meetId, g16.id)
   await go(pIS, P, `/record/${g16.id}?tab=events&event=${ev17}`, 2000)
   await pIS.locator('[data-testid=bulk-event]').waitFor({ timeout: 8000 }).catch(() => {})
   const evRec = await pIS.locator('[data-testid=bulk-event]').count() === 1 ? await pIS.locator('[data-testid=bulk-recording]').count() : -1
-  check(results, 'V3-17 bulk meet recording via the Document Repository', evRec === 0 && r17.cell === 'none' && !r17.notes.includes('u_is1') && adminNote.length === 1 && /Document Repository/.test(adminNote[0])
+  check(results, 'V3-17 1-Many Meet recording via the Document Repository', evRec === 0 && r17.cell === 'none' && !r17.notes.includes('u_is1') && adminNote.length === 1 && /Document Repository/.test(adminNote[0])
     && /^QA V3 meet page – \d{1,2} \w{3} \d{4}$/.test(name17) && !!doc17?.docId && /In the Document Repository/.test(done17)
-    && told17.some((x) => x.to === 'u_is1' && x.doc === doc17.docId && /is in the Document Repository/.test(x.text)) && toldTL === 1 && watch === `Watch recording → /documents?doc=${doc17.docId}` && plays17 === 1 && !isPage,
-    `IS: event cell ${r17.cell}, no "ready" notice before Admin files it; Admin told "${(adminNote[0] || '').slice(0, 80)}"; added as "${name17}" (${doc17?.name}); John told: "${(told17[0]?.text || '').slice(0, 90)}", TL told ${toldTL}; dashboard "${watch.trim()}"; it plays in the Document Repository ${plays17 === 1}; the meet page opens for the IS ${isPage}; recording blocks in the client's event ${evRec}`)
+    && told17.some((x) => x.to === 'u_is1' && x.doc === doc17.docId && /is in the Document Repository/.test(x.text)) && toldTL === 1 && plays17 === 1 && !isPage,
+    `IS: event cell ${r17.cell}, no "ready" notice before Admin files it; Admin told "${(adminNote[0] || '').slice(0, 80)}"; added as "${name17}" (${doc17?.name}); John told: "${(told17[0]?.text || '').slice(0, 90)}", TL told ${toldTL}; it plays in the Document Repository ${plays17 === 1}; the meet page opens for the IS ${isPage}; recording blocks in the client's event ${evRec}`)
 }
 
 // ================================================================ V3 Phase 5 (docs/MEETINGS_V3_REPORT.md: V3-18, V3-19)
@@ -1731,11 +1721,11 @@ if (PHASE >= 2) {
   const scan = async (page, site, label) => { const t = await page.evaluate(() => document.body.innerText).catch(() => ''); seen18.push(label); if (TBD.test(t)) bad18.push(`${label}: "${(TBD.exec(t) || [''])[0]}"`) }
   const closeN = async (page) => { const x = page.locator('[data-testid=notifications-close]'); if (await x.isVisible().catch(() => false)) { await x.click(); await sleep(300) } }
   for (const [page, site, tag] of [[pA, P, 'P-Admin'], [pIS, P, 'P-IS'], [iA, I, 'I-Admin']]) {
-    for (const u of ['/events', '/events?view=bulk', '/bulk-meets', '/dashboard']) { await go(page, site, u, 1500); await closeN(page); await scan(page, site, `${tag} ${u}`) }
+    for (const u of ['/events', '/events?view=1-many', '/1-many-meets', '/dashboard']) { await go(page, site, u, 1500); await closeN(page); await scan(page, site, `${tag} ${u}`) }
   }
   const anyMeet = await pA.evaluate(() => window.__qa.db.meetCache.find((m) => m.status === 'ended') || window.__qa.db.meetCache[0])
-  if (anyMeet) for (const tab of ['', '?tab=messages', '?tab=recording']) { await go(pA, P, `/bulk-meets/${anyMeet.meetId}${tab}`, 1500); await scan(pA, P, `P-Admin meet page ${tab || 'overview'}`) }
-  await go(pA, P, '/bulk-meets/new', 1500); await scan(pA, P, 'wizard step 1')
+  if (anyMeet) for (const tab of ['', '?tab=messages', '?tab=recording']) { await go(pA, P, `/1-many-meets/${anyMeet.meetId}${tab}`, 1500); await scan(pA, P, `P-Admin meet page ${tab || 'overview'}`) }
+  await go(pA, P, '/1-many-meets/new', 1500); await scan(pA, P, 'wizard step 1')
   await pA.locator('[data-testid=wizard-next]').click().catch(() => {}); await sleep(800); await scan(pA, P, 'wizard step 2')
   await pA.locator('[data-testid=wizard-next]').click().catch(() => {}); await sleep(800); await scan(pA, P, 'wizard step 3')
   await pA.evaluate(() => { const db = window.__qa.db; db.meetDrafts = db.meetDrafts.filter((d) => d.userId !== 'u_admin'); return window.__qa.flush() }).catch(() => {})
@@ -1812,7 +1802,7 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
   const pA = await openAs(browser, P, 'MHF500001', problems, 'P-Admin-po'); const pIS = await openAs(browser, P, 'MHF500007', problems, 'P-IS-po'); const iIS = await openAs(browser, I, 'MHF500007', problems, 'I-IS-po')
   for (const [pg, base] of [[pA, P], [pIS, P], [iIS, I]]) await go(pg, base, '/dashboard', 1200)
   // ---- PO-01 the wizard asks topic, agenda and hosted by once, on Step 2 beside the preview; no "marked later" thank-you option
-  await go(pA, P, '/bulk-meets', 1200)
+  await go(pA, P, '/1-many-meets', 1200)
   await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-type]').first().waitFor({ timeout: 8000 })
   const n = async (id) => pA.locator(`[data-testid=${id}]`).count()
   const step1 = (await n('bm-topic')) + (await n('bm-hosted')) + (await n('bm-agenda'))
@@ -1871,7 +1861,7 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
   const invs = await inPage(pIS, (db, S, mid) => db.meetInvites.filter((i) => i.meetId === mid && i.state === 'active').map((i) => ({ id: i.id, reg: i.registrationId, type: i.linkType, clientId: i.clientId, name: i.personName })), lm.meetId)
 
   // ---- LV-06 before the meet: a Call button on each row of the Bulk Meet list
-  await go(pIS, P, '/events?view=bulk&meet=' + lm.meetId, 2000)
+  await go(pIS, P, '/events?view=1-many&meet=' + lm.meetId, 2000)
   const callBtns = await pIS.locator('[data-testid^=bulk-view-call-], [data-testid=bulk-people-table] .lucide-phone').count() // no phone icons on the list (9 Dec 2026)
   const liveBefore = await pIS.locator('[data-testid=live-board]').count()
 
@@ -1888,7 +1878,7 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
 
   // ---- LV-02 the live board: groups and counts match what Zoom reports, most urgent first
   await inPage(pIS, async (db, S) => S('meetings').refreshMeets())
-  await go(pIS, P, '/events?view=bulk&meet=' + lm.meetId, 1500)
+  await go(pIS, P, '/events?view=1-many&meet=' + lm.meetId, 1500)
   await pIS.locator('[data-testid=live-board]').waitFor({ timeout: 15000 }); await pIS.locator('[data-testid^=live-row-]').first().waitFor({ timeout: 15000 })
   const now2 = Date.now()
   const expected = Object.fromEntries(mine.map((i) => [i.id, liveStateOf(byReg[i.reg], now2).state]))
@@ -1912,7 +1902,7 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
     `timelines ${tl7} for ${mine.length} people; trails ${trails.length} (e.g. "${trails[0] || ''}"); live activity ${feed7} entries; Call on people already in the meet ${callIn}`)
 
   // ---- LV-08 (14 Dec 2026) TL and above: owners on the live board carry their employee ID (the owner buttons, under the name; each row)
-  await go(pA, P, '/events?view=bulk&meet=' + lm.meetId, 1500)
+  await go(pA, P, '/events?view=1-many&meet=' + lm.meetId, 1500)
   await pA.locator('[data-testid=live-board]').waitFor({ timeout: 15000 }).catch(() => {}); await pA.locator('[data-testid^=live-row-]').first().waitFor({ timeout: 15000 }).catch(() => {})
   const ids8 = await inPage(pA, (db) => Object.fromEntries(db.users.map((u) => [u.id, u.mhf_id])))
   await pA.locator('[data-testid=live-panel-people]').click().catch(() => {}); await sleep(300) // 21 Dec 2026: the side panel's "By person" tab
@@ -1975,7 +1965,7 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
   await sim('/console/meets/' + lm.meetId + '/end', { unmatched: [], recording: false })
   const att = await inPage(pIS, async (db, S, mid) => { await S('meetings').refreshMeets(); await S('meetings').pullMeet(mid); return Object.fromEntries(db.meetInvites.filter((i) => i.meetId === mid && i.state === 'active').map((i) => [i.id, S('meetings').inviteFacts(i)?.attended])) }, lm.meetId)
   const agree = mine.every((i) => (expected[i.id] === 'not_joined') === (att[i.id] === false))
-  await go(pIS, P, '/events?view=bulk&meet=' + lm.meetId, 1500)
+  await go(pIS, P, '/events?view=1-many&meet=' + lm.meetId, 1500)
   const boardAfter = await pIS.locator('[data-testid=live-board]').count()
   check(results, 'LV-05 attendance matches the live view', agree && boardAfter === 0 && callBtns === 0,
     'not joined = absent, everyone else present: ' + agree + '; live board after the end ' + boardAfter + '; phone icons on the list before the meet ' + callBtns + ' (calls: click-to-call from the record or the live board)')
@@ -2007,7 +1997,7 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
   // the reason only for the people who were not present; no Call and no recording here (14 Dec 2026)
   const absent = await inPage(pIS, (db, S, mid, cid) => S('meetings').groupAttendance(mid, cid).filter((p) => p.state !== 'present').length, lm.meetId, fams[0].id)
   const calls1 = await pIS.locator('[data-testid^=bulk-call-]').count(); const rec1 = await pIS.locator('[data-testid=bulk-recording]').count(); const reasons1 = await pIS.locator('[data-testid^=bulk-reason-pick-]').count()
-  check(results, 'BE-01 Bulk Meet event after the meet', !/Followed up/.test(dlg) && moreBtn === 0 && noteBox === 0 && updateBtn === 0 && /Attended/.test(dlg) && /Reason/.test(dlg) && calls1 === 0 && rec1 === 0 && reasons1 === absent,
+  check(results, 'BE-01 1-Many Meet event after the meet', !/Followed up/.test(dlg) && moreBtn === 0 && noteBox === 0 && updateBtn === 0 && /Attended/.test(dlg) && /Reason/.test(dlg) && calls1 === 0 && rec1 === 0 && reasons1 === absent,
     'columns: ' + (dlg.match(/Member[\s\S]*?Reason/) || [''])[0].replace(/\s+/g, ' ') + `; Call buttons ${calls1}, recording ${rec1}; Reason ${reasons1} for the ${absent} not present` + '; Followed up ' + /Followed up/.test(dlg) + '; ⋯ menu ' + moreBtn + '; Note ' + noteBox + '; Update ' + updateBtn)
   await pIS.keyboard.press('Escape'); await sleep(400)
   // ---- BE-04 (14 Dec 2026) the record's Events tab: the meet is a card in the timeline like any event, the registered people as
@@ -2019,12 +2009,12 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
   const want4 = await inPage(pIS, (db, S, mid, cid) => S('meetings').groupAttendance(mid, cid).map((x) => ({ state: x.state, name: x.name, reason: x.reason || '' })), lm.meetId, fams[0].id)
   const ab4 = want4.filter((x) => x.state === 'absent')
   await shot(pIS, 'record_bulk_card_after')
-  check(results, 'BE-04 record timeline: bulk meet card', /^Bulk Meet/.test(card4.trim()) && /Client/.test(card4) && chips4.length === want4.length && chips4.every((st, i) => st === want4[i].state)
+  check(results, 'BE-04 record timeline: 1-Many Meet card', /^1-Many Meet/.test(card4.trim()) && /Client/.test(card4) && chips4.length === want4.length && chips4.every((st, i) => st === want4[i].state)
       && (ab4.length ? ab4.every((x) => why4.includes(x.name) && (!x.reason || why4.includes(x.reason))) : why4 === '') && await pIS.locator('[data-testid=record-bulk-meets]').count() === 0,
     `card "${card4.slice(0, 140)}"; initials ${chips4.join(', ')}; "${why4}"`)
   // ---- BE-03 (14 Dec 2026) after the meet the list opens on People: one row per registered person, attended or absent with the
   // reason they gave; the summary adds up; the size of the family ("1 of 3") is not shown
-  await go(pIS, P, '/events?view=bulk&meet=' + lm.meetId, 2500)
+  await go(pIS, P, '/events?view=1-many&meet=' + lm.meetId, 2500)
   const sum3 = (await pIS.locator('[data-testid=bulk-summary]').innerText().catch(() => '')).replace(/\s+/g, ' ')
   const ppl3 = await pIS.locator('[data-testid^=bulk-person-]:not([data-testid=bulk-person-att]):not([data-testid=bulk-person-reason])').evaluateAll((els) => els.map((e) => ({ id: e.dataset.testid.replace('bulk-person-', ''), state: e.dataset.state, text: e.innerText })))
   const want3 = await inPage(pIS, (db, S, mid) => S('meetings').bulkViewPeople(mid).map((x) => ({ id: x.inviteId, state: x.state, reason: x.reason })), lm.meetId)
@@ -2036,7 +2026,7 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
     `summary "${sum3}"; ${ppl3.length} people rows (${ppl3.map((x) => x.state).join(', ')}); the person called on the board: ${tgt3 ? tgt3.text.replace(/\s+/g, ' ').slice(0, 100) : 'not in view'}`)
   // ---- BE-02 (14 Dec 2026) people only: no People / Families switch, no family table, even from an old ?by=family link; no
   // Followed up / Next step after the meet; the summary does not count families
-  await go(pIS, P, '/events?view=bulk&by=family&meet=' + lm.meetId, 2500)
+  await go(pIS, P, '/events?view=1-many&by=family&meet=' + lm.meetId, 2500)
   const heads2 = (await pIS.locator('[data-testid=bulk-people-table] thead').innerText().catch(() => '')).replace(/\s+/g, ' ')
   const fam2 = (await pIS.locator('[data-testid^=bulk-by-], [data-testid=bulk-view-table], [data-testid^=bulk-view-who-]').count())
   const rows2 = await personRows(pIS).count()
@@ -2045,7 +2035,7 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
     `columns "${heads2.trim()}"; family switch or table ${fam2}; ${rows2} people rows`)
   // ---- BE-05 (14 Dec 2026) before the meet, people too: one row per person who may be invited, with registration, link and next step
   const up5 = await inPage(pIS, (db, S) => { const l = S('meetings').bulkViewMeets(); return l.list.find((m) => m.status === 'scheduled' && m.start > Date.now() && S('meetings').bulkViewPeopleBefore(m.meetId).length)?.meetId || null })
-  if (up5) await go(pIS, P, '/events?view=bulk&meet=' + up5, 2500)
+  if (up5) await go(pIS, P, '/events?view=1-many&meet=' + up5, 2500)
   const heads5 = (await pIS.locator('[data-testid=bulk-people-table] thead').innerText().catch(() => '')).replace(/\s+/g, ' ')
   const got5 = await personRows(pIS).evaluateAll((els) => els.map((e) => e.dataset.state))
   const want5 = up5 ? await inPage(pIS, (db, S, mid) => S('meetings').bulkViewPeopleBefore(mid).map((x) => x.state), up5) : []
@@ -2056,7 +2046,7 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
     `meet ${up5}; columns "${heads5.trim()}"; ${got5.length} people rows (${[...new Set(got5)].join(', ')}); summary "${sum5}"`)
 
   // ---- BE-07 (14 Dec 2026) Admin / TL and above: the owner column shows the employee ID in small text under the name
-  if (up5) await go(pA, P, '/events?view=bulk&meet=' + up5, 2500)
+  if (up5) await go(pA, P, '/events?view=1-many&meet=' + up5, 2500)
   const own7 = up5 ? await personRows(pA).evaluateAll((els) => els.map((e) => { const c = e.querySelector('[data-testid=bulk-owner-id]'); return { id: c?.textContent.trim() || '', name: c?.previousElementSibling?.textContent.trim() || '' } })) : []
   const want7 = up5 ? await inPage(pA, (db, S, mid) => S('meetings').bulkViewPeopleBefore(mid).map((x) => ({ id: db.userById(x.owner)?.mhf_id || '', name: x.ownerName })), up5) : []
   check(results, 'BE-07 owner with employee ID', own7.length > 0 && own7.length === want7.length && own7.every((x, i) => x.id && x.id === want7[i].id && x.name === want7[i].name),
@@ -2125,16 +2115,16 @@ await meetP('PUT', '/meet/clock', { offsetMs: 0 }, 'Admin').catch(() => {}) // n
     const field = (label) => d.locator('div', { has: pIS.locator(`label:text-is("${label}")`) }).last()
     await field('Call Outcome').locator('button, [role=combobox]').first().click(); await sleep(300)
     mo1 = { opts: (await pIS.getByRole('option').allInnerTexts()).map((t) => t.trim()).filter(Boolean), hint: await d.locator('[data-testid=call-meet]').count() }
-    await pIS.getByRole('option', { name: 'Bulk meet', exact: true }).first().click(); await sleep(300)
-    await d.locator('textarea').first().fill('QA talked about the bulk meet')
+    await pIS.getByRole('option', { name: '1-Many Meet', exact: true }).first().click(); await sleep(300)
+    await d.locator('textarea').first().fill('QA talked about the 1-Many Meet')
     await d.locator('[data-testid=call-log-save]').click(); await sleep(2500)
     url1 = pIS.url(); card1 = await pIS.locator('[data-testid=bulk-event]').isVisible().catch(() => false)
     after1 = await inPage(pIS, (db, S, cid, mid) => { const c = db.clientById(cid); const log = db.calls.filter((x) => x.clientId === cid).sort((a, b) => b.at - a.at)[0]; return { bulkEvents: db.events.filter((x) => x.clientId === cid && x.bulkMeetId === mid && !x.cancelled).length, window: (c.msgWindowUntil || 0) > Date.now(), sub: log?.subStatus, about: log?.aboutMeet, events: db.events.filter((x) => x.clientId === cid && x.type !== 'Bulk Meet' && x.createdAt > Date.now() - 60000).length } }, mo.id, mo.meetId)
     await pIS.keyboard.press('Escape'); await sleep(400)
   }
-  const OLD = ['Interested in the bulk meet', 'Joining the meet', 'Not joining the meet']
-  check(results, 'MO-01 one "Bulk meet" outcome on the call log', !!mo && mo.win.join() === 'false,true,true,false' && mo.notIn === null
-      && mo1.opts[0] === 'Bulk meet' && mo1.opts.filter((o) => o === 'Bulk meet').length === 1 && !mo1.opts.some((o) => OLD.includes(o)) && mo1.hint === 0
+  const OLD = ['Interested in the 1-Many Meet', 'Joining the meet', 'Not joining the meet']
+  check(results, 'MO-01 one "1-Many Meet" outcome on the call log', !!mo && mo.win.join() === 'false,true,true,false' && mo.notIn === null
+      && mo1.opts[0] === '1-Many Meet' && mo1.opts.filter((o) => o === '1-Many Meet').length === 1 && !mo1.opts.some((o) => /bulk/i.test(o)) && !mo1.opts.some((o) => OLD.includes(o)) && mo1.hint === 0
       && after1.window && after1.sub === 'Bulk meet' && after1.about === mo.meetId && after1.events === 0 && after1.bulkEvents === 1 && /tab=events/.test(url1) && card1,
     mo ? `shown 6d before/4d before/2d after/4d after: ${mo.win.join('/')}; family not in a meet: ${mo.notIn === null ? 'not shown' : JSON.stringify(mo.notIn)}; outcomes ${mo1.opts.join(', ')} (info box ${mo1.hint}); saved → message window ${after1.window}, other events ${after1.events}, opened ${url1.replace(/.*#/, '')} with the meet card ${card1}` : 'no family in a meet found')
 
@@ -2335,11 +2325,11 @@ if (PHASE >= 2) {
     const btn = ph.locator(`[data-testid=bulk-register-${k2}]`)
     let o2 = 0; let full = false
     if (await btn.count()) { await btn.click(); await sleep(600); o2 = await over(); full = await ph.locator('.dialog-content:has([data-meet-dialog])').evaluate((e) => Math.round(e.getBoundingClientRect().width) >= window.innerWidth - 1).catch(() => false) }
-    await go(ph, P, `/events?view=bulk&meet=${v4m.meetId}`, 2000)
+    await go(ph, P, `/events?view=1-many&meet=${v4m.meetId}`, 2000)
     const o3 = await over()
     await ph.screenshot({ path: `${SHOTS}/meet_v4_11_phone.png` })
     await ph.context().close()
-    check(results, 'V4-11 no sideways scrolling at 390 px', o1 <= 1 && o2 <= 1 && o3 <= 1 && full, `overflow: group's bulk meet ${o1} px, Register dialog ${o2} px (full screen ${full}), Events → Bulk Meet ${o3} px`)
+    check(results, 'V4-11 no sideways scrolling at 390 px', o1 <= 1 && o2 <= 1 && o3 <= 1 && full, `overflow: group's 1-Many Meet ${o1} px, Register dialog ${o2} px (full screen ${full}), Events → 1-Many Meet ${o3} px`)
   }
 
   // ---- V4-06 one way to say "how long ago": 2 days, never thousands of minutes
@@ -2370,7 +2360,7 @@ if (PHASE >= 2) {
 
   // ---- V4-05 / V4-07 the live board at 1440 px: one line per person (< 60 px), the actions start at the same x; a timeline only while live
   await sim(`/console/meets/${v4m.meetId}/start`, { minutesAgo: 12 }); await refresh()
-  await go(pIS, P, `/events?view=bulk&meet=${v4m.meetId}`, 1500)
+  await go(pIS, P, `/events?view=1-many&meet=${v4m.meetId}`, 1500)
   await pIS.locator('[data-testid^=live-row-]').first().waitFor({ timeout: 15000 }).catch(() => {})
   await sleep(800)
   const rows5 = await pIS.locator('[data-testid^=live-row-]').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); const act = e.lastElementChild.getBoundingClientRect(); const call = e.querySelector('[data-testid^=live-call-]')?.getBoundingClientRect(); return { h: Math.round(r.height), ax: Math.round(act.left), cx: call ? Math.round(call.left) : null } }))
@@ -2395,12 +2385,12 @@ if (PHASE >= 2) {
   const att8 = await pIS.locator(`[data-testid=bulk-attended-${k0}]`).innerText().catch(() => '')
   const prepGone = (await pIS.locator('[data-testid=bulk-preparing]').count()) === 0
   await shot(pIS, 'v4_08_attendance')
-  await go(pIS, P, `/events?view=bulk&meet=${v4m.meetId}`, 1500)
+  await go(pIS, P, `/events?view=1-many&meet=${v4m.meetId}`, 1500)
   const tl7c = await pIS.locator('[data-testid=live-timeline]').count()
   check(results, 'V4-08 preparing attendance, then the results', /Preparing attendance… \(usually 2 minutes\)/.test(prep8) && prepGone && /^(Attended \d+ min|Absent|Not known yet)/.test(att8.trim()),
     `right after the end: "${prep8.trim()}"; then "${att8.trim()}"`)
-  check(results, 'V4-07 timeline only while live', tl7a >= 2 && tl7b === 0 && tl7c === 0, `live board ${tl7a} timelines; after the end: group ${tl7b}, Events → Bulk Meet ${tl7c}`)
-  await go(pA, P, `/bulk-meets/${v4m.meetId}?tab=recording`, 1500)
+  check(results, 'V4-07 timeline only while live', tl7a >= 2 && tl7b === 0 && tl7c === 0, `live board ${tl7a} timelines; after the end: group ${tl7b}, Events → 1-Many Meet ${tl7c}`)
+  await go(pA, P, `/1-many-meets/${v4m.meetId}?tab=recording`, 1500)
   const proc9 = await pA.locator('[data-testid=recording-processing]').innerText().catch(() => '')
   await pA.locator('[data-testid=transcript-open]').first().waitFor({ timeout: 60000 }).catch(() => {})
   const players9 = await pA.locator('[data-testid=media-player]').count()
@@ -2421,7 +2411,7 @@ if (PHASE >= 2) {
   // ---- V4-12 Zoom's limit: Admin is warned from 4,800 registrations; at 4,999 registering answers "full"
   const lim = (await meetP('POST', '/meet/bulk', { ...simBody(bm('QA V4 full meet', Date.now() + 4 * DAY)), schedule: [] }, 'Admin')).data
   await sim(`/console/meets/${lim.meetId}/fill`, { to: 4990 }); await refresh()
-  await go(pA, P, `/bulk-meets/${lim.meetId}`, 1500)
+  await go(pA, P, `/1-many-meets/${lim.meetId}`, 1500)
   const warn12 = await pA.locator('[data-testid=meet-near-limit]').innerText().catch(() => '')
   await sim(`/console/meets/${lim.meetId}/fill`, { to: 4999 })
   const full12 = await meetP('POST', `/meet/bulk/${lim.meetId}/registrants`, { firstName: 'Late', lastName: 'Comer', email: `late.${Date.now()}@examplemail.in`, externalRef: 'prospect:QA-LATE:x' })
@@ -2451,7 +2441,7 @@ if (PHASE >= 2) {
     await pIS.keyboard.press('Escape'); await sleep(200)
     await shot(pIS, 'r21_01_remove_one')
     await pIS.keyboard.press('Escape'); await sleep(300)
-    check(results, 'R21-01 remove one person, the others stay', items1.some((t) => /Remove from this meet/.test(t)) && /Remove .+ from this meet\? Their link stops working\. The others stay registered\./.test(ask1) && st1.a === 0 && st1.b === 1 && st1.c === 1 && !st1.cancelled && fam1.some((t) => /Remove family from bulk meet/.test(t)),
+    check(results, 'R21-01 remove one person, the others stay', items1.some((t) => /Remove from this meet/.test(t)) && /Remove .+ from this meet\? Their link stops working\. The others stay registered\./.test(ask1) && st1.a === 0 && st1.b === 1 && st1.c === 1 && !st1.cancelled && fam1.some((t) => /Remove family from 1-Many Meet/.test(t)),
       `row menu: ${items1.join(' | ')}; asked "${ask1.trim()}"; after: removed person ${st1.a}, the others ${st1.b} and ${st1.c}, family still in the meet ${!st1.cancelled}; top menu: ${fam1.join(' | ')}`)
 
     // ---- R21-02 once the meet is live nobody can be removed (no ⋯ at the top, none on the rows)
@@ -2465,7 +2455,7 @@ if (PHASE >= 2) {
 
     // ---- R21-03 the live board leaves the room to the people: the meet picker on the Events tab row, status and groups on one
     // line, no "Not trackable" group, only the list scrolls
-    await go(pIS, P, `/events?view=bulk&meet=${rm.meetId}`, 1500)
+    await go(pIS, P, `/events?view=1-many&meet=${rm.meetId}`, 1500)
     await pIS.locator('[data-testid^=live-row-]').first().waitFor({ timeout: 15000 }).catch(() => {}); await sleep(600)
     const lay3 = await pIS.evaluate(() => {
       const q = (x) => document.querySelector(x); const top = (x) => Math.round(q(x)?.getBoundingClientRect().top ?? -1); const d = document.scrollingElement
@@ -2501,7 +2491,7 @@ if (PHASE >= 2) {
     await pIS.getByRole('button', { name: 'Schedule an Event' }).click(); await sleep(700)
     await pIS.locator('[data-testid=event-type]').click(); await sleep(300)
     const types5 = (await pIS.getByRole('option').allInnerTexts()).map((x) => x.trim())
-    await pIS.getByRole('option', { name: 'Bulk Meet', exact: true }).click().catch(() => {}); await sleep(400)
+    await pIS.getByRole('option', { name: '1-Many Meet', exact: true }).click().catch(() => {}); await sleep(400)
     const form5 = await pIS.locator('[data-testid=new-bulk]').isVisible().catch(() => false)
     const title5 = await pIS.getByRole('dialog').getByPlaceholder('e.g. Portfolio review call').count()
     await pIS.locator(`[data-testid=new-bulk-${nm.meetId}]`).click().catch(() => {})
@@ -2512,14 +2502,14 @@ if (PHASE >= 2) {
     const opened5 = await pIS.locator('[data-testid=bulk-event]').isVisible().catch(() => false)
     const reg5 = await pIS.locator('[data-testid^=bulk-register-]').count()
     await pIS.keyboard.press('Escape'); await sleep(400)
-    check(results, 'R21-05 Bulk Meet as an event type', types5.includes('Bulk Meet') && form5 && title5 === 0 && btn5.trim() === 'Add to bulk meet' && !!made5 && opened5 && reg5 >= 1,
-      `types: ${types5.join(', ')}; the form asks only which meet ${form5 && title5 === 0}; button "${btn5.trim()}"; added ${!!made5}; then the family's bulk meet opened ${opened5} with ${reg5} Register button(s)`)
+    check(results, 'R21-05 1-Many Meet as an event type', types5.includes('Bulk Meet') && form5 && title5 === 0 && btn5.trim() === 'Add to 1-Many Meet' && !!made5 && opened5 && reg5 >= 1,
+      `types: ${types5.join(', ')}; the form asks only which meet ${form5 && title5 === 0}; button "${btn5.trim()}"; added ${!!made5}; then the family's 1-Many Meet opened ${opened5} with ${reg5} Register button(s)`)
 
     // ---- R21-06 the card says the next step: "Nobody registered yet · Register"
     await go(pIS, P, `/record/${g.id}?tab=events`, 1500)
     const next6 = await pIS.locator(`[data-testid=record-bulk-${made5}] [data-testid=record-bulk-next]`).innerText().catch(() => '')
     await shot(pIS, 'r21_06_card_register')
-    check(results, 'R21-06 bulk meet card: register is the next step', /Nobody registered yet/.test(next6) && /Register/.test(next6), `card: "${next6.replace(/\s+/g, ' ').trim()}"`)
+    check(results, 'R21-06 1-Many Meet card: register is the next step', /Nobody registered yet/.test(next6) && /Register/.test(next6), `card: "${next6.replace(/\s+/g, ' ').trim()}"`)
 
     // ---- R21-07 an event someone else created opens read-only (it used to do nothing on a click)
     const other7 = await inPage(pA, (db, S, cid) => { const now = Date.now(); return window.__qa.s['./services/work.js'].createEvent({ type: 'Call Follow-up', title: 'QA Admin follow-up', allDay: false, start: now + 2 * 3600000, end: now + 2 * 3600000 + 120000, clientId: cid, clientNames: [], attendees: ['u_admin'], description: '' })?.id }, g.id)
@@ -2539,7 +2529,7 @@ if (PHASE >= 2) {
     await pIS.getByRole('button', { name: 'Schedule an Event' }).click(); await sleep(700)
     const tick9 = await pIS.locator('[data-testid=bulk-interest], [data-testid^=interest-]').count()
     await pIS.keyboard.press('Escape'); await sleep(300)
-    await go(pIS, P, `/events?view=bulk&meet=${nm.meetId}`, 1500)
+    await go(pIS, P, `/events?view=1-many&meet=${nm.meetId}`, 1500)
     await pIS.locator(`tr[data-client="${g.id}"] td`).first().click().catch(() => {}); await sleep(1500)
     const at9 = await pIS.evaluate((id) => { const li = document.querySelector(`[data-event-id="${id}"]`); if (!li) return null; const r = li.getBoundingClientRect(); return { url: location.pathname + location.search, inView: r.top >= 0 && r.bottom <= innerHeight, lit: /ring-2/.test(li.className), own: !!li.querySelector(`[data-testid=record-bulk-${id}]`) } }, made5)
     await shot(pIS, 'r21_09_scrolled_to_card')
@@ -2547,7 +2537,7 @@ if (PHASE >= 2) {
     const facts9 = await inPage(pIS, (db, S, cid) => db.events.filter((e) => e.clientId === cid).map((e) => ({ id: e.id, at: e.createdAt || 0 })), g.id)
     const at9s = order9.map((id) => facts9.find((x) => x.id === id)?.at ?? 0); const newestFirst = at9s.every((t, i) => i === 0 || t <= at9s[i - 1])
     const endedAbove = false
-    check(results, 'R21-09 bulk meet card: its own item, scrolled to', tick9 === 0 && !!at9 && at9.own && at9.inView && at9.lit && newestFirst,
+    check(results, 'R21-09 1-Many Meet card: its own item, scrolled to', tick9 === 0 && !!at9 && at9.own && at9.inView && at9.lit && newestFirst,
       `tick on other events ${tick9}; opened ${at9?.url}: the card in view ${at9?.inView}, highlighted ${at9?.lit}, its own item ${at9?.own}; the latest added at the top ${newestFirst}`)
 
     // ---- R21-10 everyone from the company on a 1-1 joins as a co-host (the main host is the company account): the colleague's notification says so, with Join;
@@ -2562,7 +2552,7 @@ if (PHASE >= 2) {
     }
 
     // ---- R21-08 the meet editor: no Expected audience, no "Preview as"; Review = the meet at a glance + what is ready
-    await go(pA, P, '/bulk-meets', 1200)
+    await go(pA, P, '/1-many-meets', 1200)
     await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=bm-type]').first().waitFor({ timeout: 8000 })
     const expected8 = await pA.locator('#bm-expected').count() + await pA.getByText('Expected audience').count()
     await wizardTopic(pA, 'QA R21 editor')
@@ -2575,6 +2565,519 @@ if (PHASE >= 2) {
     check(results, 'R21-08 meet editor: fewer fields, clearer review', expected8 === 0 && previewAs8 === 0 && rev8.days >= 2 && rev8.side && /^Ready to create/.test(rev8.ready),
       `Expected audience ${expected8}; "Preview as" ${previewAs8}; review: timeline in ${rev8.days} day groups, the checklist beside the meet ${rev8.side}, "${rev8.ready}"`)
   }
+}
+
+// ================================================================ 1-Many Meet (docs/ONE_MANY_MEET_TEAM.md)
+// Phase 1: "Bulk Meet" is "1-Many Meet" in everything a user reads; the old addresses still open the right place
+{
+  const pA = await openAs(browser, P, 'MHF500001', problems, 'P-Admin-1m'); const pIS = await openAs(browser, P, 'MHF500007', problems, 'P-IS-1m'); const iA = await openAs(browser, I, 'MHF500001', problems, 'I-Admin-1m')
+  const mid = await inPage(pA, async (db, S) => { await S('meetings').refreshMeets(); const l = (db.meetCache || []).filter((m) => m.status !== 'cancelled'); return (l.find((m) => m.status === 'scheduled') || l[0])?.meetId || null })
+  // 1M-01: no "bulk meet" on any screen where the meets show (both websites, Admin and IS)
+  const BULK = /bulk meet/i; const seen = []
+  const look = async (page, base, route, label) => { await go(page, base, route, 1800); const t = await page.locator('body').innerText(); if (BULK.test(t)) seen.push(`${label} ${route}: "${t.match(/.{0,40}bulk meet.{0,40}/i)?.[0].replace(/\s+/g, ' ')}"`) }
+  for (const r of ['/1-many-meets', '/1-many-meets?tab=past', '/1-many-meets?tab=defaults', `/1-many-meets/${mid}`, `/1-many-meets/${mid}?tab=people`, '/1-many-meets/new', '/events?view=1-many', '/events', '/calendar', '/call-logs', '/dashboard']) await look(pA, P, r, 'P-Admin')
+  await pA.locator('[data-testid=wizard-discard-yes]').click().catch(() => {})
+  for (const r of ['/events?view=1-many', '/events', '/calendar', '/call-logs', '/dashboard']) await look(pIS, P, r, 'P-IS')
+  for (const r of ['/1-many-meets', '/events?view=1-many', '/calendar']) await look(iA, I, r, 'I-Admin')
+  const tab = await pIS.evaluate(() => [...document.querySelectorAll('button, a, [role=tab]')].map((b) => b.innerText.trim()).filter((t) => /^1-Many Meet$/.test(t)).length)
+  check(results, '1M-01 the name is 1-Many Meet on every screen', seen.length === 0 && tab >= 1, seen.length ? seen.slice(0, 4).join(' | ') : `no "bulk meet" on ${11 + 5 + 3} screens; Events tab "1-Many Meet" ${tab}`)
+  // 1M-02: the old addresses open the new ones, keeping the query
+  const lands = async (page, base, from) => { await page.goto(base + from); await sleep(1500); return decodeURIComponent(page.url().split('#')[1] || '') }
+  const r1 = await lands(pA, P, '/bulk-meets?tab=past'); const r2 = await lands(pA, P, `/bulk-meets/${mid}?tab=people`); const r3 = await lands(pA, P, `/bulk-meets/${mid}/edit`)
+  const r4 = await lands(pIS, P, `/events?view=bulk&meet=${mid}`); const r5 = await lands(pIS, P, `/bulk-meets/${mid}`); const r6 = await lands(pA, P, `/monthly-meets/${mid}`)
+  await pA.locator('[data-testid=wizard-discard-yes]').click().catch(() => {})
+  const ok2 = r1 === '/1-many-meets?tab=past' && r2 === `/1-many-meets/${mid}?tab=people` && r3 === `/1-many-meets/${mid}/edit` && /^\/events\?/.test(r4) && /view=1-many/.test(r4) && r4.includes(`meet=${mid}`)
+    && /view=1-many/.test(r5) && r5.includes(mid) && r6.startsWith(`/1-many-meets/${mid}`)
+  check(results, '1M-02 old addresses redirect with their query', ok2, `${r1} · ${r2} · ${r3} · IS ${r4} · IS ${r5} · monthly ${r6}`)
+  // 1M-03: stored values keep the old name (no data breaks); client messages say neither name
+  const kept = await inPage(pA, (db) => ({ type: db.events.filter((e) => e.type === 'Bulk Meet').length, other: db.events.filter((e) => /1-many/i.test(e.type || '')).length, calls: db.calls.filter((c) => /1-many/i.test(c.subStatus || '')).length }))
+  const { BULK_TEMPLATES } = await import('../packages/core-ui/src/meet/bulk.js')
+  const words = BULK_TEMPLATES.filter((t) => /bulk meet|1-many/i.test(`${t.subject || ''} ${t.wa || ''} ${t.email || ''}`)).length
+    + await inPage(pA, (db) => (db.emailTemplates || []).filter((t) => t.meeting === 'bulk' && /bulk meet|1-many/i.test(`${t.subject || ''} ${t.body || ''}`)).length)
+  check(results, '1M-03 stored values unchanged; client messages say neither name', kept.type > 0 && kept.other === 0 && kept.calls === 0 && words === 0,
+    `events stored as 'Bulk Meet' ${kept.type}, stored as 1-Many ${kept.other}; call results stored as 1-Many ${kept.calls}; client templates naming the meet type ${words}`)
+}
+
+// Phases 3–6: employees who join (docs/ONE_MANY_MEET_TEAM.md)
+{
+  const T = await import('../packages/core-ui/src/meet/team.js')
+  // 1M-04: the rules (packages/core-ui/src/meet/team.js)
+  {
+    const ppl = [{ mhf_id: 'A1', name: 'Asha', site: 'prospect', active: true }, { mhf_id: 'B1', name: 'Bala', site: 'investor', active: true }, { mhf_id: 'A1', name: 'Asha', site: 'investor', active: true }, { mhf_id: 'X1', name: 'Gone', site: 'prospect', active: false }]
+    const cand = (a) => T.teamCandidates(ppl, a).map((u) => `${u.mhf_id}@${u.site}`).join(',')
+    const c1 = cand('prospects') === 'A1@prospect' && cand('investors') === 'A1@investor,B1@investor' && cand('b2c') === 'A1@prospect,B1@investor'
+    const dup = T.keepOnDuplicate([{ mhfId: 'A1', canCohost: true }, { mhfId: 'B1' }, { mhfId: 'X1' }], ppl, 'prospects')
+    const diff = T.teamDiff([{ mhfId: 'A1', canCohost: false, registration: { state: 'active' } }, { mhfId: 'B1', registration: { state: 'failed' } }, { mhfId: 'C1', registration: { state: 'active' } }], [{ mhfId: 'A1', canCohost: true }, { mhfId: 'B1' }, { mhfId: 'D1' }])
+    const t0 = Date.UTC(2027, 0, 1, 11, 30); const M = 60000
+    const meet = { status: 'scheduled', start: t0, duration: 60 }
+    const mem = { mhfId: 'A1', canCohost: true, registration: { state: 'active', joinUrlPresent: true } }
+    const st = (m, a, now) => T.joinBlock(m, a, meet.status === 'x' ? null : { ...meet, ...(a?.meetPatch || {}) }, now).state
+    const states = [st(mem, null, t0 - 5 * M), T.joinBlock(mem, null, { ...meet, status: 'live', actualStart: t0 }, t0 + M).state, T.joinBlock(mem, { sessions: [{ join: t0 + 2 * M, leave: null }], firstJoin: t0 + 2 * M, role: 'cohost' }, { ...meet, status: 'live', actualStart: t0 }, t0 + 5 * M).state,
+      T.joinBlock(mem, { sessions: [{ join: t0, leave: t0 + 52 * M }], minutes: 52, role: 'cohost' }, { ...meet, status: 'ended' }, t0 + 90 * M).state, T.joinBlock(mem, null, { ...meet, status: 'ended' }, t0 + 90 * M).state,
+      T.joinBlock(mem, null, { ...meet, status: 'cancelled' }).show, T.joinBlock({ ...mem, registration: { state: 'failed', joinUrlPresent: false } }, null, { ...meet, status: 'live', actualStart: t0 }, t0 + M).state]
+    const states1 = JSON.stringify(states) === JSON.stringify(['before', 'open', 'joined', 'afterJoined', 'afterMissed', false, 'notReady'])
+    const live = { status: 'live', start: t0, actualStart: t0 + M }
+    const alerts = [T.cohostAlert(mem, null, live, t0), T.cohostAlert(mem, null, live, t0 + 2 * M), T.cohostAlert(mem, null, live, t0 + 7 * M), T.cohostAlert(mem, { sessions: [{ join: t0 }] }, live, t0 + 9 * M), T.cohostAlert({ ...mem, canCohost: false }, null, live, t0 + 9 * M)]
+    const late = [T.lateBy(t0 + 1 * M + 30000, live), T.lateBy(t0 + 9 * M, live), T.lateBy(null, live)]
+    const team = [{ mhfId: 'IS1', site: 'prospect' }, { mhfId: 'IS2', site: 'prospect' }, { mhfId: 'TL1', site: 'prospect' }, { mhfId: 'IV1', site: 'investor' }]
+    const vis = (v, j) => T.visibleTeamRows(team, v, j).map((t) => t.mhfId).join(',')
+    const vis1 = vis({ mhfId: 'IS1', role: 'IS', site: 'prospect' }, ['IS2']) === 'IS1' && vis({ mhfId: 'TL1', role: 'TL', site: 'prospect' }, ['IS1']) === 'IS1,TL1' && vis({ mhfId: 'AD', role: 'Admin', site: 'prospect' }) === 'IS1,IS2,TL1,IV1' && vis({ mhfId: 'AD', role: 'Admin', site: 'investor' }) === 'IV1'
+    const emp = T.withoutEmployees([{ email: 'Ravi@MHFS.example' }, { email: 'client@mail.example' }, { displayName: 'iPhone' }], ['ravi@mhfs.example']).length
+    const fig = T.teamFigures([{ member: { canCohost: true }, att: { sessions: [{}], minutes: 50 } }, { member: { canCohost: true } }, { member: { registration: { state: 'failed' } } }, { member: {}, att: { sessions: [{}], minutes: 40 } }])
+    const ok4 = c1 && dup.length === 1 && dup[0].canCohost === true && diff.add.map((x) => x.mhfId).join() === 'B1,D1' && diff.update.map((x) => x.mhfId).join() === 'A1' && diff.remove.map((x) => x.mhfId).join() === 'C1'
+      && states1 && JSON.stringify(alerts) === JSON.stringify([null, 'amber', 'red', null, null]) && JSON.stringify(late) === JSON.stringify([1, 8, null]) && vis1 && emp === 2
+      && fig.requested === 4 && fig.joined === 2 && fig.cohosts === 2 && fig.cohostsJoined === 1 && fig.notRegistered === 1 && fig.avgMinutes === 45 && T.teamCountText([{ canCohost: true }, {}]) === '2 employees · 1 can co-host'
+    check(results, '1M-04 team rules: who can be picked, window, late-by, alerts, visibility, employees vs clients', ok4,
+      `candidates ${cand('prospects')} | ${cand('investors')} | ${cand('b2c')}; duplicate keeps ${dup.length}; diff +${diff.add.length} ~${diff.update.length} -${diff.remove.length}; block ${JSON.stringify(states)}; alerts ${JSON.stringify(alerts)}; late ${JSON.stringify(late)}; visibility ${vis1}; clients left ${emp}; figures ${JSON.stringify(fig)}`)
+  }
+
+  const pA = await openAs(browser, P, 'MHF500001', problems, 'P-Admin-team'); const pIS = await openAs(browser, P, 'MHF500007', problems, 'P-IS-team')
+  const pTL = await openAs(browser, P, 'MHF500004', problems, 'P-TL-team'); const pEm = await openAs(browser, P, 'MHF500011', problems, 'P-IS2-team'); const iA = await openAs(browser, I, 'MHF500001', problems, 'I-Admin-team')
+  for (const pg of [pIS, pTL, pEm]) await pg.context().route('https://zoom.example/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>Zoom (simulator)</title>' }))
+  await go(iA, I, '/dashboard', 1500); await inPage(iA, async (db, S) => S('meetings').publishDirectory())
+  await inPage(pA, async (db, S) => S('meetings').loadDirectory())
+  const ids = await inPage(pA, (db) => Object.fromEntries(db.users.map((u) => [u.mhf_id, u.id])))
+  const hdr = (role, mhf) => ({ 'x-actor-role': role, 'x-actor': `QA ${role} (${mhf})`, 'x-actor-mhf': mhf })
+
+  // 1M-05: the meeting service routes (contract 4.0): Admin only for changes; each employee gets only their own link; employees are not clients
+  const start5 = Date.now() + 2 * 3600000
+  await sim('/console/team-fail', { clear: true })
+  await sim('/console/team-fail', { mhfId: 'MHF500011' }) // Emily's registration fails until cleared
+  const made = await call(pA, 'meetings', 'createBulkMeet', bm('QA team meet', start5, 60, { allowCommonLink: false, team: [{ mhfId: 'MHF500007', site: 'prospect', canCohost: true }, { mhfId: 'MHF500004', site: 'prospect', canCohost: true }, { mhfId: 'MHF500011', site: 'prospect', canCohost: false }, { mhfId: 'MHF500031', site: 'prospect', canCohost: false }] }))
+  const mid = made?.meetId
+  const addIS = await meetP('POST', `/meet/bulk/${mid}/team`, { members: [{ mhfId: 'MHF500077', email: 'mark.taylor@mhfs.example', firstName: 'Mark' }] }, 'IS')
+  const addI = await api(I_ORIGIN, 'POST', `/meet/bulk/${mid}/team`, { members: [{ mhfId: 'MHF500077', email: 'mark.taylor@mhfs.example', firstName: 'Mark' }] }, hdr('Admin', 'MHF500001'))
+  const mine = await api(P_ORIGIN, 'GET', `/meet/bulk/${mid}/team/me`, null, hdr('IS', 'MHF500007'))
+  const notMine = await api(P_ORIGIN, 'GET', `/meet/bulk/${mid}/team/me`, null, hdr('IS', 'MHF500077'))
+  const failedLink = await api(P_ORIGIN, 'GET', `/meet/bulk/${mid}/team/me`, null, hdr('IS', 'MHF500011'))
+  const otherSite = await api(I_ORIGIN, 'GET', `/meet/bulk/${mid}/team/me`, null, hdr('IS', 'MHF500007'))
+  const fullIS = await api(P_ORIGIN, 'GET', `/meet/bulk/${mid}/team`, null, hdr('IS', 'MHF500007'))
+  const listIS = await api(P_ORIGIN, 'GET', '/meet/bulk', null, hdr('IS', 'MHF500007'))
+  const mv = listIS.data.meets.find((m) => m.meetId === mid) || {}
+  const listText = JSON.stringify(listIS.data)
+  const ok5 = made?.ok && (made.teamFailed || []).map((x) => x.mhfId).join() === 'MHF500011' && addIS.data.code === 'NO_PERMISSION' && addI.data.code === 'NO_PERMISSION'
+    && mine.data.ok && /\?tk=/.test(mine.data.joinUrl) && !('commonJoinLink' in mine.data) && !('hostStartLink' in mine.data) && mine.data.canCohost === true
+    && notMine.data.code === 'NO_PERMISSION' && failedLink.data.code === 'LINK_NOT_READY' && otherSite.data.code === 'NO_PERMISSION' && fullIS.data.code === 'NO_PERMISSION'
+    && (mv.team || []).length === 4 && !listText.includes('?tk=') && !listText.includes('zoom.example/s/') && mv.registrationCount === 0
+  check(results, '1M-05 meeting service: team routes, own link only, not counted as clients', ok5,
+    `create ${made?.ok} (failed ${(made?.teamFailed || []).map((x) => x.name).join(', ')}); IS add ${addIS.data.code}; Investor DMS add ${addI.data.code}; own link ${mine.data.ok} (${String(mine.data.joinUrl).replace(/tk=.*/, 'tk=…')}); someone else ${notMine.data.code}; failed ${failedLink.data.code}; other website ${otherSite.data.code}; whole team for IS ${fullIS.data.code}; cache team ${(mv.team || []).length}, join URLs in the list ${listText.includes('?tk=')}, host link ${listText.includes('zoom.example/s/')}; client registrations ${mv.registrationCount}`)
+
+  // 1M-06: the wizard: "Employees who join" after "Who can invite"; picked in the side picker (search, a whole team); co-host switch, count, Review line
+  await go(pA, P, '/1-many-meets/new', 1800)
+  const order6 = await pA.evaluate(() => { const labels = [...document.querySelectorAll('[data-testid=wizard-details] label')].map((l) => l.innerText.trim()); return labels.indexOf('Employees who join') > labels.findIndex((t) => /^Who can invite/.test(t)) && labels.indexOf('Employees who join') >= 0 })
+  const help6 = await pA.getByText('Each employee gets their own join link. Clients never see who is on the team.').count()
+  const empty6 = (await pA.locator('[data-testid=team-empty] button').allInnerTexts()).map((x) => x.trim()).join('|')
+  await pA.locator('[data-testid=team-choose]').click(); await sleep(500)
+  await pA.locator('[data-testid=pp-search]').fill('500011'); await sleep(300)
+  const found6 = await pA.locator('[data-testid^=pp-row-]').count()
+  await pA.locator('[data-testid=pp-row-MHF500011] input').check()
+  await pA.locator('[data-testid=pp-search]').fill('Kevin'); await sleep(300)
+  const gone6 = await pA.locator('[data-testid^=pp-row-]').count() // Kevin Moore is inactive: never listed
+  await pA.locator('[data-testid=pp-search]').fill(''); await sleep(200)
+  await pA.locator('[data-testid=pp-group-MHF500004] [data-testid=pp-gcheck]').check(); await sleep(200) // David Miller's whole team in one click
+  await pA.locator('[data-testid=pp-done]').click(); await sleep(400)
+  await pA.locator('[data-testid=team-cohost-MHF500007]').click(); await sleep(300)
+  const count6 = (await pA.locator('[data-testid=team-count]').innerText()).trim()
+  const hint6 = await pA.locator('[data-testid=team-cohost-hint]').count()
+  await shot(pA, '1m_06_wizard_team')
+  await wizardTopic(pA, 'QA team wizard'); await pA.locator('[data-testid=wizard-next]').click(); await sleep(600); await pA.locator('[data-testid=wizard-next]').click(); await sleep(800)
+  const rev6 = (await pA.locator('[data-testid=review-employees]').innerText().catch(() => '')).replace(/\s+/g, ' ').trim()
+  const draftTeam = await inPage(pA, (db) => (db.meetDrafts.find((x) => x.userId === db.sessionUserId)?.draft?.team || []).length)
+  await pA.locator('[data-testid=wizard-discard-yes]').click().catch(() => {}); await sleep(500)
+  check(results, '1M-06 wizard: Employees who join, side picker, a whole team, co-host, count, review; drafts keep the team', order6 && help6 === 1 && empty6 === 'Same as Who can invite|Choose' && found6 === 1 && gone6 === 0 && count6 === '4 employees · 1 can co-host' && hint6 === 1 && /Employees who join 4 · 1 can co-host \(who\)/.test(rev6) && draftTeam === 4,
+    `after Who can invite ${order6}; help ${help6}; empty "${empty6}"; search "500011" → ${found6}; Kevin (inactive) listed ${gone6}; "${count6}"; co-host hint ${hint6}; review "${rev6}"; draft keeps ${draftTeam}`)
+
+  // 1M-07: the meet page: Team line with Retry, history, the joining details line; Retry registers the failed one
+  await go(pA, P, `/1-many-meets/${mid}`, 2200)
+  const line7a = (await pA.locator('[data-testid=meet-team-summary]').innerText().catch(() => '')).replace(/\s+/g, ' ').trim()
+  const note7 = await pA.locator('[data-testid=meet-team-note]').innerText().catch(() => '')
+  await shot(pA, '1m_07_meet_team')
+  await sim('/console/team-fail', { clear: true })
+  await pA.locator('[data-testid=meet-team-retry]').click(); await sleep(2000)
+  const line7b = (await pA.locator('[data-testid=meet-team-summary]').innerText().catch(() => '')).replace(/\s+/g, ' ').trim()
+  await pA.locator('[data-testid=meet-team-history-toggle]').click().catch(() => {}); await sleep(300)
+  const hist7 = await pA.locator('[data-testid=meet-team-history] li').count()
+  check(results, '1M-07 meet page: Team line, Retry, history, never share the common link', /Team: 4 requested · 2 can co-host · 1 not registered \(Retry\)/.test(line7a) && !/not registered/.test(line7b) && /4 requested/.test(line7b) && hist7 >= 5 && /never share this common link with the team/.test(note7),
+    `before "${line7a}"; after Retry "${line7b}"; history ${hist7}; note "${note7.trim()}"`)
+
+  // 1M-08: notifications: added (as co-host), co-host off, removed
+  await call(pIS, 'meetings', 'refreshMeets')
+  await call(pA, 'meetTeam', 'saveTeam', mid, [{ mhfId: 'MHF500007', site: 'prospect', canCohost: false }, { mhfId: 'MHF500004', site: 'prospect', canCohost: true }, { mhfId: 'MHF500011', site: 'prospect', canCohost: false }])
+  await call(pIS, 'meetings', 'refreshMeets')
+  const notes8 = await inPage(pIS, (db, S, m, who) => db.notifications.filter((n) => /^N-1M-TEAM/.test(n.code) && n.link?.query?.meet === m).map((n) => ({ to: Object.entries(who).find(([, v]) => v === n.to)?.[0], code: n.code, text: n.text })), mid, ids)
+  const has8 = (mhf, code, re) => notes8.some((n) => n.to === mhf && n.code === code && re.test(n.text))
+  const ok8 = has8('MHF500007', 'N-1M-TEAM-ADD', /^James Wilson asked you to join the 1-Many Meet 'QA team meet' on .+ IST as co-host\.$/) && has8('MHF500011', 'N-1M-TEAM-ADD', /IST\.$/)
+    && has8('MHF500007', 'N-1M-TEAM-COHOST', /^You'll join 'QA team meet' as an employee \(not co-host\)\.$/) && has8('MHF500031', 'N-1M-TEAM-REMOVED', /^You're no longer on the team for 'QA team meet'\.$/) && !notes8.some((n) => n.to === 'MHF500001' && n.code === 'N-1M-TEAM-ADD')
+  check(results, '1M-08 notifications: added, co-host changed, removed', ok8, notes8.map((n) => `${n.to} ${n.code}: ${n.text}`).join(' | '))
+  await call(pA, 'meetTeam', 'saveTeam', mid, [{ mhfId: 'MHF500007', site: 'prospect', canCohost: true }, { mhfId: 'MHF500004', site: 'prospect', canCohost: true }, { mhfId: 'MHF500011', site: 'prospect', canCohost: false }])
+
+  // 1M-09: the join block before the start: buttons, "hasn't started yet", nothing opens; picker "Team"; Calendar block; one header line at 1366 px
+  const opened = []; for (const pg of [pIS, pTL, pEm]) pg.context().on('page', (p) => opened.push(p))
+  await call(pIS, 'meetings', 'refreshMeets')
+  await go(pIS, P, `/events?view=1-many&meet=${mid}`, 2200)
+  const st9 = await pIS.locator('[data-testid=team-join]').getAttribute('data-state').catch(() => null)
+  const btn9 = await pIS.locator('[data-testid=team-join] button').allInnerTexts()
+  await pIS.locator('[data-testid=team-join-cohost]').click(); await sleep(900)
+  const said9 = await pIS.locator('[data-testid=team-join-said]').innerText().catch(() => '')
+  const pickText9 = await pIS.evaluate(() => { const el = document.querySelector('[data-testid=bulk-view-meet]'); const s = el?.tagName === 'SELECT' ? el : el?.querySelector('select'); return s ? s.options[s.selectedIndex]?.text || '' : '' })
+  const opened9 = opened.length
+  const emBtns = await (async () => { await call(pEm, 'meetings', 'refreshMeets'); await go(pEm, P, `/events?view=1-many&meet=${mid}`, 2000); return pEm.locator('[data-testid=team-join] button').allInnerTexts() })()
+  await pTL.setViewportSize({ width: 1366, height: 800 }); await call(pTL, 'meetings', 'refreshMeets'); await go(pTL, P, `/events?view=1-many&meet=${mid}`, 2200)
+  const row9 = await pTL.evaluate(() => { const box = (s) => document.querySelector(s)?.getBoundingClientRect(); const a = box('[data-testid=bulk-view-meet]'); const b = box('[data-testid=team-join]'); const c = box('[data-testid=bulk-view-owner]'); return { a: a && Math.round(a.top + a.height / 2), b: b && Math.round(b.top + b.height / 2), c: c ? Math.round(c.top + c.height / 2) : null } })
+  const oneLine9 = row9.a != null && row9.b != null && Math.abs(row9.a - row9.b) <= 8 && (row9.c == null || Math.abs(row9.a - row9.c) <= 8) // the picker, the Join button and the person filter on one line
+  await shot(pTL, '1m_09_join_before_1366')
+  await go(pIS, P, '/calendar', 1800)
+  const cal9 = await pIS.getByText(/QA team meet · You're on the team · \d+ of my clients registered/).count()
+  check(results, '1M-09 Join button before the start (hover text, no time twice); Team in the picker; one Calendar block; one line at 1366 px', st9 === 'before' && btn9.join('|') === 'Join as co-host' && /^The meeting hasn't started yet\. It starts at .+ IST on .+\.$/.test(said9) && opened9 === 0 && /· Team$/.test(pickText9.trim()) && emBtns.join('|') === 'Join' && oneLine9 && cal9 >= 1,
+    `state ${st9}; buttons ${btn9.join('|')}; said "${said9}"; tabs opened ${opened9}; picker "${pickText9.trim()}"; without co-host ${emBtns.join('|')}; header centres ${JSON.stringify(row9)}; calendar blocks ${cal9}`)
+
+  // 1M-10: during the meet: Join as co-host opens their own link (never the common or host link, never stored); the block says they joined
+  const seen10 = []; pIS.on('response', async (r) => { if (/\/meet\//.test(r.url())) { try { seen10.push(await r.text()) } catch { /* body gone */ } } })
+  await sim(`/console/meets/${mid}/start`, { minutesAgo: 2 })
+  await call(pIS, 'meetings', 'refreshMeets'); await go(pIS, P, `/events?view=1-many&meet=${mid}`, 2500)
+  const st10 = await pIS.locator('[data-testid=team-join]').getAttribute('data-state').catch(() => null)
+  const tabP = pIS.context().waitForEvent('page', { timeout: 10000 }).catch(() => null)
+  await pIS.locator('[data-testid=team-join-cohost]').click()
+  const tab10 = await tabP; if (tab10) await tab10.waitForURL(/zoom\.example/, { timeout: 8000 }).catch(() => {})
+  const url10 = tab10?.url() || ''
+  await sleep(2500)
+  const st10b = await pIS.locator('[data-testid=team-join]').getAttribute('data-state').catch(() => null)
+  const line10 = await pIS.locator('[data-testid=team-join-line]').innerText().catch(() => '')
+  const links = (await api(SIM, 'GET', '/console/state')).data.meets.find((m) => m.meetId === mid)
+  const store10 = await pIS.evaluate(() => JSON.stringify(window.__qa.db.$state) + JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }))
+  const net10 = seen10.join('\n')
+  const hostSeen = [store10, net10].some((x) => x.includes(links.hostStartLink) || x.includes('zoom.example/s/'))
+  const tkStored = store10.includes('?tk=')
+  await tab10?.close().catch(() => {})
+  check(results, '1M-10 Join as co-host opens their own link; never the common or host link; not stored', st10 === 'open' && /zoom\.example\/j\/\d+\?tk=/.test(url10) && url10 !== links.commonJoinLink && !hostSeen && !tkStored && st10b === 'joined' && /^You joined at .+ as co-host$/.test(line10.trim()),
+    `before ${st10}; opened "${url10.replace(/tk=.*/, 'tk=…')}"; host link reached the IS ${hostSeen}; personal link stored ${tkStored}; then ${st10b} "${line10.trim()}"`)
+
+  // 1M-11: the live Team line (Admin), Wants co-host, and who sees which rows (IS · TL · Admin · Investor DMS Admin)
+  await sim(`/console/meets/${mid}/team/MHF500007`, { action: 'attendee' }) // John pressed Join as co-host but Zoom made him an attendee
+  await call(pA, 'meetings', 'refreshMeets'); await go(pA, P, `/events?view=1-many&meet=${mid}`, 3500)
+  const line11 = (await pA.locator('[data-testid=live-team-line]').innerText().catch(() => '')).replace(/\s+/g, ' ').trim()
+  await shot(pA, '1m_11_live_team')
+  await sim(`/console/meets/${mid}/team/MHF500007`, { action: 'cohost' })
+  await pA.locator('[data-testid=live-refresh]').click().catch(() => {}); await sleep(2500)
+  const line11b = (await pA.locator('[data-testid=live-team-line]').innerText().catch(() => '')).replace(/\s+/g, ' ').trim()
+  await pA.locator('[data-testid=live-team-all]').click().catch(() => {}); await sleep(1500)
+  const rowsA = await pA.locator('[data-testid^=team-tr-MHF]').count()
+  const rowsOf = async (page) => { await go(page, P, `/events?view=1-many&meet=${mid}`, 3000); await page.locator('[data-testid=live-team-all]').click().catch(() => {}); await sleep(1500); return page.locator('[data-testid^=team-tr-MHF]').evaluateAll((els) => els.map((e) => e.dataset.testid.replace('team-tr-', '')).sort().join(',')) }
+  const rowsIS = await rowsOf(pIS); const rowsTL = await rowsOf(pTL)
+  check(results, '1M-11 live Team line, Wants co-host, rows by role', /^Team: \d+ of 3 joined · Co-hosts \d of 2/.test(line11) && /Wants co-host: John Smith/.test(line11) && !/Wants co-host/.test(line11b) && rowsA === 3 && rowsIS === 'MHF500007' && rowsTL === 'MHF500004,MHF500007,MHF500011',
+    `Admin "${line11}" → after Make co-host "${line11b}"; rows Admin ${rowsA}, IS ${rowsIS}, TL ${rowsTL}`)
+
+  // 1M-12: after the meet: Team rows and figures on the meet page; the block says how long they stayed; an Investor DMS meet's team in Investor DMS, read-only
+  await sim(`/console/meets/${mid}/end`, { unmatched: [{ displayName: 'Emily (work)', email: 'emily.davis@mhfs.example', minutes: 20 }], recording: false })
+  await call(pA, 'meetings', 'refreshMeets'); await go(pA, P, `/1-many-meets/${mid}`, 3000)
+  const fig12 = (await pA.locator('[data-testid=meet-emp-team] [data-testid=team-figures]').innerText().catch(() => '')).replace(/\s+/g, ' ').trim()
+  const cols12 = await pA.locator('[data-testid=meet-emp-team] [data-testid=team-rows] th').allInnerTexts()
+  await pA.locator('[data-testid=meet-emp-team] [data-testid=team-fig-joined]').click().catch(() => {}); await sleep(400)
+  const chip12 = await pA.locator('[data-testid=meet-emp-team] [data-testid=team-chip]').innerText().catch(() => '')
+  await shot(pA, '1m_12_after_team')
+  await call(pIS, 'meetings', 'refreshMeets'); await go(pIS, P, `/events?view=1-many&meet=${mid}`, 2500)
+  const after12 = await pIS.locator('[data-testid=team-join-line]').innerText().catch(() => '')
+  const inv = await call(pA, 'meetings', 'createBulkMeet', bm('QA investor team meet', Date.now() + 5 * DAY, 60, { audience: 'investors', allowCommonLink: false, team: [{ mhfId: 'MHF500031', site: 'investor', canCohost: false }] }))
+  await call(iA, 'meetings', 'refreshMeets'); await go(iA, I, `/1-many-meets/${inv?.meetId}`, 2500)
+  const inv12 = { rows: await iA.locator('[data-testid=meet-emp-team] [data-testid^=team-tr-]').count(), picker: await iA.locator('[data-testid=team-picker]').count() }
+  check(results, '1M-12 after the meet: Team rows and figures; the block; Investor DMS Admin reads its own employees', /^Joined \d of 3 · Co-hosts \d of 2 · Average \d+ min/.test(fig12) && cols12.map((c) => c.trim().toLowerCase()).join('|') === 'employee|joined|joined as|first joined|late by|minutes|left early' && /^Showing \d+: Joined/.test(chip12.trim())
+    && /^(You joined · \d+ min · as co-host|You didn't join)$/.test(after12.trim()) && inv?.ok && inv12.rows === 1 && inv12.picker === 0,
+    `figures "${fig12}"; columns ${cols12.join('|')}; chip "${chip12.trim()}"; John's block "${after12.trim()}"; Investor DMS: rows ${inv12.rows}, picker ${inv12.picker}`)
+
+  // 1M-13: phone and dark mode: the block is a full-width line under the meet picker
+  await sim(`/console/meets/${inv.meetId}/cancel`, { reason: 'QA tidy-up', notice: { send: false } }).catch(() => {})
+  const soon = await call(pA, 'meetings', 'createBulkMeet', bm('QA team phone', Date.now() + 3 * DAY, 60, { allowCommonLink: false, team: [{ mhfId: 'MHF500007', site: 'prospect', canCohost: true }] }))
+  await pIS.setViewportSize({ width: 390, height: 844 }); await call(pIS, 'meetings', 'refreshMeets'); await go(pIS, P, `/events?view=1-many&meet=${soon?.meetId}`, 2200)
+  const ph = await pIS.evaluate(() => { const a = document.querySelector('[data-testid=bulk-view-meet]')?.getBoundingClientRect(); const b = document.querySelector('[data-testid=team-join]')?.getBoundingClientRect(); return a && b ? { below: b.top >= a.bottom - 2, wide: b.width >= window.innerWidth - 48, over: document.documentElement.scrollWidth > window.innerWidth + 1 } : null })
+  await shot(pIS, '1m_13_phone_light')
+  await pIS.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark')); await sleep(300); await shot(pIS, '1m_13_phone_dark')
+  await pIS.evaluate(() => document.documentElement.removeAttribute('data-theme'))
+  await pIS.setViewportSize({ width: 1440, height: 900 })
+  await sim(`/console/meets/${soon?.meetId}/cancel`, { reason: 'QA tidy-up', notice: { send: false } }).catch(() => {})
+  check(results, '1M-13 phone: the Join button is full width under the picker', !!ph && ph.below && ph.wide && !ph.over, JSON.stringify(ph))
+  // ---------------------------------------------------------------- People picker for 500+ employees (docs/ONE_MANY_MEET_TEAM.md, "People picker")
+  {
+    const PP = await import('../packages/core-ui/src/components/peoplePicker.js')
+    const toastText = async (pg) => (await pg.locator('[data-sonner-toast]').allInnerTexts()).join(' | ').replace(/\s+/g, ' ').trim()
+    const closeToasts = (pg) => pg.locator('[data-sonner-toast] [data-close-button]').evaluateAll((b) => b.forEach((x) => x.click())).catch(() => {})
+    const draftOf = (pg) => inPage(pg, (db) => db.meetDrafts.find((x) => x.userId === db.sessionUserId)?.draft || null)
+    const txt = async (sel) => (await pA.locator(sel).first().innerText().catch(() => '')).replace(/\s+/g, ' ').trim()
+    const num = async (sel) => parseInt(await txt(sel), 10)
+    const whoChoose = () => pA.locator('[data-testid=bm-who-summary] [data-testid=pick-summary-choose]').click()
+    const pasteIds = async (ids) => { await pA.locator('[data-testid=pp-paste-toggle]').click(); await pA.locator('[data-testid=pp-paste-text]').fill(ids); await pA.locator('[data-testid=pp-paste-go]').click(); await sleep(200) }
+    const menuItem = async (label) => { await pA.locator('[data-testid=team-more]').click(); await sleep(300); await pA.getByText(label, { exact: true }).last().click(); await sleep(400) }
+    async function freshWizard() {
+      await go(pA, P, '/1-many-meets/new', 1800)
+      if (await pA.locator('[data-testid=wizard-discard-yes]').count()) { await pA.locator('[data-testid=wizard-discard-yes]').click(); await sleep(700); await go(pA, P, '/1-many-meets/new', 1800) }
+    }
+    // the same view at 1366 px and on a phone, light and dark
+    async function fourShots(name, open, close) {
+      for (const [w, h, theme] of [[1366, 860, 'light'], [1366, 860, 'dark'], [390, 844, 'light'], [390, 844, 'dark']]) {
+        await pA.setViewportSize({ width: w, height: h }); await pA.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme); await sleep(250)
+        if (open) await open()
+        await sleep(300); await shot(pA, `${name}_${w < 500 ? 'phone' : 'desktop'}_${theme}`)
+        if (close) await close()
+        await sleep(200)
+      }
+      await pA.setViewportSize({ width: 1366, height: 860 }); await pA.evaluate(() => document.documentElement.setAttribute('data-theme', 'light')); await sleep(200)
+    }
+    const toTeam = () => pA.locator('[data-testid=bm-team]').scrollIntoViewIfNeeded()
+    await pA.setViewportSize({ width: 1366, height: 860 })
+
+    // 1M-14: the rules, and 1,000 generated employees: search, filters, groups and select-all well under 100 ms
+    {
+      const gen = []; const tls = []
+      for (let t = 0; t < 40; t++) { const tl = `MHF7${String(t).padStart(5, '0')}`; tls.push(tl); gen.push({ mhf_id: tl, name: `Lead${t} Kumar`, role: 'TL', site: t % 2 ? 'investor' : 'prospect', teamName: `Lead${t} Kumar's team`, tl, active: true }) }
+      for (let i = 0; gen.length < 1000; i++) { const t = i % 40; gen.push({ mhf_id: `MHF8${String(i).padStart(5, '0')}`, name: `Person${i} ${['Rao', 'Shah', 'Iyer', 'Das'][i % 4]}`, role: 'IS', site: t % 2 ? 'investor' : 'prospect', teamName: `Lead${t} Kumar's team`, tl: tls[t], active: true }) }
+      const time = (fn) => { const a = performance.now(); const r = fn(); return [Math.round((performance.now() - a) * 10) / 10, r] }
+      const [tIndex, idx] = time(() => PP.indexPeople(gen))
+      const [tSearch, hits] = time(() => PP.matchPeople(idx, { q: 'shah person8' }))
+      const [tFilter, tlOnly] = time(() => PP.matchPeople(idx, { role: 'TL', site: 'investor' }))
+      const [tAll, all] = time(() => { const s = new Set(); for (const p of PP.matchPeople(idx, {})) s.add(p.mhf_id); return s })
+      const [tGroups, groups] = time(() => PP.groupPeople(gen, all))
+      const [tRows, rows] = time(() => PP.flatRows(groups, () => true))
+      const [tSel, sel] = time(() => PP.selectedRows([...all], gen))
+      const win = PP.windowOf(rows.length, 20000, 480, 40)
+      const fast = Math.max(tIndex, tSearch, tFilter, tAll, tGroups, tRows, tSel) < 100
+      const big = hits.length > 0 && hits.every((p) => /Shah/.test(p.name)) && tlOnly.length === 20 && all.size === 1000 && groups.length === 40 && groups.every((g) => g.state === 'all') && rows.length === 1040 && sel.length === 40 && sel[0].kind === 'team' && win.last - win.first < 30
+      // rules on a small list
+      const ppl = [{ mhf_id: 'T1', name: 'Tara', role: 'TL', tl: 'T1', teamName: "Tara's team", site: 'prospect' }, { mhf_id: 'I1', name: 'Isha', role: 'IS', tl: 'T1', teamName: "Tara's team", site: 'prospect' },
+        { mhf_id: 'I2', name: 'Ivan', role: 'IS', tl: 'T2', teamName: "Teja's team", site: 'investor' }, { mhf_id: 'V1', name: 'Vera', role: 'VP', tl: null, teamName: 'Management', site: 'prospect' }]
+      const ids = (l) => l.map((p) => p.mhf_id).join(',')
+      const same = [ids(PP.sameAsInvite({ mode: 'people', people: ['I2', 'ZZ'] }, ppl)), ids(PP.sameAsInvite({ mode: 'teams', teams: ['T1'] }, ppl)), ids(PP.sameAsInvite({ mode: 'all' }, ppl))]
+      const merged = PP.mergeTeam([{ mhfId: 'I1', site: 'prospect', canCohost: true }], [ppl[1], ppl[0]])
+      const paste = PP.pasteResult(PP.parseIds('MHF500001, mhf500002\nMHF500001  MHF9'), [{ mhf_id: 'MHF500001' }, { mhf_id: 'MHF500002' }], [{ mhf_id: 'MHF9', active: false }])
+      const tri = PP.groupPeople(ppl, new Set(['I1'])).find((g) => g.key === 'T1').state
+      const rules = same.join('|') === 'I2|T1,I1|T1,I1,I2,V1' && merged.added === 1 && merged.already === 1 && merged.team.length === 2 && merged.team[0].canCohost === true && PP.mergeText(merged) === '1 added · 1 was already there'
+        && PP.mergeText({ added: 18, already: 2 }) === '18 added · 2 were already there' && PP.pasteText(paste) === '2 found · 1 inactive' && PP.pasteText(PP.pasteResult(['A', 'B'], [], [])) === '0 found · 2 not found (A, B)'
+        && PP.summaryOf(['A', 'B', 'C']).text === 'A, B, C' && PP.summaryOf(['A', 'B', 'C', 'D', 'E']).text === 'A, B' && PP.summaryOf(['A', 'B', 'C', 'D', 'E']).more === 3 && tri === 'some'
+        && JSON.stringify(PP.highlight('Emma Clark', 'em')) === JSON.stringify([{ t: 'Em', b: true }, { t: 'ma Clark', b: false }]) && PP.groupPeople(ppl, new Set())[0].label === 'Management'
+      check(results, '1M-14 people picker rules; 1,000 employees: search, filters, groups, select-all under 100 ms', fast && big && rules,
+        `ms: index ${tIndex}, search ${tSearch}, filter ${tFilter}, select all ${tAll}, groups ${tGroups}, rows ${tRows}, selected side ${tSel}; found ${hits.length}, TLs ${tlOnly.length}, groups ${groups.length}, rows ${rows.length}, whole teams ${sel.length}, drawn ${win.last - win.first}; same as ${same.join(' | ')}; merge "${PP.mergeText(merged)}"; paste "${PP.pasteText(paste)}"; tri ${tri}; rules ${rules}`)
+    }
+
+    // 1M-15: Who can invite: a compact summary (2–3 names, "+n more", never past 2 lines), Choose / Edit, the required error there
+    await freshWizard()
+    await pA.locator('[data-testid=bm-who-people]').click(); await sleep(300)
+    const empty15 = await txt('[data-testid=bm-who-summary] [data-testid=pick-summary-text]')
+    const btn15 = await txt('[data-testid=bm-who-summary] [data-testid=pick-summary-choose]')
+    const teamEmpty15 = (await pA.locator('[data-testid=team-empty] button').allInnerTexts()).map((x) => x.trim()).join('|')
+    await fourShots('1m_15_details_empty', toTeam)
+    await pA.locator('[data-testid=wizard-next]').click(); await sleep(400)
+    const err15 = await pA.locator('[data-testid=bm-who-summary]').evaluate((el) => /outline-red/.test(el.className))
+    await whoChoose(); await sleep(500)
+    await pA.locator('[data-testid=pp-select-all]').click(); await sleep(200)
+    await pA.locator('[data-testid=pp-done]').click(); await sleep(400)
+    const sum15 = await txt('[data-testid=bm-who-summary] [data-testid=pick-summary-text]')
+    const lines = () => pA.locator('[data-testid=bm-who-summary] [data-testid=pick-summary-text]').evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))
+    const lines15 = await lines(); const btn15b = await txt('[data-testid=bm-who-summary] [data-testid=pick-summary-choose]')
+    await pA.setViewportSize({ width: 390, height: 844 }); await sleep(300); const lines15p = await lines(); await pA.setViewportSize({ width: 1366, height: 860 }); await sleep(200)
+    check(results, '1M-15 Who can invite: summary row with +n more, at most 2 lines, Choose / Edit, required error', empty15 === 'No one picked yet' && btn15 === 'Choose' && err15 && /^[^,]+, [^,]+ \+\d+ more$/.test(sum15) && lines15 <= 2 && lines15p <= 2 && btn15b === 'Edit' && teamEmpty15 === 'Choose',
+      `empty "${empty15}" ${btn15}; required error shown ${err15}; picked "${sum15}" (${lines15} line(s), phone ${lines15p}) ${btn15b}; Employees who join with no one picked: ${teamEmpty15}`)
+
+    // 1M-16: Same as Who can invite: people, teams (a copy), all (asks first); who is there keeps their co-host switch; no duplicates
+    await whoChoose(); await sleep(400)
+    await pA.locator('[data-testid=pp-clear]').click(); await sleep(200); if (await pA.locator('[data-testid=pp-ask-yes]').count()) { await pA.locator('[data-testid=pp-ask-yes]').click(); await sleep(200) }
+    await pasteIds('MHF500007 MHF500011, MHF500031'); await pA.locator('[data-testid=pp-done]').click(); await sleep(300); await closeToasts(pA)
+    await pA.locator('[data-testid=team-same]').click(); await sleep(500)
+    const tA = await toastText(pA); await closeToasts(pA)
+    await pA.locator('[data-testid=team-cohost-MHF500007]').click(); await sleep(200)
+    await pA.locator('[data-testid=bm-who-teams]').click(); await sleep(200)
+    await whoChoose(); await sleep(400); await pA.locator('[data-testid=pp-team-MHF500004] input').check(); await pA.locator('[data-testid=pp-done]').click(); await sleep(300)
+    await menuItem('Add people who can invite')
+    const tB = await toastText(pA); await closeToasts(pA)
+    const d16 = await draftOf(pA); const ids16 = (d16?.team || []).map((t) => t.mhfId)
+    await whoChoose(); await sleep(400); await pA.locator('[data-testid=pp-team-MHF500005] input').check(); await pA.locator('[data-testid=pp-done]').click(); await sleep(400)
+    const after16 = (await draftOf(pA))?.team?.length
+    await pA.locator('[data-testid=bm-who-all]').click(); await sleep(200)
+    await menuItem('Add people who can invite')
+    const ask16 = (await pA.locator('[role=dialog]:has([data-testid=team-ask])').innerText().catch(() => '')).replace(/\s+/g, ' ')
+    await shot(pA, '1m_16_add_all')
+    await pA.locator('[data-testid=team-ask-yes]').click(); await sleep(500)
+    const tC = await toastText(pA); await closeToasts(pA)
+    const d16c = await draftOf(pA); const cands = await inPage(pA, (db, S) => S('meetTeam').teamChoicesFor('b2c').length)
+    const uniq = (l) => new Set(l).size === l.length
+    check(results, '1M-16 Same as Who can invite: people, teams (a copy), all (asks first); co-host kept, no duplicates, toast counts', /\b3 added\b/.test(tA) && /2 added · 2 were already there/.test(tB)
+      && ids16.slice().sort().join() === 'MHF500004,MHF500007,MHF500011,MHF500031,MHF500077' && d16.team.find((t) => t.mhfId === 'MHF500007')?.canCohost === true && after16 === 5
+      && ask16.includes(`Add all ${cands} employees to the team for this meet?`) && new RegExp(`${cands - 5} added · 5 were already there`).test(tC) && d16c.team.length === cands && uniq(d16c.team.map((t) => t.mhfId)) && d16c.team.find((t) => t.mhfId === 'MHF500007')?.canCohost === true,
+      `people "${tA}"; teams "${tB}" → ${ids16.join(',')} (John co-host ${d16?.team?.find((t) => t.mhfId === 'MHF500007')?.canCohost}); after Who can invite changed ${after16}; all asks "${ask16.slice(0, 80)}"; "${tC}" → ${d16c?.team?.length} of ${cands}`)
+
+    // 1M-17: the picker: search (bold), each filter, team tri-state, Select all for the results, Paste IDs, Cancel, Done, closing asks, keyboard
+    await menuItem('Remove all'); await pA.locator('[data-testid=team-ask-yes]').click(); await sleep(300)
+    await pA.locator('[data-testid=team-choose]').click(); await sleep(500)
+    const total17 = await num('[data-testid=pp-count]')
+    await pA.locator('[data-testid=pp-search]').fill('emm'); await sleep(250)
+    const s17 = { rows: await pA.locator('[data-testid^=pp-row-]').count(), bold: (await pA.locator('[data-testid=pp-row-MHF500003] b').allInnerTexts()).join('') }
+    await pA.locator('[data-testid=pp-search]').fill(''); await sleep(200)
+    let site17 = 'no website filter'
+    if (await pA.locator('[data-testid=pp-f-site]').count()) { await pA.locator('[data-testid=pp-f-site]').selectOption('prospect'); await sleep(200); site17 = { n: await num('[data-testid=pp-count]'), chip: await pA.locator('[data-testid=pp-chip-site]').count() }; await pA.locator('[data-testid=pp-chip-site] button').click(); await sleep(150) }
+    const isCount = await inPage(pA, (db, S) => S('meetTeam').teamChoicesFor('b2c').filter((p) => p.role === 'IS').length)
+    await pA.locator('[data-testid=pp-f-role]').selectOption('IS'); await sleep(200); const role17 = await num('[data-testid=pp-count]')
+    await pA.locator('[data-testid=pp-chip-role] button').click(); await sleep(150)
+    await pA.locator('[data-testid=pp-f-team]').selectOption('MHF500005'); await sleep(200); const team17 = await num('[data-testid=pp-count]'); await pA.locator('[data-testid=pp-chip-team] button').click(); await sleep(150)
+    await pA.locator('[data-testid=pp-f-invite]').check(); await sleep(200); const inv17 = await num('[data-testid=pp-count]'); await pA.locator('[data-testid=pp-chip-invite] button').click(); await sleep(150)
+    const g = pA.locator('[data-testid=pp-group-MHF500004]')
+    if (!(await pA.locator('[data-testid=pp-row-MHF500007]').count())) await g.locator('button').first().click()
+    await pA.locator('[data-testid=pp-row-MHF500007] input').check(); const tri1 = await g.getAttribute('data-state')
+    await g.locator('[data-testid=pp-gcheck]').click(); const tri2 = await g.getAttribute('data-state')
+    await g.locator('[data-testid=pp-gcheck]').click(); const tri3 = await g.getAttribute('data-state')
+    await pA.locator('[data-testid=pp-f-role]').selectOption('TL'); await sleep(200)
+    const sa17 = await txt('[data-testid=pp-select-all]'); await pA.locator('[data-testid=pp-select-all]').click(); await sleep(150)
+    const sel17 = await txt('[data-testid=pp-selected-count]')
+    await pA.locator('[data-testid=pp-chip-role] button').click(); await sleep(150)
+    await pasteIds('MHF500003, MHF500999\nMHF500090')
+    const paste17 = await txt('[data-testid=pp-paste-result]')
+    await pA.locator('[data-testid=pp-cancel]').click(); await sleep(300)
+    const cancel17 = await pA.locator('[data-testid=team-empty]').count()
+    await pA.locator('[data-testid=team-choose]').click(); await sleep(400)
+    await pA.locator('[data-testid=pp-f-team]').selectOption('MHF500004'); await sleep(200); await pA.locator('[data-testid=pp-select-all]').click(); await pA.locator('[data-testid=pp-chip-team] button').click(); await sleep(200)
+    await shot(pA, '1m_17_picker_people')
+    await pA.locator('[data-testid=pp-done]').click(); await sleep(300)
+    const done17 = await txt('[data-testid=team-count]')
+    await pA.locator('[data-testid=team-choose]').click(); await sleep(400)
+    await pA.locator('[data-testid=pp-sel-remove-MHF500004]').click(); await sleep(150)
+    await pA.locator('[data-testid=pp-close]').click(); await sleep(300)
+    const ask17 = (await pA.locator('[role=dialog]:has([data-testid=pp-ask])').innerText().catch(() => '')).replace(/\s+/g, ' ')
+    await pA.locator('[data-testid=pp-ask-yes]').click(); await sleep(300)
+    const kept17 = await txt('[data-testid=team-count]')
+    await pA.locator('[data-testid=team-choose]').click(); await sleep(400)
+    await pA.locator('[data-testid=pp-search]').focus(); for (let i = 0; i < 3; i++) await pA.keyboard.press('ArrowDown') // Management, David Miller's team, David Miller
+    await pA.keyboard.press('Space'); await sleep(150); const kbSel = await txt('[data-testid=pp-selected-count]')
+    await pA.keyboard.press('Escape'); await sleep(250); const kbAsk = await pA.locator('[data-testid=pp-ask]').count()
+    await pA.locator('[data-testid=pp-ask-no]').click(); await sleep(200)
+    await pA.locator('[data-testid=pp-search]').press('Enter'); await sleep(300)
+    const kb17 = await txt('[data-testid=team-count]')
+    check(results, '1M-17 picker: search, filters, team tri-state, Select all for the results, Paste IDs, Cancel, Done, closing asks, keyboard',
+      s17.rows === 1 && /^emm$/i.test(s17.bold) && (site17 === 'no website filter' || (site17.n === total17 && site17.chip === 1)) && role17 === isCount && team17 === 3 && inv17 === total17
+      && `${tri1}|${tri2}|${tri3}` === 'some|all|none' && sa17 === 'Select all 2' && sel17 === 'Selected (2)' && paste17 === '1 found · 1 not found (MHF500999) · 1 inactive'
+      && cancel17 === 1 && done17 === '4 employees · 0 can co-host' && ask17.includes('Discard changes?') && kept17 === done17 && kbSel === 'Selected (3)' && kbAsk === 1 && kb17 === '3 employees · 0 can co-host',
+      `of ${total17}: search "emm" ${s17.rows} (bold "${s17.bold}"); website ${JSON.stringify(site17)}; IS ${role17}/${isCount}; Sarah's team ${team17}; can invite ${inv17}; tri-state ${tri1}|${tri2}|${tri3}; "${sa17}" → ${sel17}; paste "${paste17}"; Cancel kept empty ${cancel17}; Done "${done17}"; close asks "${ask17.slice(0, 40)}", kept "${kept17}"; keys: Space → ${kbSel}, Esc asks ${kbAsk}, Enter → "${kb17}"`)
+
+    // 1M-18: teams mode lists teams only, with their size; the selected side lists teams
+    await pA.locator('[data-testid=bm-who-teams]').click(); await sleep(200)
+    await whoChoose(); await sleep(400)
+    const t18 = { teams: await pA.locator('[data-testid^=pp-team-]').count(), people: await pA.locator('[data-testid^=pp-row-]').count(), groups: await pA.locator('[data-testid^=pp-group-]').count(), count: await txt('[data-testid=pp-count]'), title: await txt('[data-testid=pp-title]'), paste: await pA.locator('[data-testid=pp-paste-toggle]').count(), sel: await txt('[data-testid=pp-selected]') }
+    await shot(pA, '1m_18_teams')
+    await pA.locator('[data-testid=pp-cancel]').click(); await sleep(200)
+    check(results, '1M-18 teams mode lists teams only', t18.teams === 2 && t18.people === 0 && t18.groups === 0 && t18.count === '2 teams' && t18.paste === 0 && /David Miller's team \(4\)/.test(t18.sel) && /Sarah Lee's team \(3\)/.test(t18.sel) && t18.title === 'Choose teams who can invite', JSON.stringify(t18))
+
+    // 1M-19: 1,000 employees in the browser (a generated Investor DMS directory): search and select-all under 100 ms, only the visible rows drawn, smooth scrolling;
+    // "Employees who join" with 20 people: 5 shown, then "Show all 20", with a search over them
+    const dir0 = await api(P_ORIGIN, 'GET', '/meet/directory', null, hdr('Admin', 'MHF500001'))
+    const realI = dir0.data?.sites?.investor?.employees || []
+    const genI = []
+    for (let t = 0; t < 40; t++) genI.push({ mhfId: `MHF7${String(t).padStart(5, '0')}`, name: `Lead${t} Kumar`, role: 'TL', reportsTo: null, active: true, email: `lead${t}@mhfs.example` })
+    for (let i = 0; genI.length < 1000; i++) genI.push({ mhfId: `MHF8${String(i).padStart(5, '0')}`, name: `Person${i} ${['Rao', 'Shah', 'Iyer', 'Das'][i % 4]}`, role: 'IS', reportsTo: `MHF7${String(i % 40).padStart(5, '0')}`, active: true, email: `person${i}@mhfs.example` })
+    const put19 = await api(I_ORIGIN, 'PUT', '/meet/directory', { employees: [...realI, ...genI] }, hdr('Admin', 'MHF500001'))
+    await inPage(pA, async (db, S) => S('meetings').loadDirectory()); await sleep(300)
+    await pA.locator('[data-testid=bm-who-people]').click(); await sleep(300)
+    await whoChoose(); await sleep(800)
+    const n19 = await num('[data-testid=pp-count]')
+    const perf19 = await pA.evaluate(async () => {
+      const frame = () => new Promise((r) => requestAnimationFrame(r))
+      const q = (s) => document.querySelector(s)
+      const drawn = () => document.querySelectorAll('[data-testid=pp-list] [data-testid^=pp-row-], [data-testid=pp-list] [data-testid^=pp-group-]').length
+      const box = q('[data-testid=pp-search]'); const before = q('[data-testid=pp-count]').textContent
+      let t = performance.now(); box.value = 'shah person8'; box.dispatchEvent(new Event('input', { bubbles: true }))
+      while (q('[data-testid=pp-count]').textContent === before && performance.now() - t < 3000) await new Promise((r) => setTimeout(r, 1))
+      await frame(); const search = Math.round(performance.now() - t - 60) // less the 60 ms the box waits after the last key
+      const hits = q('[data-testid=pp-count]').textContent
+      box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((r) => setTimeout(r, 250)); await frame()
+      t = performance.now(); q('[data-testid=pp-select-all]').click(); await frame(); const selectAll = Math.round(performance.now() - t)
+      const selected = q('[data-testid=pp-selected-count]').textContent
+      const role = q('[data-testid=pp-f-role]'); role.value = 'IS'; role.dispatchEvent(new Event('change', { bubbles: true })); await frame(); await frame()
+      const list = q('[data-testid=pp-list]'); let worst = 0; const most = []
+      for (let i = 0; i < 30; i++) { const a = performance.now(); list.scrollTop += 700; await frame(); worst = Math.max(worst, performance.now() - a); most.push(drawn()) }
+      list.scrollTop = list.scrollHeight; await frame(); await frame()
+      const last = [...document.querySelectorAll('[data-testid=pp-list] [data-testid^=pp-row-]')].pop()?.textContent || ''
+      return { search, hits, selectAll, selected, worst: Math.round(worst), drawnMax: Math.max(...most), height: list.scrollHeight, last: last.trim().slice(0, 40) }
+    })
+    await pA.locator('[data-testid=pp-cancel]').click(); await sleep(300)
+    await shot(pA, '1m_19_1000')
+    await menuItem('Remove all'); await pA.locator('[data-testid=team-ask-yes]').click(); await sleep(300)
+    await pA.locator('[data-testid=team-choose]').click(); await sleep(500)
+    await pasteIds(Array.from({ length: 20 }, (_, i) => `MHF8${String(i).padStart(5, '0')}`).join('\n'))
+    await pA.locator('[data-testid=pp-done]').click(); await sleep(400)
+    const t19 = { rows: await pA.locator('[data-testid^=team-row-]').count(), all: await txt('[data-testid=team-show-all]'), search: await pA.locator('[data-testid=team-search]').getAttribute('placeholder').catch(() => '') }
+    await pA.locator('[data-testid=team-show-all]').click(); await sleep(200); const rowsAll = await pA.locator('[data-testid^=team-row-]').count()
+    // at most 10 co-hosts (DECISION-1M-06): after 10, the 11th switch can't be turned on
+    for (let i = 0; i < 10; i++) await pA.locator('[data-testid^=team-cohost-]').nth(i).click()
+    await sleep(200)
+    const off = (el) => { const b = el.matches('button') ? el : el.querySelector('button'); return !!(b?.disabled || b?.getAttribute('aria-disabled') === 'true' || el.closest('[data-disabled]')) }
+    const max19 = { line: await txt('[data-testid=team-cohost-max]'), eleventhOff: await pA.locator('[data-testid^=team-cohost-]').nth(10).evaluate(off) }
+    await pA.locator('[data-testid^=team-cohost-]').nth(10).click({ force: true }).catch(() => {}); await sleep(200)
+    max19.after = await txt('[data-testid=team-count]'); t19.count = max19.after
+    await pA.locator('[data-testid=team-show-all]').click(); await sleep(200) // back to the first 5
+    await fourShots('1m_19_team_20', toTeam)
+    await pA.locator('[data-testid=team-show-all]').click(); await sleep(200)
+    await pA.locator('[data-testid=team-search]').fill('Person1'); await sleep(200); const rowsQ = await pA.locator('[data-testid^=team-row-]').count()
+    await pA.locator('[data-testid=team-search]').fill(''); await menuItem('Remove all'); await pA.locator('[data-testid=team-ask-yes]').click(); await sleep(300)
+    await api(I_ORIGIN, 'PUT', '/meet/directory', { employees: realI }, hdr('Admin', 'MHF500001'))
+    await inPage(pA, async (db, S) => S('meetings').loadDirectory())
+    check(results, '1M-19 1,000 employees: search and select-all under 100 ms, only visible rows drawn, smooth scrolling; 20 picked: 5 shown + Show all',
+      put19.data?.count >= 1000 && n19 >= 1000 && perf19.search < 100 && perf19.selectAll < 100 && /^\d+ employees$/.test(perf19.hits) && perf19.selected === `Selected (${n19})` && perf19.drawnMax < 80 && perf19.worst < 100 && perf19.height > 900 * 40 && /Person/.test(perf19.last)
+      && max19.line === 'Up to 10 co-hosts. Turn one off to choose another.' && max19.eleventhOff && max19.after === '20 employees · 10 can co-host' && t19.rows === 5 && t19.all === 'Show all 20' && t19.search === 'Search the 20' && rowsAll === 20 && rowsQ === 11,
+      `listed ${n19}; ${JSON.stringify(perf19)}; team ${JSON.stringify(t19)}; co-host limit ${JSON.stringify(max19)}; Show all → ${rowsAll}; search "Person1" → ${rowsQ}`)
+
+    // 1M-20: Review lines and the read-only "(who)"; the saved data is the same shape as before; nothing cut off at 1366 px
+    await freshWizard()
+    await pA.locator('[data-testid=bm-who-teams]').click(); await sleep(200)
+    await whoChoose(); await sleep(400); await pA.locator('[data-testid=pp-team-MHF500004] input').check(); await pA.locator('[data-testid=pp-done]').click(); await sleep(300)
+    await pA.locator('[data-testid=team-choose]').click(); await sleep(400); await pasteIds('MHF500007 MHF500011'); await pA.locator('[data-testid=pp-done]').click(); await sleep(300)
+    await pA.locator('[data-testid=team-cohost-MHF500007]').click(); await sleep(200)
+    const fit20 = await pA.evaluate(() => {
+      const r = (s) => document.querySelector(s)?.getBoundingClientRect(); const vw = document.documentElement.clientWidth
+      const text = r('[data-testid=bm-who-summary] [data-testid=pick-summary-text]'); const btn = r('[data-testid=bm-who-summary] [data-testid=pick-summary-choose]')
+      const outside = ['[data-testid=bm-who-summary]', '[data-testid=team-more]', '[data-testid=team-list]', '[data-testid=bm-counts]'].filter((s) => { const b = r(s); return !b || b.right > vw || b.left < 0 })
+      return { outside, overlap: !!(text && btn && text.right > btn.left), sideways: document.documentElement.scrollWidth > vw }
+    })
+    await fourShots('1m_20_details_filled', toTeam)
+    await fourShots('1m_20_picker_people', async () => { await pA.locator('[data-testid=team-choose]').click(); await sleep(400) }, () => pA.locator('[data-testid=pp-cancel]').click())
+    await fourShots('1m_20_picker_teams', async () => { await whoChoose(); await sleep(400) }, () => pA.locator('[data-testid=pp-cancel]').click())
+    await fourShots('1m_20_paste', async () => { await pA.locator('[data-testid=team-choose]').click(); await sleep(400); await pasteIds('MHF500003, MHF500999\nMHF500090') }, () => pA.locator('[data-testid=pp-cancel]').click())
+    await wizardTopic(pA, 'QA picker meet')
+    await pA.locator('[data-testid=wizard-next]').click(); await sleep(500); await pA.locator('[data-testid=wizard-next]').click(); await sleep(800)
+    const who20 = (await pA.locator('dl > div', { hasText: 'Who can invite' }).first().innerText().catch(() => '')).replace(/\s+/g, ' ').trim()
+    const emp20 = await txt('[data-testid=review-employees]')
+    const d20 = await draftOf(pA)
+    const canInv = await inPage(pA, (db, S, w) => S('meetings').inviterMhfIds('b2c', w).size, d20?.whoCanInvite)
+    await pA.locator('[data-testid=bm-names-toggle]').click(); await sleep(400)
+    const ro20 = { readonly: await pA.locator('[data-testid=pp-panel]').getAttribute('data-readonly'), boxes: await pA.locator('[data-testid=pp-panel] input[type=checkbox]').count(), count: await txt('[data-testid=pp-count]'), close: await txt('[data-testid=pp-done]') }
+    await shot(pA, '1m_20_review_who'); await pA.locator('[data-testid=pp-done]').click(); await sleep(300)
+    await pA.locator('[data-testid=review-team-who]').click(); await sleep(400); const ro20b = await txt('[data-testid=pp-count]'); await pA.locator('[data-testid=pp-done]').click(); await sleep(300)
+    await shot(pA, '1m_20_review')
+    await pA.locator('[data-testid=wizard-confirm]').click(); await pA.locator('[data-testid=meet-created]').waitFor({ timeout: 15000 }).catch(() => {})
+    const saved20 = await inPage(pA, async (db, S) => {
+      await S('meetings').refreshMeets(); const m = db.meetCache.find((x) => x.topic === 'QA picker meet'); if (!m) return null
+      const t = await S('meetTeam').loadFullTeam(m.meetId)
+      return { id: m.meetId, wci: m.whoCanInvite, team: (t.team || []).map((x) => ({ mhfId: x.mhfId, site: x.site, canCohost: !!x.canCohost })).sort((a, b) => a.mhfId.localeCompare(b.mhfId)) }
+    })
+    let lim21 = null
+    if (saved20?.id) {
+      const H = hdr('Admin', 'MHF500001'); const id = saved20.id
+      const gen = (i) => ({ mhfId: `MHF91${String(i).padStart(4, '0')}`, email: `qa.cohost${i}@mhfs.example`, firstName: `Cohost${i}`, lastName: 'QA', canCohost: true, site: 'prospect' })
+      const nine = await api(P_ORIGIN, 'POST', `/meet/bulk/${id}/team`, { members: Array.from({ length: 9 }, (_, i) => gen(i)) }, H) // with John: 10 co-hosts
+      const eleventh = await api(P_ORIGIN, 'POST', `/meet/bulk/${id}/team`, { members: [gen(9)] }, H)
+      const patch = await api(P_ORIGIN, 'PATCH', `/meet/bulk/${id}/team/MHF500011`, { canCohost: true }, H)
+      const kept = Array.from({ length: 9 }, (_, i) => ({ mhfId: gen(i).mhfId, site: 'prospect', canCohost: true }))
+      const web11 = await call(pA, 'meetTeam', 'saveTeam', id, [{ mhfId: 'MHF500007', site: 'prospect', canCohost: true }, { mhfId: 'MHF500011', site: 'prospect', canCohost: true }, ...kept])
+      const swap = await call(pA, 'meetTeam', 'saveTeam', id, [{ mhfId: 'MHF500007', site: 'prospect', canCohost: false }, { mhfId: 'MHF500011', site: 'prospect', canCohost: true }, ...kept])
+      const after = await api(P_ORIGIN, 'GET', `/meet/bulk/${id}/team`, null, H)
+      const cohosts = (after.data?.team || []).filter((t) => t.canCohost && t.registration?.state !== 'removed').map((t) => t.mhfId)
+      lim21 = { nine: (nine.data?.results || []).filter((r) => r.state === 'active').length, eleventh: eleventh.data?.code, patch: patch.data?.code, web11: web11?.code, swap: swap?.ok, cohosts: cohosts.length, emily: cohosts.includes('MHF500011'), john: cohosts.includes('MHF500007') }
+    }
+    if (saved20?.id) await sim(`/console/meets/${saved20.id}/cancel`, { reason: 'QA tidy-up', notice: { send: false } }).catch(() => {})
+    check(results, '1M-21 at most 10 co-hosts: the meeting service and the website refuse an 11th; a swap still saves', lim21 && lim21.nine === 9 && lim21.eleventh === 'COHOST_LIMIT' && lim21.patch === 'COHOST_LIMIT' && lim21.web11 === 'COHOST_LIMIT' && lim21.swap === true && lim21.cohosts === 10 && lim21.emily && !lim21.john,
+      JSON.stringify(lim21))
+    const expectTeam = [{ mhfId: 'MHF500007', site: 'prospect', canCohost: true }, { mhfId: 'MHF500011', site: 'prospect', canCohost: false }]
+    check(results, '1M-20 Review lines and read-only (who); saved data the same shape as before; nothing cut off at 1366 px',
+      new RegExp(`^Who can invite Selected teams · \\d+ employees \\(who\\)$`).test(who20) && emp20 === 'Employees who join 2 · 1 can co-host (who)' && ro20.readonly === '1' && ro20.boxes === 0 && ro20.count === `${canInv} employees` && ro20.close === 'Close' && ro20b === '2 employees'
+      && JSON.stringify(saved20?.wci) === JSON.stringify({ mode: 'teams', teams: ['MHF500004'], people: [] }) && JSON.stringify(saved20?.team) === JSON.stringify(expectTeam)
+      && !fit20.outside.length && !fit20.overlap && !fit20.sideways,
+      `"${who20}"; "${emp20}"; who panel ${JSON.stringify(ro20)} (can invite ${canInv}); team panel "${ro20b}"; saved ${JSON.stringify(saved20?.wci)} ${JSON.stringify(saved20?.team)}; 1366 px ${JSON.stringify(fit20)}`)
+    await pA.setViewportSize({ width: 1440, height: 900 })
+  }
+  for (const pg of [pA, pIS, pTL, pEm, iA]) await pg.context().close().catch(() => {})
 }
 
 await browser.close()

@@ -186,7 +186,7 @@ for (const site of Object.keys(SITES)) {
   for (const [i, u] of ISs.entries()) { const c = groups[u.id][5]; if (!c) continue; const e = bulkEvent(gone, u, c); const p = workable(c)[0]; const inv = await register(gone, e, u, c, p); inv.meetCancelled = true; inv.tellStatus = i % 2 ? null : 'cancelled' }
 
   // calls: reminder and day-of calls before the past meet; follow-ups after (some groups only)
-  const call = (c, u, t, minutes, comment = 'Bulk meet') => { if (t > now - MIN) return; const p = workable(c)[0]; s.calls.push({ id: nid('CL'), clientId: c.id, stageAtCall: c.stage, direction: 'Outbound', mobile: contactOf(p), at: t, duration: minutes * 60, status: 'Connected', subStatus: 'Followup', comment, clientName: fullName(p), madeBy: u.id }); touchCall(c, t) }
+  const call = (c, u, t, minutes, comment = '1-Many Meet') => { if (t > now - MIN) return; const p = workable(c)[0]; s.calls.push({ id: nid('CL'), clientId: c.id, stageAtCall: c.stage, direction: 'Outbound', mobile: contactOf(p), at: t, duration: minutes * 60, status: 'Connected', subStatus: 'Followup', comment, clientName: fullName(p), madeBy: u.id }); touchCall(c, t) }
   const pastGroups = [...new Map(pastRows.map((x) => [x.c.id, x])).values()]
   pastGroups.forEach((x, i) => { if (i % 4 !== 3) call(x.c, x.u, at(pastM.start - 2 * DAY, 11, 10 + i), 3); if (i % 2 === 0) call(x.c, x.u, pastM.start - (90 - i) * MIN, 2) })
   st[site] = { ...st[site], ISs, groups, set, call, pastRows, pastGroups, sendLink }
@@ -215,12 +215,12 @@ for (const site of Object.keys(SITES)) {
     }
   })
   // follow-up calls to some groups that attended (others stay "Not followed up")
-  pastGroups.forEach((x, i) => { if (i % 3 !== 2 && pastRows.some((r) => r.c.id === x.c.id && r.inv.attendance?.attended)) call(x.c, x.u, past(att.actualEnd + DAY + (i % 5) * H), 6, 'After the bulk meet') })
+  pastGroups.forEach((x, i) => { if (i % 3 !== 2 && pastRows.some((r) => r.c.id === x.c.id && r.inv.attendance?.attended)) call(x.c, x.u, past(att.actualEnd + DAY + (i % 5) * H), 6, 'After the 1-Many Meet') })
   const recs = await meet(site, 'GET', `/meet/bulk/${pastM.meetId}/recordings`, undefined, 'IS')
   for (const r of recs.recordings) s.meetingRecordings.push({ id: nid('RC'), source: 'zoom', meetId: pastM.meetId, providerRecordingId: r.id, mediaType: r.mediaType, duration: r.duration, at: r.createdAt || att.actualEnd, hidden: null, uploadedBy: null })
   if (site === 'investor') {
     const winner = pastRows.find((x) => x.inv.attendance?.attended)
-    if (winner) { const t = past(at(pastM.start + 3 * DAY, 15, 0)); s.deals.push({ id: nid('DL'), clientId: winner.c.id, status: 'Completed', finalAmount: 500000, remark: 'After the bulk meet', createdBy: winner.u.id, updatedAt: t, allDay: false, start: t, end: t + 30 * MIN, rows: [{ product: 'FD', amc: '', scheme: '', company: 'Bajaj Finance', tenure: '1 Year', issuer: '', amount: 500000 }], total: 500000 }) }
+    if (winner) { const t = past(at(pastM.start + 3 * DAY, 15, 0)); s.deals.push({ id: nid('DL'), clientId: winner.c.id, status: 'Completed', finalAmount: 500000, remark: 'After the 1-Many Meet', createdBy: winner.u.id, updatedAt: t, allDay: false, start: t, end: t + 30 * MIN, rows: [{ product: 'FD', amc: '', scheme: '', company: 'Bajaj Finance', tenure: '1 Year', issuer: '', amount: 500000 }], total: 500000 }) }
   }
 
   // ---------------------------------------------------------------- 4. 1-1 and in-person meetings, calendars, notifications
@@ -279,7 +279,7 @@ for (const site of Object.keys(SITES)) {
 
   // notifications for each role (§13.1): reminder day, meet day, meet ended, recording ready, link failed
   const next = byKey.next
-  const view =(meetId, filter) => ({ path: '/events', query: { view: 'bulk', meet: meetId, ...(filter ? { filter } : {}) } })
+  const view =(meetId, filter) => ({ path: '/events', query: { view: '1-many', meet: meetId, ...(filter ? { filter } : {}) } })
   for (const u of ISs) {
     note(s, u.id, 'MEET-REMIND', `3 clients are interested in '${next.topic}' on ${new Date(next.start).toDateString().slice(4, 10)}. Call them, register and send the link.`, view(next.meetId, 'not_registered'), {}, 2 * H)
     note(s, u.id, 'MEET-CALL-NOW', `Meet today at 5:00 pm IST. Call your registered clients before the start.`, view(pastM.meetId, 'not_sent'), {}, now - pastM.start + 7 * H)
@@ -287,7 +287,7 @@ for (const site of Object.keys(SITES)) {
   }
   const recipients = new Set(ISs.flatMap((u) => [u.id, u.reportsTo]).filter(Boolean))
   if (admin) recipients.add(admin.id)
-  for (const id of recipients) note(s, id, 'MEET-RECORDING', `Recording of ${pastM.topic} is ready.`, { path: `/bulk-meets/${pastM.meetId}`, query: { tab: 'recording' } }, { recordingMeetId: pastM.meetId, actions: [{ label: 'Play', op: 'playRecording' }] }, now - pastM.start - 5 * H)
+  for (const id of recipients) note(s, id, 'MEET-RECORDING', `Recording of ${pastM.topic} is ready.`, { path: `/1-many-meets/${pastM.meetId}`, query: { tab: 'recording' } }, { recordingMeetId: pastM.meetId, actions: [{ label: 'Play', op: 'playRecording' }] }, now - pastM.start - 5 * H)
   const failedMsg = s.wa.find((m) => isDemo(m.id) && m.status === 'Not on WhatsApp')
   if (failedMsg) { const inv = s.meetInvites.find((i) => i.id === failedMsg.meetInviteId); note(s, failedMsg.sentBy, 'MEET-LINK-FAILED', `The meeting link to ${inv?.personName || 'the client'} could not be sent: This number is not registered on WhatsApp.`, { path: `/record/${failedMsg.clientId}`, query: { tab: 'events', ...(inv?.eventId ? { event: inv.eventId } : {}) } }, { tab: 'Events' }, 20 * H) }
   s.meetingsDemo = { at: now, meets: MEETS.map((m) => m.meetId) }
@@ -303,6 +303,6 @@ for (const site of Object.keys(SITES)) {
   }
   const s = st[site].s
   const count = (k, f = () => true) => s[k].filter((x) => isDemo(x.id) && f(x)).length
-  console.log(`${site === 'prospect' ? 'Prospect' : 'Investor'} DMS: ${count('events', (e) => e.type === 'Bulk Meet')} Bulk Meet events, ${count('meetInvites')} registrations, ${count('events', (e) => e.type !== 'Bulk Meet')} 1-1 / in-person meetings, ${count('wa') + count('emails')} link messages, ${count('calls')} calls, ${count('meetingRecordings')} recordings, ${count('notifications')} notifications`)
+  console.log(`${site === 'prospect' ? 'Prospect' : 'Investor'} DMS: ${count('events', (e) => e.type === 'Bulk Meet')} 1-Many Meet events, ${count('meetInvites')} registrations, ${count('events', (e) => e.type !== 'Bulk Meet')} 1-1 / in-person meetings, ${count('wa') + count('emails')} link messages, ${count('calls')} calls, ${count('meetingRecordings')} recordings, ${count('notifications')} notifications`)
 }
 console.log('Done. Reload both websites. Demo guide: docs/MEETINGS_DEMO_GUIDE.md')

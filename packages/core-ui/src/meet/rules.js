@@ -20,8 +20,6 @@ export function meetingKind(e) {
 export const MEETING_TEMPLATES = { bulk_meet_invite_personal: 'bulk', bulk_meet_invite_common: 'bulk', instant_meeting: 'one' }
 export const isMeetingTemplate = (name) => !!MEETING_TEMPLATES[name]
 
-/** Fills {client_name}, {meeting_link}, … ; an unknown variable is left as it is so a gap is visible, never invented. */
-export const fillTemplate = (text, vars) => String(text || '').replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null && vars[k] !== '' ? String(vars[k]) : m))
 
 /** DECISION-MEET-V1-23 (default, confirm): what counts as a failed link message, and what as read. */
 export const FAILED_STATUSES = new Set(['Failed', 'Invalid Number', 'Not on WhatsApp', 'Bounced'])

@@ -32,7 +32,7 @@ function save() {
 function restore() { draft.value = { ...draft.value, ...Object.fromEntries(KEYS.map((k) => [k, MEET_DEFAULTS[k]])) } }
 </script>
 <template>
-  <SettingsShell title="Meetings" description="Recordings of 1-1 and in-person meetings. Bulk meet settings are in Settings → Bulk Meets → Defaults." :not-saved="dirty">
+  <SettingsShell title="Meetings" description="Recordings of 1-1 and in-person meetings. 1-Many Meet settings are in Settings → 1-Many Meets → Defaults." :not-saved="dirty">
     <template #actions>
       <Button v-if="!isDefault" label="Restore defaults" @click="restore" />
       <Button v-if="dirty" variant="solid" label="Save" :disabled="problems.length > 0" @click="save" />

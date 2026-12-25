@@ -98,116 +98,16 @@ export function countPlan(rows) {
 export const normNumber = (n) => String(n || '').replace(/\D/g, '').slice(-10)
 export const normEmail = (e) => String(e || '').trim().toLowerCase()
 
-// ---------------------------------------------------------------- templates (§8.1; V3 §4)
-/** The values filled in for each person, never typed by Admin (V3: also the advisor and the company number). */
-export const AUTO_VARS = { client_name: 'First name of each person', advisor_name: "The client owner's name", advisor_phone: 'The company number (Settings → Broadcasts)' }
-/** What Admin types for a {variable} (V3 §4); a template saved before V3 has Text everywhere. */
-export const VAR_TYPES = [
-  { key: 'text', label: 'Text', hint: 'Shown as typed' },
-  { key: 'date', label: 'Date', hint: 'Picked from a calendar, shown as 31 Dec 2026' },
-  { key: 'percent', label: 'Percent', hint: 'A number, shown as 9.25%' },
-  { key: 'amount', label: 'Amount', hint: 'A number, shown as ₹5,000' },
-  { key: 'link', label: 'Link', hint: 'A web address' },
-]
-export const varTypeOf = (v) => (VAR_TYPES.some((x) => x.key === v?.type) ? v.type : 'text')
-/** WhatsApp's template categories (V3 §4): shown as a pill and used by the cost estimate. */
-export const WA_CATEGORIES = ['Marketing', 'Utility']
-export const waCategoryOf = (t) => (t?.waCategory === 'Utility' ? 'Utility' : 'Marketing')
-/** Meta's limit for a WhatsApp template body; the wizard warns from WA_WARN on (V3 §3). */
-export const WA_BODY_LIMIT = 1024
-export const WA_WARN = 900
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const num = (raw) => { const t = String(raw ?? '').replace(/[₹,%\s]/g, ''); return t !== '' && /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN }
-/** A date value: "2026-12-31" (the date picker) or "31 Dec 2026" → { y, m, d } or null. */
-function parseDate(raw) {
-  const t = String(raw ?? '').trim()
-  let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t)
-  if (m) { const y = +m[1], mo = +m[2], d = +m[3]; const ok = new Date(Date.UTC(y, mo - 1, d)).getUTCDate() === d && mo >= 1 && mo <= 12; return ok ? { y, m: mo, d } : null }
-  m = /^(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4})$/.exec(t)
-  if (m) { const mo = MONTHS.findIndex((x) => x.toLowerCase() === m[2].toLowerCase()) + 1; return mo ? parseDate(`${m[3]}-${String(mo).padStart(2, '0')}-${String(+m[1]).padStart(2, '0')}`) : null }
-  return null
-}
-const inr = (n) => n.toLocaleString('en-IN', { maximumFractionDigits: 2 })
-/** How a typed value reads in the message: 31 Dec 2026, 9.25%, ₹5,000 (Indian grouping). Unreadable values stay as typed. */
-export function formatValue(type, raw) {
-  const t = String(raw ?? '').trim(); if (!t) return ''
-  if (type === 'date') { const x = parseDate(t); return x ? `${x.d} ${MONTHS[x.m - 1]} ${x.y}` : t }
-  if (type === 'percent') { const n = num(t); return Number.isNaN(n) ? t : `${inr(n)}%` }
-  if (type === 'amount') { const n = num(t); return Number.isNaN(n) ? t : `₹${inr(n)}` }
-  return t
-}
-/** The date-picker value of a date field ("2026-12-31"), from either way of writing it. */
-export const dateInputOf = (raw) => { const x = parseDate(raw); return x ? `${x.y}-${String(x.m).padStart(2, '0')}-${String(x.d).padStart(2, '0')}` : '' }
-export const templateVars = (...texts) => [...new Set(texts.flatMap((t) => [...String(t || '').matchAll(/\{([a-z0-9_]+)\}/gi)].map((m) => m[1])))]
-/** A template's texts: the WhatsApp message and, when it has one, the email subject and body. */
-export const textsOf = (t) => [t?.body, t?.email?.subject, t?.email?.body]
-export const hasEmail = (t) => !!(t?.email?.subject?.trim() && t?.email?.body?.trim())
-/** The fields Admin fills: the template's variables (WhatsApp and email) without the automatic ones. */
-export function valueFields(t) {
-  const meta = Object.fromEntries((t?.variables || []).map((v) => [v.key, v]))
-  return templateVars(...textsOf(t)).filter((k) => !AUTO_VARS[k]).map((k) => ({ key: k, label: meta[k]?.label || k.replace(/_/g, ' '), example: meta[k]?.example || '', max: meta[k]?.max || 60, type: varTypeOf(meta[k]) }))
-}
-/** The values as they read in the message (typed → shown), keyed by variable. */
-export const displayValues = (t, raw = {}) => Object.fromEntries(valueFields(t).map((f) => [f.key, formatValue(f.type, raw[f.key])]))
-/** person: { firstName, advisorName, companyPhone }. values: as shown (displayValues). */
-export function fillTemplate(body, values = {}, person = {}) {
-  return String(body || '').replace(/\{([a-z0-9_]+)\}/gi, (all, k) => {
-    if (k === 'client_name') return person.firstName || 'there'
-    if (k === 'advisor_name') return person.advisorName || 'your advisor'
-    if (k === 'advisor_phone') return person.companyPhone || ''
-    const v = String(values[k] ?? '').trim()
-    return v || all
-  })
-}
-const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-/**
- * The WhatsApp text as HTML for the preview (V3 §3): values filled, a value still empty highlighted (its label in an
- * amber mark), and *bold*, _italic_ and ~strike~ shown as on a phone. Everything else is escaped.
- */
-export function previewHtml(body, values = {}, person = {}, labels = {}, { format = true } = {}) {
-  const parts = String(body || '').split(/(\{[a-z0-9_]+\})/gi).map((p) => {
-    const m = /^\{([a-z0-9_]+)\}$/i.exec(p); if (!m) return esc(p)
-    const k = m[1]
-    if (AUTO_VARS[k]) return esc(fillTemplate(p, {}, person))
-    const v = String(values[k] ?? '').trim()
-    return v ? esc(v) : `<mark class="bc-missing" data-missing="${esc(k)}">${esc(labels[k] || k.replace(/_/g, ' '))}</mark>`
-  })
-  const out = parts.join('')
-  if (!format) return out // email is plain text: no WhatsApp *bold*
-  return out
-    .replace(/(^|[\s(])\*(?=\S)([^*\n]*?\S)\*(?=$|[\s).,!?:;])/g, '$1<b>$2</b>')
-    .replace(/(^|[\s(])_(?=\S)([^_\n]*?\S)_(?=$|[\s).,!?:;])/g, '$1<i>$2</i>')
-    .replace(/(^|[\s(])~(?=\S)([^~\n]*?\S)~(?=$|[\s).,!?:;])/g, '$1<s>$2</s>')
-}
-/** The same values (as shown) with the same template version: a test of one counts for the other (V3 §3, DECISION-BC-V3-01). */
-export function testKey(t, raw = {}) {
-  const v = displayValues(t, raw)
-  return `${t?.id}@${t?.version || 1}:${JSON.stringify(Object.keys(v).sort().map((k) => [k, v[k]]))}`
-}
+// ---------------------------------------------------------------- templates
+// The templates, their variables, the value checks and the one fill function are in the Template Library
+// (packages/core-ui/src/templates, docs/TEMPLATES_AND_VARIABLES.md, 24 Dec 2026); the broadcast service uses it.
+export { WA_BODY_LIMIT, WA_WARN } from '../templates/render.js'
 /** Send now to more than this many people: Admin types the number to confirm (DECISION-BC-V3-03, default, confirm; Settings → Broadcasts). */
 export const BIG_SEND = BC_DEFAULTS.confirmOver
 /** Send now waits this long, with Undo (V3 §3). */
 export const UNDO_SECONDS = 15
 /** Every broadcast email ends with this line. */
 export const EMAIL_FOOTER = 'You get this email because you are a client of Money Honey.'
-/** A template the picker may offer: Meta approved and compliance approved (DECISION-BC-02, default, confirm). */
-export const pickable = (t) => !!t && !t.deletedAt && t.category === 'Broadcast' && t.metaStatus === 'Approved' && !!t.compliance?.approved
-/** What is wrong with one typed value, or ''. */
-export function valueProblem(f, raw) {
-  const v = String(raw ?? '').trim()
-  if (!v) return `Fill in ${f.label}.`
-  if (f.type === 'date' && !parseDate(v)) return `${f.label}: pick a date.`
-  if ((f.type === 'percent' || f.type === 'amount') && Number.isNaN(num(v))) return `${f.label}: write a number.`
-  if (f.type === 'percent' && (num(v) < 0 || num(v) > 100)) return `${f.label}: a percent from 0 to 100.`
-  if (f.type === 'amount' && num(v) < 0) return `${f.label} can't be below zero.`
-  if (f.type === 'link' && !/^(https?:\/\/|www\.)\S+\.\S+$/i.test(v)) return `${f.label}: a web address, like https://moneyhoney.co.in/ncd.`
-  if (formatValue(f.type, v).length > f.max) return `${f.label} can be at most ${f.max} characters.`
-  return ''
-}
-export function valuesProblem(t, values = {}) {
-  for (const f of valueFields(t)) { const p = valueProblem(f, values[f.key]); if (p) return p }
-  return ''
-}
 
 // ---------------------------------------------------------------- send window, IST (§8.4)
 const toMin = (hhmm) => { const [h, m] = String(hhmm).split(':').map(Number); return (h || 0) * 60 + (m || 0) }

@@ -4,11 +4,26 @@ import { reactive, toRaw } from 'vue'
 import { useDb } from '@/stores/db'
 import { clientName } from './lifecycle'
 import { workEmail } from '@mh/core-ui/meet/settings.js'
-import { EMAIL_TEMPLATES } from '@/data/masters'
+import { oneManyWording } from '@mh/core-ui/meet/labels.js'
+import { WA_TEMPLATES, EMAIL_TEMPLATES } from '@/data/masters'
+import { ensureLibrary } from '@mh/core-ui/templates/library.js'
+import { BULK_TEMPLATES } from '@mh/core-ui/meet/bulk.js'
+import { seedBroadcastTemplates, upgradeBroadcastTemplates } from '@mh/core-ui/broadcast/templates.js'
+import { SITE } from '@/site'
+import { DEMO_JOINED_ON } from '@mh/core-ui/dash/rules.js'
+import { oneTagEach } from '@mh/core-ui/clients/tags.js'
 
 export function migrateData() {
   const db = useDb()
   let changed = 0
+  // 1-Many Meet (docs/ONE_MANY_MEET_TEAM.md, 24 Dec 2026): saved wording written as "bulk meet" reads "1-Many Meet".
+  // Stored values (event type 'Bulk Meet', call result 'Bulk meet') stay; they get their label where shown.
+  {
+    const fix = (o, k) => { if (typeof o?.[k] === 'string' && /bulk meet/i.test(o[k])) { o[k] = oneManyWording(o[k]); changed++ } }
+    for (const x of db.activities || []) fix(x, 'text')
+    for (const x of db.notifications || []) { fix(x, 'text'); fix(x, 'title') }
+    for (const x of db.events || []) { fix(x, 'closedReason'); if (/^Bulk meet( – date to be announced)?$/.test(x.title || '')) fix(x, 'title') } // only titles the app wrote, never a user's own
+  }
   changed += stripWordingMarker(db)
   // quiz notifications that reached Admin by mistake (21 Nov 2026): Admin is never notified of quizzes
   { const admins = new Set(db.users.filter((x) => x.role === 'Admin').map((x) => x.id)); const before = db.notifications.length; db.notifications = db.notifications.filter((n) => !(n.code === 'QUIZ' && admins.has(n.to))); changed += before - db.notifications.length }
@@ -16,7 +31,7 @@ export function migrateData() {
   for (const u of db.users) if (u.switches && u.switches.wa_document === undefined) { u.switches.wa_document = u.role !== 'Admin'; changed++ }
   // Bulk meets (docs/MEETINGS_V3_REPORT.md): monthly_meet becomes bulk_meet_invite_personal / _common, plus the other bulk meet
   // templates; messages already sent with monthly_meet are renamed by the person's link type
-  if (db.emailTemplates?.some((x) => x.name === 'monthly_meet')) { db.emailTemplates = db.emailTemplates.filter((x) => x.name !== 'monthly_meet'); changed++ }
+  // (monthly_meet is left out when the Template Library is built: services/migrate.js below, templates/library.js)
   for (const m of [...db.wa, ...db.emails]) if (m.template === 'monthly_meet') {
     const inv = (db.meetInvites || []).find((i) => i.id === m.meetInviteId)
     m.template = inv?.linkType === 'common' ? 'bulk_meet_invite_common' : 'bulk_meet_invite_personal'; changed++
@@ -37,7 +52,7 @@ export function migrateData() {
       const mid = e.v1Meeting?.kind === 'monthly' ? e.v1Meeting.meetId : null
       if (!mid || e.cancelled || e.type === 'Bulk Meet' || !e.clientId) continue
       const other = db.events.find((x) => x !== e && x.type === 'Bulk Meet' && x.bulkMeetId === mid && x.clientId === e.clientId && !x.cancelled)
-      if (other) Object.assign(e, { cancelled: true, closedReason: 'Merged into the Bulk Meet event', closedAt: Date.now() })
+      if (other) Object.assign(e, { cancelled: true, closedReason: 'Merged into the 1-Many Meet event', closedAt: Date.now() })
       else {
         const m = meets.get(mid)
         Object.assign(e, { type: 'Bulk Meet', bulkMeetId: mid, ...(m ? { title: m.topic, start: m.start, end: m.start + m.duration * 60000 } : {}), notifications: [], reminders: [] })
@@ -56,7 +71,7 @@ export function migrateData() {
       let e = db.events.find((x) => x.type === 'Bulk Meet' && x.bulkMeetId === w.meetId && x.clientId === w.clientId && !x.cancelled)
       if (!e) {
         const m = meets.get(w.meetId); const start = m?.start ?? db.events.find((x) => x.id === w.from)?.start ?? w.at
-        e = { id: db.nextId('EV'), type: 'Bulk Meet', bulkMeetId: w.meetId, title: m?.topic || 'Bulk meet', allDay: false, start, end: start + (m?.duration || 60) * 60000,
+        e = { id: db.nextId('EV'), type: 'Bulk Meet', bulkMeetId: w.meetId, title: m?.topic || '1-Many Meet', allDay: false, start, end: start + (m?.duration || 60) * 60000,
           clientId: w.clientId, clientNames: [], attendees: [w.by].filter(Boolean), createdBy: w.by || null, createdAt: w.at || start, description: 'Added from an earlier interest tick', notifications: [], reminders: [] }
         db.events.push(e); changed++
       }
@@ -65,13 +80,26 @@ export function migrateData() {
     if (db.$state && 'meetInterests' in db.$state) { delete db.$state.meetInterests; changed++ }
   }
   // Meetings (3 Dec 2026): the meeting email templates, once
-  for (const t of EMAIL_TEMPLATES.filter((x) => x.meeting)) if (db.emailTemplates && !db.emailTemplates.some((x) => x.name === t.name)) { db.emailTemplates.push({ id: db.nextId('ET'), ...t, enabled: true }); changed++ }
+  // Template Library (24 Dec 2026, docs/TEMPLATES_AND_VARIABLES.md §8): the old WhatsApp, email, 1-Many Meet and broadcast templates
+  // move into one library, once, keeping their names; the old lists are emptied and never read again
+  if (Array.isArray(db.broadcastTemplates) && db.broadcastTemplates.length) upgradeBroadcastTemplates(db.broadcastTemplates)
+  if (ensureLibrary(db, { waSeeds: WA_TEMPLATES, emailSeeds: EMAIL_TEMPLATES, bulk: BULK_TEMPLATES, broadcastSeeds: seedBroadcastTemplates(SITE.key) })) changed++
   // Meetings (3 Dec 2026): two new switches and a work email for every user (docs/MEETINGS_V3_REPORT.md, DECISION-MEET-V1-25)
   for (const u of db.users) {
     if (u.switches && u.switches.create_meeting_link === undefined) { u.switches.create_meeting_link = true; changed++ }
     // Bulk meets (docs/MEETINGS_V3_REPORT.md): creating a meet is fixed to Admin in Prospect DMS; the switch is gone
     if (u.switches && 'create_monthly_meet' in u.switches) { delete u.switches.create_monthly_meet; changed++ }
     if (!u.email) { u.email = workEmail(u.name); changed++ }
+    // Date of joining (25 Dec 2026, the Dashboard's Since joining): the demo people get theirs; Admin sets the others in Users
+    if (u.joinedOn === undefined) { u.joinedOn = DEMO_JOINED_ON[u.mhf_id] || ''; changed++ }
+  }
+  // one tag per family for each person (product owner, 25 Dec 2026): a family with several of one person's tags keeps
+  // the last one put on
+  const tagById = new Map((db.tags || []).map((t) => [t.id, t]))
+  for (const c of db.clients) {
+    if ((c.tagIds || []).length < 2) continue
+    const keep = oneTagEach(c.tagIds, tagById)
+    if (keep.length !== c.tagIds.length) { c.tagIds = keep; changed++ }
   }
   for (const c of db.clients) if (c.source === 'Prospect DMS handover') { c.source = 'Prospect DMS'; changed++ }
   for (const a of db.activities) {

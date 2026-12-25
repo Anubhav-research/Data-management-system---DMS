@@ -1,4 +1,5 @@
 <script setup>
+import { outcomeText } from '@mh/core-ui/meet/labels.js'
 // Call Logs (Fig 21072 / 21531; D04 §7; CALL-009..012, ROLE-003). Read-only: nobody creates, edits or unmasks.
 // Client Number masked only for Pool-stage calls (D04 §7.3). Assigned To / Data Code / hierarchy filter for TL+ (OPEN_QUESTIONS C5).
 // Row click opens Call Details with the recording player (only with the "Play Call Recordings" switch, D06 §9.6).
@@ -26,7 +27,7 @@ const source = () => {
       const c = db.clientById(l.clientId)
       return { id: l.id, l, clientId: l.clientId, cid: c?.id || '-', clientName: l.clientName || (c ? clientName(c) : 'Unknown'),
         number: maskPhoneX(l.mobile), rawMobile: l.mobile, stage: l.stageAtCall, direction: l.direction, status: l.status,
-        subStatus: l.subStatus, duration: l.duration, at: l.at, madeBy: l.madeBy, madeByName: db.userById(l.madeBy)?.name }
+        subStatus: outcomeText(l.subStatus), duration: l.duration, at: l.at, madeBy: l.madeBy, madeByName: db.userById(l.madeBy)?.name }
     })
 }
 const L = useList(source, {
@@ -42,7 +43,7 @@ const quick = computed(() => [
   { key: 'direction', label: 'Call Type', options: ['Inbound', 'Outbound'] },
   { key: 'stage', label: 'Client Stage', options: ['Pool', 'Prospect', 'Lead', 'Investor Family'] },
   { key: 'status', label: 'Status', options: ['Connected', 'Not Connected'] },
-  { key: 'subStatus', label: 'Sub Status', options: ['Disconnected', 'Followup', 'Wrong Number', 'Not Interested', 'Passive Communication', 'Interested', 'Live meet', 'Bulk meet', ...NOT_CONNECTED_REASONS] },
+  { key: 'subStatus', label: 'Sub Status', options: ['Disconnected', 'Followup', 'Wrong Number', 'Not Interested', 'Passive Communication', 'Interested', 'Live meet', '1-Many Meet', ...NOT_CONNECTED_REASONS] },
   { key: 'when', label: 'Date and time', options: [{ label: 'Today', value: 1 }, { label: 'Last 7 days', value: 7 }, { label: 'Last 30 days', value: 30 }] },
   ...(isSupervisor() && teamLeads.value.length ? [{ key: 'team', label: 'Team', options: teamLeads.value.map((u) => ({ label: `${u.name} (${u.role})`, value: u.id })) }] : []),
 ])

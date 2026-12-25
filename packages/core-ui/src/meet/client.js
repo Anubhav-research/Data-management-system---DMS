@@ -31,6 +31,8 @@ export const MEET_ERROR_TEXT = {
   MEET_NOT_FOUND: 'This meeting no longer exists.',
   MEET_CANCELLED: 'This meeting was cancelled.',
   PROVIDER_DOWN: 'The meeting service is not reachable right now. Try again in a moment.',
+  LINK_NOT_READY: "Your link isn't ready. Admin has been told.", // docs/ONE_MANY_MEET_TEAM.md
+  COHOST_LIMIT: 'Up to 10 employees can co-host a meet. Turn one off to choose another.', // DECISION-1M-06
   FILE_TOO_LARGE: 'The file is too large.',
   UNSUPPORTED_FILE: 'This file type is not supported.',
 }
@@ -96,6 +98,25 @@ export function makeMeetingClient(call) {
     /** This website's employees (MHF ID, name, role, reporting line; no client data). Reading: Prospect DMS Admin only. */
     putDirectory: (employees) => go('PUT', '/meet/directory', { employees }),
     getDirectory: () => go('GET', '/meet/directory'),
+
+    // ---------------------------------------------------------------- the team: employees who join (contract 4.0, proposed; docs/ONE_MANY_MEET_TEAM.md)
+    /** Prospect DMS Admin only. members: [{ mhfId, email, firstName, lastName, canCohost, site, name }] (work email; Zoom sends them nothing).
+     *  Adds, or retries a failed one; one failure never stops the others. @returns {Promise<{ok:true, results: {mhfId, state: 'active'|'failed', error?}[]}|MeetError>} */
+    addBulkTeam: (meetId, members) => go('POST', bulk(meetId, '/team'), { members }),
+    /** Prospect DMS Admin only. @returns {Promise<{ok:true, mhfId, state, canCohost, isAlternativeHost}|MeetError>} */
+    updateBulkTeamMember: (meetId, mhfId, { canCohost }) => go('PATCH', bulk(meetId, '/team/' + enc(mhfId)), { canCohost }),
+    /** Prospect DMS Admin only: cancels the employee's registration. @returns {Promise<{ok:true, state: 'removed'}|MeetError>} */
+    removeBulkTeamMember: (meetId, mhfId) => go('DELETE', bulk(meetId, '/team/' + enc(mhfId))),
+    /** Prospect DMS Admin only: the whole team (both websites) and its history; never a join URL. @returns {Promise<{ok:true, team, history}|MeetError>} */
+    getBulkTeam: (meetId) => go('GET', bulk(meetId, '/team')),
+    /** The acting employee's own link (who is acting comes from the x-actor-mhf header). Read only when they press Join, never stored.
+     *  Never the common link or the host link. LINK_NOT_READY while their registration failed. @returns {Promise<{ok:true, joinUrl, canCohost, isAlternativeHost}|MeetError>} */
+    getMyJoinLink: (meetId) => go('GET', bulk(meetId, '/team/me')),
+    /** joinedAs: 'employee' | 'cohost' (which button they pressed). @returns {Promise<{ok:true, joinedAs}|MeetError>} */
+    markJoinIntent: (meetId, joinedAs) => go('POST', bulk(meetId, '/team/me/intent'), { joinedAs }),
+    /** While the meet runs and after it: { [mhfId]: { firstJoin, lastLeave, minutes, sessions, role: 'cohost'|'attendee', becameCohostAt, joinedAs } },
+     *  this website's employees only (Prospect DMS Admin: everyone). @returns {Promise<{ok:true, status, attendanceStatus, actualStart, members}|MeetError>} */
+    getBulkTeamAttendance: (meetId) => go('GET', bulk(meetId, '/team/attendance')),
 
     // ---------------------------------------------------------------- 1-1 meeting (Google Meet)
     /** @returns {Promise<{ok:true, providerId, meetLink}|MeetError>} */

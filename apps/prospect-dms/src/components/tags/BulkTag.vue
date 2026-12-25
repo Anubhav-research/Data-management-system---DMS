@@ -1,7 +1,8 @@
 <script setup>
 // Tag… from the list's selection bar (docs/SEARCH_TAGS_DATA.md). Same file in both websites.
-// A small panel just above the selection bar (drawn in its "bulk" slot): the person's tags for this section, ticked / dash / empty for the
-// selected families; Apply puts the changes on and clears the selection (product owner, 23 Dec 2026); the toast offers Undo. Families that can't be tagged are skipped and
+// A small panel just above the selection bar (drawn in its "bulk" slot): the person's tags for this section, a tick or a dash for the
+// selected families. One tag per family (product owner, 25 Dec 2026): the tag picked replaces each family's other one, and
+// "No tag" takes it off. Apply puts the change on and clears the selection (product owner, 23 Dec 2026); the toast offers Undo. Families that can't be tagged are skipped and
 // counted ("8 tagged; 2 skipped …").
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { Button, toast } from 'frappe-ui'
@@ -31,6 +32,7 @@ function apply() {
     if (r.skipped) text = `${r.tagged} tagged; ${r.skipped} skipped because ${r.skipped === 1 ? "it isn't" : "they aren't"} in your view`
     else if (add.length === 1 && !remove.length) text = `Tag '${tagName(add[0])}' added to ${plural(r.tagged)}`
     else if (remove.length === 1 && !add.length) text = `Tag '${tagName(remove[0])}' removed from ${plural(r.tagged)}`
+    else if (!add.length) text = `Tags removed from ${plural(r.tagged)}`
     else text = `Tags updated on ${plural(r.tagged)}`
     toast.success(text, { duration: 8000, action: r.changed ? { label: 'Undo', onClick: () => { restoreTags(r.undo); toast.success('Tags put back as they were') } } : undefined })
     open.value = false; emit('done')

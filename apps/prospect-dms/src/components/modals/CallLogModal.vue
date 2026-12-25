@@ -1,4 +1,5 @@
 <script setup>
+import { outcomeText } from '@mh/core-ui/meet/labels.js'
 // "Create Call Log" (Fig 7637 / 7704 / 14548; D04 §5; CALL-003..008, CALL-013, CALL-014).
 // Opens automatically after a connected call and cannot be dismissed until saved.
 import { ref, computed, watch } from 'vue'
@@ -21,7 +22,7 @@ const error = ref('')
 // a call about a bulk meet (14 Dec 2026): "Bulk meet" comes first, only for a family in a meet, 5 days before to 3 days after it (read once per call)
 const meetOpt = ref(null)
 watch(p, (v) => { if (v) { f.value = { outcome: '', clientName: v.personName || '', comment: '' }; error.value = ''; meetOpt.value = callMeetOptions(db.clientById(v.clientId)) } }, { immediate: true })
-const outcomes = computed(() => (client.value ? [...(meetOpt.value?.outcomes || []), ...(CALL_OUTCOMES[client.value.stage] || CALL_OUTCOMES.Prospect)] : []))
+const outcomes = computed(() => (client.value ? [...(meetOpt.value?.outcomes || []), ...(CALL_OUTCOMES[client.value.stage] || CALL_OUTCOMES.Prospect)].map((o) => ({ label: outcomeText(o), value: o })) : []))
 const aboutMeet = computed(() => isMeetCallOutcome(f.value.outcome))
 const names = computed(() => (client.value ? [...client.value.members.filter((m) => !m.investor).map(fullName), 'Others'] : [])) // investors are not in Client Name
 const isNext = computed(() => needsEvent(f.value.outcome))

@@ -11,20 +11,22 @@
 //     holidays) or a time in the send window; everything as it will go; today's WhatsApp use. Send now to more than 100
 //     people asks Admin to type the number (DECISION-BC-V3-03); Send now waits 15 s with Undo.
 // Save as draft at any step (Broadcasts → Sent → Drafts). The list is read again at the moment it is sent.
+// Template Library (docs/TEMPLATES_AND_VARIABLES.md §7): the shared TemplatePicker, TemplateFields and TemplatePreview;
+// the fields come from the picked template, and every preview and message is filled by renderTemplate.
 import { ref, computed, watch, nextTick } from 'vue'
-import { Dialog, Button, Popover, toast } from 'frappe-ui'
+import { Dialog, Button, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
-import { pickableTemplates, templateById, listById, sendPlan, sendBroadcast, settings, dailyUse, sendTestToMe, isTested, templateUsage, undoBroadcast, saveDraft, requestById, draftProblems } from '@/services/broadcasts'
-import { valueFields, valuesProblem, displayValues, fillTemplate, previewHtml, REASONS, CHANNEL_MODES, channelModeOf, hasEmail, usesWa, usesEmail, windowText, inWindow, quickTimes, waCategoryOf, WA_BODY_LIMIT, WA_WARN, UNDO_SECONDS } from '@mh/core-ui/broadcast/rules.js'
+import { pairOf, pickableTemplates, templateById, listById, sendPlan, sendBroadcast, settings, dailyUse, sendTestToMe, isTested, templateUsage, undoBroadcast, saveDraft, requestById, draftProblems, hasEmail, valuesProblem, displayValues, contextFor } from '@/services/broadcasts'
+import lib from '@/services/templates'
+import { EMAIL_FOOTER, REASONS, CHANNEL_MODES, channelModeOf, usesWa, usesEmail, windowText, inWindow, quickTimes, WA_BODY_LIMIT, WA_WARN, UNDO_SECONDS } from '@mh/core-ui/broadcast/rules.js'
 import { toIstInput, fromIstInput, istLong } from '@mh/core-ui/broadcast/time.js'
 import { bulkSettingsOf } from '@mh/core-ui/meet/bulk.js'
 import { maskEmail } from '@mh/core-ui/format.js'
 import { fmtDate } from '@/utils/format'
 import { COMPANY_SENDER } from '@/services/calls'
-import WaPreview from './WaPreview.vue'
-import EmailPreview from './EmailPreview.vue'
 import RecipientList from './RecipientList.vue'
-import ValueField from './ValueField.vue'
+import ChannelPickers from '@mh/core-ui/templates/ChannelPickers.vue'
+import TemplatePreview from '@mh/core-ui/templates/TemplatePreview.vue'
 
 const props = defineProps({ listId: String, draftId: String })
 const open = defineModel('open', { type: Boolean, default: false })
@@ -33,7 +35,7 @@ const db = useDb()
 
 const STEPS = [{ n: 1, label: 'Message' }, { n: 2, label: 'Audience' }, { n: 3, label: 'Review', more: ' and send' }] // "and send" from tablet width up
 const step = ref(1)
-const f = ref({ templateId: '', values: {}, channels: 'fallback', when: 'now', at: '' })
+const f = ref({ templateId: '', emailTemplateId: '', values: { wa: {}, email: {} }, channels: 'fallback', when: 'now', at: '' })
 const error = ref(''); const busy = ref(false); const seeWho = ref(''); const who = ref(0)
 const draft = ref({ id: '', problems: [] })
 const confirm = ref({ open: false, n: '' })
@@ -44,12 +46,13 @@ watch(open, (o) => {
   if (d?.status === 'Draft') {
     draft.value = { id: d.id, problems: draftProblems(d) }
     const quick = d.when === 'at' && d.scheduledAt ? times.value.find((q) => q.at === d.scheduledAt) : null
-    f.value = { templateId: pickableTemplates().some((t) => t.id === d.templateId) ? d.templateId : '', values: { ...(d.raw || {}) }, channels: d.channels || 'fallback', when: d.when === 'at' ? (quick ? quick.key : 'at') : 'now', at: d.scheduledAt ? toIstInput(d.scheduledAt) : toIstInput(Date.now() + 3600000) }
+    const em = pairOf(d).email // a draft saved before 24 Dec 2026: its template's email twin
+    f.value = { templateId: pickableTemplates('wa').some((t) => t.id === d.templateId) ? d.templateId : '', emailTemplateId: em && pickableTemplates('email').some((t) => t.id === em.id) ? em.id : '', values: valuesOfDraft(d.raw), channels: d.channels || 'fallback', when: d.when === 'at' ? (quick ? quick.key : 'at') : 'now', at: d.scheduledAt ? toIstInput(d.scheduledAt) : toIstInput(Date.now() + 3600000) }
     step.value = d.step || 1
   } else {
     draft.value = { id: '', problems: [] }
-    const only = pickableTemplates().length === 1 ? pickableTemplates()[0].id : ''
-    f.value = { templateId: only, values: {}, channels: 'fallback', when: 'now', at: toIstInput(Date.now() + 3600000) }
+    const only = pickableTemplates('wa').length === 1 ? pickableTemplates('wa')[0].id : ''
+    f.value = { templateId: only, emailTemplateId: twinOf(only), values: { wa: {}, email: {} }, channels: 'fallback', when: 'now', at: toIstInput(Date.now() + 3600000) }
     step.value = 1
   }
 })
@@ -57,43 +60,48 @@ watch(open, (o) => {
 const listId = computed(() => (props.draftId ? requestById(props.draftId)?.listId : '') || props.listId)
 const list = computed(() => listById(listId.value))
 const listGone = computed(() => !list.value || !!list.value.deletedAt)
-const templates = computed(() => pickableTemplates())
+// A template is one channel (24 Dec 2026): the WhatsApp template, and the email template for email (optional: without one
+// the broadcast goes on WhatsApp only). Picking a WhatsApp template brings the email template of the same name.
+const templates = computed(() => pickableTemplates('wa'))
+const emailTemplates = computed(() => pickableTemplates('email'))
 const tpl = computed(() => templateById(f.value.templateId))
-// the template: a searchable dropdown, as there can be many (22 Dec 2026)
-const tq = ref(''); const tbox = ref(null)
-const shownTemplates = computed(() => { const q = tq.value.trim().toLowerCase(); return q ? templates.value.filter((t) => `${t.name} ${t.body}`.toLowerCase().includes(q)) : templates.value })
-function onTplOpen(o) { if (o) { tq.value = ''; nextTick(() => tbox.value?.focus()) } }
-function pickTpl(id, close) { f.value.templateId = id; close() }
+const emTpl = computed(() => (f.value.emailTemplateId ? templateById(f.value.emailTemplateId) : null))
+function twinOf(waId) { const n = templateById(waId)?.name; return (n && pickableTemplates('email').find((t) => t.name === n)?.id) || '' }
+watch(() => f.value.templateId, (id, old) => { if (id && id !== old && (!f.value.emailTemplateId || f.value.emailTemplateId === twinOf(old))) f.value.emailTemplateId = twinOf(id) || f.value.emailTemplateId })
+// Each template has its own values (they differ in most cases, 24 Dec 2026): values = { wa: {…}, email: {…} }. A draft
+// saved before then had one set for both.
+function valuesOfDraft(raw = {}) { const two = raw && (raw.wa || raw.email) && Object.keys(raw).every((k) => k === 'wa' || k === 'email'); return two ? { wa: { ...(raw.wa || {}) }, email: { ...(raw.email || {}) } } : { wa: { ...raw }, email: { ...raw } } }
+const fieldsOf = (t) => (t ? { t, vars: lib.vars() } : null)
+/** The templates this broadcast sends: the email one only when it goes by email. */
+const pair = computed(() => ({ wa: tpl.value, email: usesEmail(f.value.channels) ? emTpl.value : null }))
+// the template: a searchable dropdown, as there can be many (22 Dec 2026; TemplatePicker)
 const usage = (t) => templateUsage(t.id)
 const usedText = (t) => { const u = usage(t); return u.count ? `Used ${u.count} ${u.count === 1 ? 'time' : 'times'} · last ${fmtDate(u.lastAt)}${u.lastList ? ` to ${u.lastList}` : ''}` : 'Not used yet' }
-const noEmail = computed(() => !!tpl.value && !hasEmail(tpl.value))
-watch(noEmail, (n) => { if (n && usesEmail(f.value.channels)) f.value.channels = 'wa' }) // a template without an email can only go on WhatsApp
+const noEmail = computed(() => !!tpl.value && !emTpl.value)
+watch(noEmail, (n) => { if (n && usesEmail(f.value.channels)) f.value.channels = 'wa' }) // without an email template: WhatsApp only
 const modes = computed(() => CHANNEL_MODES.map((m) => ({ ...m, disabled: noEmail.value && usesEmail(m.key) })))
-const fields = computed(() => valueFields(tpl.value))
-const labels = computed(() => Object.fromEntries(fields.value.map((x) => [x.key, x.label])))
-const shown = computed(() => (tpl.value ? displayValues(tpl.value, f.value.values) : {}))
-const valuesWrong = computed(() => (tpl.value ? valuesProblem(tpl.value, f.value.values) : 'Pick a template.'))
+const vars = computed(() => lib.vars())
+const fields = computed(() => ['wa', 'email'].flatMap((ch) => (pair.value[ch] ? lib.fields(pair.value[ch]).map((x) => ({ ...x, ch })) : [])))
+const shown = computed(() => (tpl.value ? displayValues(pair.value, f.value.values) : { wa: {}, email: {} }))
+const valuesWrong = computed(() => (tpl.value ? valuesProblem(pair.value, f.value.values) : 'Pick a WhatsApp template.'))
 
 // ---- the people (real recipients for the preview, and the audience)
 const plan = computed(() => (open.value && !listGone.value ? sendPlan(list.value.id, f.value.channels) : null))
 const going = computed(() => (plan.value?.rows || []).filter((r) => !r.reason))
 watch(() => going.value.length, (n) => { if (who.value >= n) who.value = 0 })
 const person = computed(() => going.value[who.value] || null)
-const personFill = computed(() => ({ firstName: person.value?.firstName || 'Riya', advisorName: db.userById(person.value?.owner)?.name || 'your advisor', companyPhone: settings().companyPhone }))
-const waHtml = computed(() => (tpl.value ? previewHtml(tpl.value.body, shown.value, personFill.value, labels.value) : ''))
-const waLength = computed(() => (tpl.value ? fillTemplate(tpl.value.body, shown.value, personFill.value).length : 0))
-const emailSubject = computed(() => (hasEmail(tpl.value) ? fillTemplate(tpl.value.email.subject, shown.value, personFill.value) : ''))
-const emailText = computed(() => (hasEmail(tpl.value) ? fillTemplate(tpl.value.email.body, shown.value, personFill.value) : ''))
-const emailSubjectHtml = computed(() => (hasEmail(tpl.value) ? previewHtml(tpl.value.email.subject, shown.value, personFill.value, labels.value, { format: false }) : ''))
-const emailTextHtml = computed(() => (hasEmail(tpl.value) ? previewHtml(tpl.value.email.body, shown.value, personFill.value, labels.value, { format: false }) : ''))
+// what DMS fills for the person shown (their first name, their owner's name, the company number)
+const ctx = computed(() => contextFor({ firstName: person.value?.firstName || 'Riya', fullName: person.value?.name || '' }, db.userById(person.value?.owner)?.name || 'your advisor'))
+const waLength = computed(() => (tpl.value?.parts?.wa ? lib.render(tpl.value, 'broadcast', 'wa', { context: ctx.value, values: f.value.values.wa, mode: 'preview', check: false }).text.length : 0))
+const previewChannels = computed(() => [usesWa(f.value.channels) && 'wa', usesEmail(f.value.channels) && 'email'].filter(Boolean))
 const step1 = (d) => { who.value = (who.value + d + going.value.length) % Math.max(1, going.value.length) }
 
 // ---- test to me (DECISION-BC-V3-01)
-const tested = computed(() => !!tpl.value && !valuesWrong.value && isTested(tpl.value, f.value.values))
+const tested = computed(() => !!tpl.value && !valuesWrong.value && isTested(pair.value, f.value.values))
 function test(channel) {
   error.value = ''
   try {
-    const x = sendTestToMe({ templateId: tpl.value.id, values: f.value.values, channel })
+    const x = sendTestToMe({ templateId: tpl.value.id, emailTemplateId: pair.value.email?.id || '', values: f.value.values, channel })
     toast.success(channel === 'email' ? `Test sent to your email ${maskEmail(x.to)}` : 'Test sent to your WhatsApp test inbox')
   } catch (e) { error.value = e.message }
 }
@@ -118,8 +126,8 @@ const daily = computed(() => dailyUse(plan.value?.counts.waMsgs || 0))
 const dailyPct = (n) => Math.min(100, Math.round((n / Math.max(1, daily.value.limit)) * 100))
 
 // ---- what stops the next step or the send, in plain words (shown in the footer)
-const block1 = computed(() => (!tpl.value ? 'Pick a template.' : valuesWrong.value || ''))
-const block2 = computed(() => (listGone.value ? 'This list no longer exists.' : !plan.value?.counts.ok ? 'Nobody in this list can receive it on these channels.' : tooMany.value ? `At most ${s.value.maxList} people per broadcast.` : noEmail.value && usesEmail(f.value.channels) ? 'This template has no email. Choose WhatsApp only.' : ''))
+const block1 = computed(() => (!tpl.value ? 'Pick a WhatsApp template.' : valuesWrong.value || ''))
+const block2 = computed(() => (listGone.value ? 'This list no longer exists.' : !plan.value?.counts.ok ? 'Nobody in this list can receive it on these channels.' : tooMany.value ? `At most ${s.value.maxList} people per broadcast.` : noEmail.value && usesEmail(f.value.channels) ? 'Pick an email template in step 1, or choose WhatsApp only.' : ''))
 const block3 = computed(() => block1.value || block2.value || (!tested.value ? 'Send yourself a test first.' : '') || atProblem.value)
 const blocker = computed(() => (step.value === 1 ? block1.value : step.value === 2 ? block2.value : block3.value))
 const big = computed(() => f.value.when === 'now' && (plan.value?.counts.ok || 0) > s.value.confirmOver)
@@ -128,7 +136,7 @@ function goTo(n) { if (n <= step.value || (n === 2 && !block1.value) || (n === 3
 function saveAsDraft() {
   error.value = ''
   try {
-    const r = saveDraft({ draftId: draft.value.id || undefined, listId: listId.value, templateId: f.value.templateId, values: f.value.values, channels: f.value.channels, when: f.value.when === 'now' ? 'now' : 'at', scheduledAt: atMs.value, step: step.value })
+    const r = saveDraft({ draftId: draft.value.id || undefined, listId: listId.value, templateId: f.value.templateId, emailTemplateId: f.value.emailTemplateId, values: f.value.values, channels: f.value.channels, when: f.value.when === 'now' ? 'now' : 'at', scheduledAt: atMs.value, step: step.value })
     draft.value.id = r.id; open.value = false
     toast.success('Draft saved. Find it in Broadcasts → Sent → Drafts.')
   } catch (e) { error.value = e.message }
@@ -142,7 +150,7 @@ function submit() {
   }
   error.value = ''; busy.value = true
   try {
-    const r = sendBroadcast({ listId: list.value.id, templateId: tpl.value.id, values: f.value.values, channels: f.value.channels, when: f.value.when === 'now' ? 'now' : 'at', scheduledAt: atMs.value, confirm: confirm.value.n, draftId: draft.value.id || undefined })
+    const r = sendBroadcast({ listId: list.value.id, templateId: tpl.value.id, emailTemplateId: usesEmail(f.value.channels) ? f.value.emailTemplateId : '', values: f.value.values, channels: f.value.channels, when: f.value.when === 'now' ? 'now' : 'at', scheduledAt: atMs.value, confirm: confirm.value.n, draftId: draft.value.id || undefined })
     open.value = false
     if (r.when === 'at') toast.success(`Scheduled for ${istLong(r.scheduledAt)}.`)
     else toast.success(`Sending to ${r.people} ${r.people === 1 ? 'person' : 'people'} in ${UNDO_SECONDS} s`, { duration: UNDO_SECONDS * 1000, action: { label: 'Undo', onClick: () => { try { undoBroadcast(r.id); toast.success('Undone. Nothing was sent.') } catch (e) { toast.error(e.message) } } } })
@@ -151,8 +159,9 @@ function submit() {
 }
 const summary = computed(() => [
   { k: 'List', v: list.value?.name || '-' },
-  { k: 'Template', v: tpl.value ? `${tpl.value.name} · version ${tpl.value.version || 1} · ${waCategoryOf(tpl.value)}` : '-', mono: true },
-  ...fields.value.map((x) => ({ k: x.label, v: shown.value[x.key] || '-' })),
+  { k: 'WhatsApp template', v: tpl.value ? `${tpl.value.name} · version ${tpl.value.version || 1} · ${tpl.value.parts?.wa?.category || 'Marketing'}` : '-', mono: true },
+  ...(usesEmail(f.value.channels) ? [{ k: 'Email template', v: emTpl.value ? `${emTpl.value.name} · version ${emTpl.value.version || 1}` : '-', mono: true }] : []),
+  ...fields.value.map((x) => ({ k: pair.value.email && fields.value.some((y) => y.ch !== x.ch) ? `${x.label} (${x.ch === 'wa' ? 'WhatsApp' : 'email'})` : x.label, v: shown.value[x.ch]?.[x.key] || '-' })),
   { k: 'Sent on', v: channelModeOf(f.value.channels).label },
   { k: 'People', v: plan.value ? `${plan.value.counts.ok} (WhatsApp ${plan.value.counts.wa} · email ${plan.value.counts.email})` : '-' },
   { k: 'When', v: f.value.when === 'now' ? `Now (${UNDO_SECONDS} s to undo)` : atMs.value ? istLong(atMs.value) : '-' },
@@ -183,54 +192,14 @@ const radio = (on, disabled) => [on ? 'border-outline-gray-4 bg-surface-gray-1' 
       <!-- Step 1: Message -->
       <div v-if="step === 1" class="grid gap-5 md:grid-cols-[minmax(0,1fr)_340px]" data-testid="bc-wiz-message">
         <div class="min-w-0 space-y-4">
-          <div>
-            <div class="mb-1.5 text-xs text-ink-gray-5">Template <span class="text-ink-red-5">*</span></div>
-            <Popover v-if="templates.length" class="w-full" @update:open="onTplOpen">
-              <template #trigger>
-                <button type="button" class="flex min-h-9 w-full items-center justify-between gap-2 rounded border border-outline-gray-2 bg-surface-gray-2 px-2.5 py-1.5 text-left hover:border-outline-gray-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-outline-gray-3" data-testid="bc-send-tpl">
-                  <span v-if="tpl" class="min-w-0">
-                    <span class="flex flex-wrap items-center gap-1.5"><span class="truncate font-mono text-sm text-ink-gray-9">{{ tpl.name }}</span>
-                      <span class="shrink-0 rounded-full px-1.5 text-2xs" :class="hasEmail(tpl) ? 'bg-surface-blue-1 text-ink-blue-7' : 'bg-surface-gray-3 text-ink-gray-6'">{{ hasEmail(tpl) ? 'WhatsApp + email' : 'WhatsApp only' }}</span>
-                      <span class="shrink-0 rounded-full bg-surface-gray-3 px-1.5 text-2xs text-ink-gray-6">{{ waCategoryOf(tpl) }}</span></span>
-                    <span class="block text-xs text-ink-gray-5" data-testid="bc-send-tpl-usage">{{ usedText(tpl) }}</span>
-                  </span>
-                  <span v-else class="text-base text-ink-gray-4">Pick a template</span>
-                  <span class="lucide-chevron-down size-4 shrink-0 text-ink-gray-5" />
-                </button>
-              </template>
-              <template #default="{ close }">
-                <div class="w-[min(36rem,calc(100vw-2rem))] p-1">
-                  <div class="mb-1 flex items-center gap-1.5 rounded-4 bg-surface-gray-2 px-2">
-                    <span class="lucide-search size-3.5 shrink-0 text-ink-gray-5" />
-                    <input ref="tbox" v-model="tq" placeholder="Search templates" class="w-full border-0 bg-transparent px-0 py-1.5 text-sm placeholder:text-ink-gray-4 focus:ring-0" data-testid="bc-send-tpl-search" @keydown.stop />
-                  </div>
-                  <div class="dms-scroll max-h-80 overflow-y-auto">
-                    <button v-for="t in shownTemplates" :key="t.id" type="button" class="flex w-full items-start gap-2 rounded-4 px-2 py-1.5 text-left hover:bg-surface-gray-2" :data-testid="`bc-send-tpl-${t.name}`" @click="pickTpl(t.id, close)">
-                      <span class="lucide-check mt-1 size-3.5 shrink-0" :class="t.id === f.templateId ? 'text-ink-gray-8' : 'invisible'" />
-                      <span class="min-w-0 flex-1">
-                        <span class="flex flex-wrap items-center gap-1.5"><span class="truncate font-mono text-sm text-ink-gray-9">{{ t.name }}</span>
-                          <span class="shrink-0 rounded-full px-1.5 text-2xs" :class="hasEmail(t) ? 'bg-surface-blue-1 text-ink-blue-7' : 'bg-surface-gray-2 text-ink-gray-6'">{{ hasEmail(t) ? 'WhatsApp + email' : 'WhatsApp only' }}</span>
-                          <span class="shrink-0 rounded-full bg-surface-gray-2 px-1.5 text-2xs text-ink-gray-6">{{ waCategoryOf(t) }}</span></span>
-                        <span class="line-clamp-2 text-sm text-ink-gray-6">{{ t.body }}</span>
-                        <span class="block text-xs text-ink-gray-5">{{ usedText(t) }}</span>
-                      </span>
-                    </button>
-                    <p v-if="!shownTemplates.length" class="px-2 py-2 text-sm text-ink-gray-5">No template matches.</p>
-                  </div>
-                </div>
-              </template>
-            </Popover>
-            <p v-else class="rounded-6 bg-surface-gray-1 px-3 py-2 text-sm text-ink-gray-6">No approved broadcast template yet. Add one in Settings → Templates → Broadcast.</p>
-          </div>
-          <div v-if="fields.length" class="grid gap-3 sm:grid-cols-2">
-            <ValueField v-for="x in fields" :key="x.key" v-model="f.values[x.key]" :field="x" />
-          </div>
+          <ChannelPickers v-model:wa="f.templateId" v-model:email="f.emailTemplateId" v-model:wa-values="f.values.wa" v-model:email-values="f.values.email" by="id" :wa-templates="templates" :email-templates="emailTemplates" :wa-fields="fieldsOf(tpl)" :email-fields="fieldsOf(emTpl)" :usage="usedText"
+            email-none="No email (WhatsApp only)" testid="bc-send-tpl" id-prefix="bc-send-" />
           <!-- a test of this exact message, to the Admin only -->
           <div v-if="tpl" class="rounded-6 border border-outline-gray-2 px-3 py-2.5" data-testid="bc-send-test">
             <div class="flex flex-wrap items-center gap-2">
               <span class="mr-auto text-base text-ink-gray-8">Send a test to me</span>
               <Button size="sm" icon-left="icon-whatsapp" label="WhatsApp" :disabled="!!valuesWrong" data-testid="bc-send-test-wa" @click="test('wa')" />
-              <Button size="sm" icon-left="lucide-mail" label="Email" :disabled="!!valuesWrong || noEmail" data-testid="bc-send-test-email" @click="test('email')" />
+              <Button size="sm" icon-left="lucide-mail" label="Email" :disabled="!!valuesWrong || !pair.email" data-testid="bc-send-test-email" @click="test('email')" />
             </div>
             <p class="mt-1 text-sm" :class="tested ? 'text-ink-green-7' : 'text-ink-gray-6'" data-testid="bc-send-tested">
               <template v-if="tested"><span class="lucide-check mr-1 inline-block size-3.5 align-[-2px]" />You have had a test of this exact message.</template>
@@ -239,7 +208,8 @@ const radio = (on, disabled) => [on ? 'border-outline-gray-4 bg-surface-gray-1' 
           </div>
         </div>
         <div class="min-w-0 space-y-3">
-          <WaPreview v-if="usesWa(f.channels)" :html="waHtml" :template="tpl?.name">
+          <TemplatePreview v-if="tpl" :template="tpl" :email-template="emTpl" :vars="vars" :context="ctx" :values="f.values.wa" :email-values="f.values.email" place="broadcast" layout="stack" :channels="previewChannels" :from="COMPANY_SENDER.email" :footer="EMAIL_FOOTER" :who="person?.firstName || ''"
+            no-email-text="No email template picked: this broadcast goes on WhatsApp only." :ids="{ wa: 'bc-preview', waText: 'bc-preview-text', email: 'bc-email-preview', subject: 'bc-email-subject', text: 'bc-email-text' }">
             <template #who>
               <span v-if="going.length" class="flex items-center gap-1" data-testid="bc-send-person">
                 <button type="button" class="flex size-5 items-center justify-center rounded hover:bg-surface-gray-3" aria-label="Previous person" data-testid="bc-send-person-prev" @click="step1(-1)"><span class="lucide-chevron-left size-3.5" /></button>
@@ -249,12 +219,11 @@ const radio = (on, disabled) => [on ? 'border-outline-gray-4 bg-surface-gray-1' 
               <span v-else>Preview</span>
             </template>
             <template #foot>
-              <p v-if="tpl" class="mt-1.5 text-right text-xs tabular" :class="waLength > WA_BODY_LIMIT ? 'text-ink-red-7' : waLength >= WA_WARN ? 'text-ink-amber-8' : 'text-ink-gray-5'" data-testid="bc-send-length">
+              <p class="mt-1.5 text-right text-xs tabular" :class="waLength > WA_BODY_LIMIT ? 'text-ink-red-7' : waLength >= WA_WARN ? 'text-ink-amber-8' : 'text-ink-gray-5'" data-testid="bc-send-length">
                 {{ waLength.toLocaleString('en-IN') }} of {{ WA_BODY_LIMIT.toLocaleString('en-IN') }} characters<template v-if="waLength > WA_BODY_LIMIT">: too long for WhatsApp</template><template v-else-if="waLength >= WA_WARN">: close to WhatsApp's limit</template>
               </p>
             </template>
-          </WaPreview>
-          <EmailPreview v-if="usesEmail(f.channels)" :subject="emailSubject" :text="emailText" :subject-html="emailSubjectHtml" :text-html="emailTextHtml" :from="COMPANY_SENDER.email" :who="person?.firstName" :missing="noEmail" />
+          </TemplatePreview>
           <p v-if="!tpl" class="rounded-6 bg-surface-gray-1 px-3 py-2 text-sm text-ink-gray-6">Pick a template to see the message as each person gets it.</p>
         </div>
       </div>

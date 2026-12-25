@@ -77,7 +77,7 @@ export const SETTINGS_TABS = [
     { key: 'broadcasts', label: 'Broadcasts', icon: 'lucide-megaphone' }, // docs/BROADCAST_V2.md
     { key: 'meetings', label: 'Meetings', icon: 'lucide-video' },
     // docs/MEETINGS_V3_REPORT.md: opens the Bulk Meets page (Admin; in Investor DMS read-only, while a meet reaches investors)
-    { key: 'bulk-meets', label: 'Bulk Meets', icon: 'lucide-presentation', to: '/bulk-meets', when: 'bulkMeets' },
+    { key: 'bulk-meets', label: '1-Many Meets', icon: 'lucide-presentation', to: '/1-many-meets', when: 'bulkMeets' },
   ] },
   { label: 'User Management', admin: true, items: [
     { key: 'users', label: 'User Access', icon: 'lucide-user-cog' },
@@ -106,7 +106,7 @@ export function canAccessPath(path) {
     return !!page && (!page.admin || u.role === 'Admin')
   }
   if (path.startsWith('/unassigned-family') || path.startsWith('/junk')) return u.role === 'Admin'
-  if (path === '/bulk-meets' || path.startsWith('/bulk-meets?')) return u.role === 'Admin' // Settings → Bulk Meets (docs/MEETINGS_V3_REPORT.md)
+  if (path === '/1-many-meets' || path.startsWith('/1-many-meets?')) return u.role === 'Admin' // Settings → Bulk Meets (docs/MEETINGS_V3_REPORT.md)
   if (path.startsWith('/exceptions')) return u.role === 'Admin' // Dashboard drill-down, Admin operations
   return true
 }

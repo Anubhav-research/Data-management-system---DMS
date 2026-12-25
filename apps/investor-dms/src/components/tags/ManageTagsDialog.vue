@@ -1,17 +1,16 @@
 <script setup>
 // Manage tags (docs/SEARCH_TAGS_DATA.md): the signed-in person's own tags in one section, each with its colour,
-// name and how many families have it; New tag (up to 10), Rename, Change colour and Delete (with a confirm).
+// name and how many families have it; New tag (no limit), Rename, Change colour and Delete (with a confirm).
 // Same file in both websites; mounted once in DesktopLayout and opened with openManageTags(section).
 import { ref, computed, watch, nextTick } from 'vue'
 import { Dialog, Button, Dropdown, dialog, toast } from 'frappe-ui'
-import { TAG_COLORS, TAG_LIMIT, TAG_NAME_MAX, tagDot, nextColor, tagLimitProblem } from '@mh/core-ui/clients/tags.js'
+import { TAG_COLORS, TAG_NAME_MAX, tagDot, nextColor } from '@mh/core-ui/clients/tags.js'
 import { myTags, createTag, renameTag, recolorTag, deleteTag, familyCount, sectionLabel } from '@/services/tags'
 import { manageTags } from '@/composables/tags'
 
 const open = computed({ get: () => manageTags.value.open, set: (v) => (manageTags.value = { ...manageTags.value, open: v }) })
 const section = computed(() => manageTags.value.section)
 const tags = computed(() => (section.value ? myTags(section.value) : []))
-const limit = computed(() => tagLimitProblem(tags.value, sectionLabel(section.value)))
 const count = (t) => familyCount(t.id)
 const families = (n) => `${n} ${n === 1 ? 'family' : 'families'}`
 
@@ -43,7 +42,7 @@ watch(open, (v) => { if (v) { adding.value = false; editing.value = '' } })
 </script>
 <template>
   <Dialog v-model:open="open" :title="`Your tags in ${sectionLabel(section)}`" size="md" data-testid="manage-tags">
-    <ul class="divide-y rounded-6 border" data-testid="manage-list">
+    <ul class="dms-scroll max-h-[60vh] divide-y overflow-y-auto rounded-6 border" data-testid="manage-list">
       <li v-for="t in tags" :key="t.id" class="flex min-h-11 items-center gap-2.5 px-3 py-1.5" :data-tag="t.name">
         <Dropdown :options="colorMenu(t)" align="start">
           <button type="button" class="flex size-6 shrink-0 items-center justify-center rounded-full hover:bg-surface-gray-2" :aria-label="`Change colour of ${t.name}`" title="Change colour" data-testid="tag-color">
@@ -85,9 +84,8 @@ watch(open, (v) => { if (v) { adding.value = false; editing.value = '' } })
       </li>
     </ul>
     <div v-if="!adding" class="mt-3 flex items-center gap-3">
-      <Button icon-left="lucide-plus" label="New tag" :disabled="!!limit" data-testid="tag-new-open" @click="startNew" />
-      <span v-if="limit" class="text-p-sm text-ink-gray-6" data-testid="tag-limit">{{ limit }}</span>
-      <span v-else class="text-sm tabular text-ink-gray-5">{{ tags.length }} of {{ TAG_LIMIT }}</span>
+      <Button icon-left="lucide-plus" label="New tag" data-testid="tag-new-open" @click="startNew" />
+      <span v-if="tags.length" class="text-sm tabular text-ink-gray-5" data-testid="tag-total">{{ tags.length }} {{ tags.length === 1 ? 'tag' : 'tags' }}</span>
     </div>
   </Dialog>
 </template>

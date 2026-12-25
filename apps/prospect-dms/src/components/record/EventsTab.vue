@@ -10,6 +10,7 @@ import { EVENT_COLOR } from '@/data/masters'
 import { visibleUserIds, isAdmin } from '@/services/access'
 import { timeAgo, fmtDayDate, fmtTimeShort, initials } from '@/utils/format'
 import EventModal from '@/components/modals/EventModal.vue'
+import { typeText } from '@mh/core-ui/meet/labels.js'
 import { canManageEvent, eventMeetingSummary, recordingsOf, meetById, registrationsOf, bulkMeetPill, groupAttendance, bulkEventPeople, registrationOpen } from '@/services/meetings'
 import PersonTip from '@/components/PersonTip.vue'
 
@@ -99,14 +100,14 @@ function meetLine(e) {
         <span class="z-10 flex size-8 shrink-0 items-center justify-center rounded-full border bg-surface-base"><span class="lucide-calendar size-3.5 text-ink-gray-6" /></span>
         <div class="min-w-0 flex-1">
           <div class="flex items-center justify-between pt-1.5 text-base">
-            <p class="text-ink-gray-6"><span class="font-medium text-ink-gray-8">{{ uname(e.createdBy).split(' ')[0] }}</span> {{ isBulk(e) ? 'added the family to a bulk meet' : 'has created an event' }}</p>
+            <p class="text-ink-gray-6"><span class="font-medium text-ink-gray-8">{{ uname(e.createdBy).split(' ')[0] }}</span> {{ isBulk(e) ? 'added the family to a 1-Many Meet' : 'has created an event' }}</p>
             <span class="text-sm text-ink-gray-5">{{ timeAgo(e.createdAt) }}</span>
           </div>
           <!-- a bulk meet: the meet, its status and each registered person -->
           <button v-if="isBulk(e)" class="mt-2 w-full rounded-6 border border-l-4 p-3 text-left" :class="[border.teal, readonly ? 'cursor-default' : 'hover:bg-surface-gray-1']" :data-testid="`record-bulk-${e.id}`" @click="openCard(e)">
             <div class="flex items-start justify-between gap-3">
               <div class="min-w-0">
-                <div class="flex items-center gap-1.5 text-sm text-ink-gray-6"><span class="size-2 rounded-full" :class="dot.teal" />Bulk Meet</div>
+                <div class="flex items-center gap-1.5 text-sm text-ink-gray-6"><span class="size-2 rounded-full" :class="dot.teal" />1-Many Meet</div>
                 <div class="mt-1 text-base font-medium text-ink-gray-9">{{ bulkOf(e).m?.topic || e.title }}</div>
                 <div class="mt-0.5 text-sm text-ink-gray-6">{{ fmtTimeShort(startOf(e)) }} · {{ fmtDayDate(startOf(e)) }}<template v-if="bulkOf(e).summary"> · {{ bulkOf(e).summary }}</template></div>
                 <!-- the registered people as the Client initials of every event card, in the same gray (product owner, 14 Dec 2026: the
@@ -127,7 +128,7 @@ function meetLine(e) {
           <div v-else class="mt-2 w-full rounded-6 border border-l-4 p-3 text-left" :class="[border[EVENT_COLOR[e.type]], readonly ? 'cursor-default' : 'cursor-pointer hover:bg-surface-gray-1']" :role="readonly ? null : 'button'" :tabindex="readonly ? null : 0" :data-testid="`event-card-${e.id}`" @click="open(e)" @keydown.enter.self="open(e)">
             <div class="flex items-start justify-between gap-3">
               <div>
-                <div class="flex items-center gap-1.5 text-sm text-ink-gray-6"><span class="size-2 rounded-full" :class="dot[EVENT_COLOR[e.type]]" />{{ e.type }}</div>
+                <div class="flex items-center gap-1.5 text-sm text-ink-gray-6"><span class="size-2 rounded-full" :class="dot[EVENT_COLOR[e.type]]" />{{ typeText(e.type) }}</div>
                 <div class="mt-1 text-base font-medium text-ink-gray-9">{{ e.title }}</div>
                 <div class="mt-0.5 text-sm text-ink-gray-6">{{ e.meeting?.tba ? 'Date to be announced' : e.allDay ? 'All Day' : `${fmtTimeShort(e.start)} – ${fmtTimeShort(e.end)}` }}<template v-if="!e.meeting?.tba"> · {{ fmtDayDate(e.start) }}</template></div>
                 <div v-if="meetLine(e)" class="mt-1 flex items-center gap-1.5 text-sm text-ink-gray-7" data-testid="event-meeting-line"><span v-if="e.cancelled" class="text-ink-red-7">Cancelled · </span>{{ meetLine(e).text }}<template v-if="meetLine(e).rec"><span class="lucide-audio-lines size-3.5 text-ink-gray-6" aria-label="Recording" /><span class="tabular-nums">{{ meetLine(e).rec }}</span></template></div>

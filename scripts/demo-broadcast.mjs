@@ -29,6 +29,12 @@ import { loadEnv } from '../services/lib/common.mjs'
 import { createBroadcasts } from '../packages/core-ui/src/broadcast/service.js'
 import { bcSettingsOf, istDate } from '../packages/core-ui/src/broadcast/rules.js'
 import { seedBroadcastTemplates, upgradeBroadcastTemplates } from '../packages/core-ui/src/broadcast/templates.js'
+// the Template Library (docs/TEMPLATES_AND_VARIABLES.md): built from the same seeds as each website's store
+import { ensureLibrary } from '../packages/core-ui/src/templates/library.js'
+import { createTemplates } from '../packages/core-ui/src/templates/service.js'
+import { BULK_TEMPLATES } from '../packages/core-ui/src/meet/bulk.js'
+import * as prospectMasters from '../apps/prospect-dms/src/data/masters.js'
+import * as investorMasters from '../apps/investor-dms/src/data/masters.js'
 
 const env = loadEnv()
 const AGAIN = process.argv.includes('--again')
@@ -106,9 +112,11 @@ function undo(s) {
 function serviceFor(site) {
   const s = st[site].s
   for (const k of ['broadcastLists', 'broadcastMembers', 'broadcastRequests', 'broadcastMessages', 'broadcastAddRequests', 'broadcastTests', 'wa', 'emails', 'notifications', 'activities', 'calls']) if (!s[k]) s[k] = []
-  if (!s.broadcastTemplates) s.broadcastTemplates = seedBroadcastTemplates(site)
-  upgradeBroadcastTemplates(s.broadcastTemplates)
   s.settings = s.settings || {}
+  // the library, as the website builds it on load (an older save still has broadcastTemplates: they move in once)
+  if (Array.isArray(s.broadcastTemplates) && s.broadcastTemplates.length) upgradeBroadcastTemplates(s.broadcastTemplates)
+  const masters = site === 'investor' ? investorMasters : prospectMasters
+  ensureLibrary(s, { waSeeds: masters.WA_TEMPLATES, emailSeeds: masters.EMAIL_TEMPLATES, bulk: BULK_TEMPLATES, broadcastSeeds: seedBroadcastTemplates(site) })
   s.settings.broadcasts = bcSettingsOf(s.settings.broadcasts)
   const users = new Map(s.users.map((u) => [u.id, u])); const clients = new Map(s.clients.map((c) => [c.id, c]))
   const who = { id: null }; let seq = 0
@@ -125,8 +133,9 @@ function serviceFor(site) {
   const notify = (to, code, text, link = null, filterIds = null, extra = {}) => {
     for (const uid of Array.isArray(to) ? to : [to]) if (uid) s.notifications.push({ id: helpers.nextId('N'), to: uid, code, text, link, filterIds, at: Date.now(), read: false, tab: 'All', ...extra })
   }
+  const templates = createTemplates({ db: () => store, RuleError })
   const bc = createBroadcasts({
-    db: () => store, downline, approvalChain, notify, RuleError, fullName, transact: (fn) => fn(), sender: SENDER,
+    db: () => store, templates, downline, approvalChain, notify, RuleError, fullName, transact: (fn) => fn(), sender: SENDER,
     site: { label: SITES[site].name, stages: SITES[site].stages, isInvestor: SITES[site].isInvestor },
   })
   const as = (uid, fn) => { who.id = uid; try { return fn() } finally { who.id = null } }
@@ -142,10 +151,12 @@ function serviceFor(site) {
   const peopleOf = (uid) => s.clients
     .filter((c) => SITES[site].stages.includes(c.stage) && c.assignedTo === uid && !c.ownershipPending && c.members.some((m) => !SITES[site].isInvestor(m)))
     .flatMap((c) => c.members.filter((m) => !SITES[site].isInvestor(m) && (waOf(m) || emailOf(m))).map((m) => ({ c, m, clientId: c.id, memberKey: m.key, primary: c.members[0] === m })))
-  const tpl = (name) => s.broadcastTemplates.find((t) => t.name === name && !t.deletedAt)
+  // a broadcast's WhatsApp template by name; its email template is the one of the same name (one channel each, 24 Dec 2026)
+  const tpl = (name) => s.templates.find((t) => t.name === name && t.channel === 'wa' && !t.deletedAt)
+  const emailOf = (t) => s.templates.find((x) => x.name === t?.name && x.channel === 'email' && !x.deletedAt)?.id || ''
   const pick = (ppl) => ppl.map(({ clientId, memberKey, to }) => ({ clientId, memberKey, ...(to ? { to } : {}) }))
   const rememberAll = (ppl) => ppl.forEach((p) => { const c = clients.get(p.clientId); remember(c, c.members.find((m) => m.key === p.memberKey)) })
-  return { s, bc, as, demo, remember, rememberAll, peopleOf, tpl, users, clients, pick }
+  return { s, bc, as, demo, remember, rememberAll, peopleOf, tpl, emailOf, users, clients, pick }
 }
 
 /** Give each sent message of a broadcast a planned path (instead of the simulator's own), then let the service move them. */
@@ -285,9 +296,9 @@ const ADMIN = 'u_admin', PRES = 'u_pres', VP = 'u_vp', DAVID = 'u_tl1', JOHN = '
     climb(x, r, [istAt(-9, 15, i), istAt(-8, 10, i), istAt(-8, 12, i), istAt(-7, 10, i)])
   })
   // Admin's broadcast to it, tomorrow 11:00 am IST
-  setClock(T - 32 * MIN); as(ADMIN, () => bc.sendTestToMe({ templateId: rbiT.id, values: { rate: '8.05' }, channel: 'wa' })) // V3: a test before every new message
+  setClock(T - 32 * MIN); as(ADMIN, () => bc.sendTestToMe({ templateId: rbiT.id, emailTemplateId: x.emailOf(rbiT), values: { rate: '8.05' }, channel: 'wa' })) // V3: a test before every new message
   setClock(T - 30 * MIN)
-  const sched = as(ADMIN, () => bc.sendBroadcast({ listId: fd.id, templateId: rbiT.id, values: { rate: '8.05' }, channels: 'fallback', when: 'at', scheduledAt: istAt(1, 11, 0) }))
+  const sched = as(ADMIN, () => bc.sendBroadcast({ listId: fd.id, templateId: rbiT.id, emailTemplateId: x.emailOf(rbiT), values: { rate: '8.05' }, channels: 'fallback', when: 'at', scheduledAt: istAt(1, 11, 0) }))
 
   // ---- Tax-free bonds (With approval): one request rejected by David; Emily's next one waiting 4 days at David (red)
   const emily = peopleOf(EMILY).filter((p) => !used.has(p.clientId) && !taken.has(`${p.clientId}:${p.memberKey}`) && !pools[EMILY].slice(0, 8).includes(p))
@@ -307,14 +318,14 @@ const ADMIN = 'u_admin', PRES = 'u_pres', VP = 'u_vp', DAVID = 'u_tl1', JOHN = '
   if (atVp) climb(x, atVp, [istAt(-1, 14, 30)])
 
   // ---- RBI Bond – Jan: Admin sent it 3 days ago (WhatsApp, and email to people without WhatsApp)
-  setClock(istAt(-3, 10, 50)); as(ADMIN, () => bc.sendTestToMe({ templateId: rbiT.id, values: { rate: '8.05' }, channel: 'wa' }))
+  setClock(istAt(-3, 10, 50)); as(ADMIN, () => bc.sendTestToMe({ templateId: rbiT.id, emailTemplateId: x.emailOf(rbiT), values: { rate: '8.05' }, channel: 'wa' }))
   setClock(istAt(-3, 10, 55))
-  const sent = as(ADMIN, () => bc.sendBroadcast({ listId: rbi.id, templateId: rbiT.id, values: { rate: '8.05' }, channels: 'fallback', when: 'now' }))
+  const sent = as(ADMIN, () => bc.sendBroadcast({ listId: rbi.id, templateId: rbiT.id, emailTemplateId: x.emailOf(rbiT), values: { rate: '8.05' }, channels: 'fallback', when: 'now' }))
   setClock(istAt(-3, 11, 0)); bc.sendDue(sent.id)
   playOut(x, sent.id, istAt(-3, 11, 0), ['read', 'read', 'YES', 'failed', 'read', 'delivered', 'What is the rate?'], ['opened', 'bounced', 'opened', 'delivered', 'opened'], istAt(-3, 19, 0))
 
   // V3: Admin's draft to "Interested in NCD", the coupon not filled in yet
-  setClock(T - 2 * H); as(ADMIN, () => bc.saveDraft({ listId: ncd.id, templateId: ncdT.id, values: { issuer: 'ABC Finance', close_date: istDate(T + 7 * DAY) }, channels: 'fallback', when: 'now', step: 1 }))
+  setClock(T - 2 * H); as(ADMIN, () => bc.saveDraft({ listId: ncd.id, templateId: ncdT.id, emailTemplateId: x.emailOf(ncdT), values: { issuer: 'ABC Finance', close_date: istDate(T + 7 * DAY) }, channels: 'fallback', when: 'now', step: 1 }))
 
   // reminders for the waiting requests, as the job sends them
   setClock(T); bc.followUpAdds(T)
@@ -330,9 +341,9 @@ const ADMIN = 'u_admin', PRES = 'u_pres', VP = 'u_vp', DAVID = 'u_tl1', JOHN = '
   const sip = as(ADMIN, () => bc.createList({ name: 'SIP top-up – Dec', description: 'Investors who said they could raise their SIP from January.', addMode: 'direct' }))
   const ppl = take(peopleOf(JOHN), 8); rememberAll(ppl)
   setClock(istAt(-6, 12, 10)); as(JOHN, () => bc.addPeople(sip.id, pick(ppl)))
-  setClock(istAt(-1, 11, 5)); as(ADMIN, () => bc.sendTestToMe({ templateId: sipT.id, values: { fund: 'Money Honey Flexi Cap', amount: '₹2,000 a month' }, channel: 'email' }))
+  setClock(istAt(-1, 11, 5)); as(ADMIN, () => bc.sendTestToMe({ templateId: sipT.id, emailTemplateId: x.emailOf(sipT), values: { fund: 'Money Honey Flexi Cap', amount: '₹2,000 a month' }, channel: 'email' }))
   setClock(istAt(-1, 11, 10))
-  const r = as(ADMIN, () => bc.sendBroadcast({ listId: sip.id, templateId: sipT.id, values: { fund: 'Money Honey Flexi Cap', amount: '₹2,000 a month' }, channels: 'both', when: 'now' }))
+  const r = as(ADMIN, () => bc.sendBroadcast({ listId: sip.id, templateId: sipT.id, emailTemplateId: x.emailOf(sipT), values: { fund: 'Money Honey Flexi Cap', amount: '₹2,000 a month' }, channels: 'both', when: 'now' }))
   setClock(istAt(-1, 11, 15)); bc.sendDue(r.id)
   playOut(x, r.id, istAt(-1, 11, 15), ['read', 'YES', 'delivered', 'read', 'failed'], ['opened', 'delivered', 'opened', 'bounced'], istAt(-1, 18, 0))
   setClock(T)

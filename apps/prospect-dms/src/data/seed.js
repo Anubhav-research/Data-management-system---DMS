@@ -2,6 +2,7 @@
 // No investors here (they live in Investor DMS). The fixed demo families below match the seeds of tp-sim and
 // Investor DMS by value only (Family ID, PAN, mobile) - the two websites share no data at run time.
 // All names, numbers, emails and PANs are generated. Dates are relative to "now".
+import { DEMO_JOINED_ON } from '@mh/core-ui/dash/rules.js'
 import { DAY, now } from '@/utils/format'
 import { CITIES, LANGUAGES, DEFAULT_SWITCHES, PRODUCT_INTEREST } from './masters'
 import { workEmail } from '@mh/core-ui/meet/settings.js'
@@ -24,7 +25,7 @@ function pan(letter = 'P') { const L = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; return `${pic
 // ---------------- Users / hierarchy (D01 §4.1) ----------------
 const U = (id, name, mhf, role, reportsTo, extra = {}) => ({
   id, name, mhf_id: mhf, role, reportsTo, email: workEmail(name), // DECISION-MEET-V1-25 (default, confirm): fictional work email
-  active: true, availability: 'Present', switches: { ...DEFAULT_SWITCHES[role] }, ...extra,
+  joinedOn: DEMO_JOINED_ON[mhf] || '', active: true, availability: 'Present', switches: { ...DEFAULT_SWITCHES[role] }, ...extra,
 })
 export const seedUsers = () => [
   // Data Codes exist only in Investor DMS (split prompt §12)

@@ -143,11 +143,11 @@ async function remove(confirmed = false) {
   const r = await removeFromBulkMeet(props.event, { cancelRegistrations: confirmed })
   if (r.code === 'HAS_REGISTRATIONS') { removing.value = { key: '', text: r.count > 1 ? `Remove all ${r.count} people from this meet? Their links stop working. To remove only one person, use ⋯ on their row.` : r.message }; return }
   if (!r.ok) { toast.error(r.message); return }
-  removing.value = null; toast.success('Removed from the bulk meet'); emit('removed')
+  removing.value = null; toast.success('Removed from the 1-Many Meet'); emit('removed')
 }
 const confirmRemove = () => { const k = removing.value?.key; if (k) { const r = rows.value.find((x) => x.key === k); if (r) cancelReg(r) } else remove(true) }
 const moreMenu = computed(() => [
-  ...(can.value && meet.value?.status === 'scheduled' ? [{ label: 'Remove family from bulk meet', icon: 'lucide-users', onClick: () => remove(false) }] : []),
+  ...(can.value && meet.value?.status === 'scheduled' ? [{ label: 'Remove family from 1-Many Meet', icon: 'lucide-users', onClick: () => remove(false) }] : []),
 ])
 const GRID_BEFORE = 'md:grid md:grid-cols-[2rem_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_auto] md:items-center md:gap-3'
 const GRID_AFTER = 'md:grid md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.5fr)_minmax(9.5rem,1fr)] md:items-center md:gap-3'
@@ -158,7 +158,7 @@ const GRID_AFTER = 'md:grid md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.5fr)_minmax
     <div class="flex items-start gap-3">
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-2">
-          <span class="inline-flex items-center gap-1.5 text-sm text-ink-gray-6"><span class="size-2 rounded-full bg-surface-teal-7" aria-hidden="true" />Bulk Meet</span>
+          <span class="inline-flex items-center gap-1.5 text-sm text-ink-gray-6"><span class="size-2 rounded-full bg-surface-teal-7" aria-hidden="true" />1-Many Meet</span>
           <MeetStatusPill :text="pill.text" :tone="pill.tone" data-testid="bulk-pill" />
         </div>
         <div class="mt-0.5 truncate text-lg font-semibold text-ink-gray-9" :title="meet.topic" data-testid="bulk-topic">{{ meet.topic }}</div>
@@ -253,5 +253,5 @@ const GRID_AFTER = 'md:grid md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.5fr)_minmax
     <RegisterDialog v-if="client && reg.keys.length" v-model:open="reg.open" :client="client" :meet="meet" :people="rows" :keys="reg.keys" @registered="onRegistered" />
     <SendLinkComposer v-if="client && send.key" v-model:open="send.open" :client="client" :member-key="send.key" :invite-id="sendInvite" :template="send.template || null" />
   </section>
-  <p v-else class="text-sm text-ink-gray-6" data-testid="bulk-event-missing">This bulk meet is no longer available.</p>
+  <p v-else class="text-sm text-ink-gray-6" data-testid="bulk-event-missing">This 1-Many Meet is no longer available.</p>
 </template>

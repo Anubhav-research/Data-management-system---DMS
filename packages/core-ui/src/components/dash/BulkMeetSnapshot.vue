@@ -10,7 +10,7 @@ const emit = defineEmits(['open', 'more'])
 const of = (s, i, list) => (i && list[i - 1].value ? `${Math.round((s.value / list[i - 1].value) * 100)}% of previous` : '')
 </script>
 <template>
-  <DashCard icon="lucide-video" title="Bulk meet" :open-label="openLabel" :state="state || (meet ? 'ok' : 'empty')" empty="No bulk meet in this period." testid="dv-bulkmeet" @more="emit('more')">
+  <DashCard icon="lucide-video" title="1-Many Meet" :open-label="openLabel" :state="state || (meet ? 'ok' : 'empty')" empty="No 1-Many Meet in this period." testid="dv-bulkmeet" @more="emit('more')">
     <template v-if="meet">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0"><p class="text-[13px] font-medium leading-[18px] dv-ink">{{ meet.topic }}</p><p class="text-xs dv-muted">{{ meet.when }}</p></div>

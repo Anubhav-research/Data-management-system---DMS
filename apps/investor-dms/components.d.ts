@@ -20,7 +20,6 @@ declare module 'vue' {
     AudioPlayer: typeof import('./src/components/calls/AudioPlayer.vue')['default']
     AumCell: typeof import('./src/components/cells/AumCell.vue')['default']
     AvailabilityDay: typeof import('./src/components/meetings/AvailabilityDay.vue')['default']
-    BroadcastTemplates: typeof import('./src/components/broadcast/BroadcastTemplates.vue')['default']
     BulkDefaults: typeof import('./src/components/meetings/BulkDefaults.vue')['default']
     BulkMeetEvent: typeof import('./src/components/meetings/BulkMeetEvent.vue')['default']
     BulkMeetView: typeof import('./src/components/meetings/BulkMeetView.vue')['default']
@@ -38,7 +37,6 @@ declare module 'vue' {
     DealsTab: typeof import('./src/components/record/DealsTab.vue')['default']
     DemoClock: typeof import('./src/components/DemoClock.vue')['default']
     DocumentsTab: typeof import('./src/components/record/DocumentsTab.vue')['default']
-    EmailPreview: typeof import('./src/components/broadcast/EmailPreview.vue')['default']
     EmailsTab: typeof import('./src/components/record/EmailsTab.vue')['default']
     EventModal: typeof import('./src/components/modals/EventModal.vue')['default']
     EventNotifications: typeof import('./src/components/EventNotifications.vue')['default']
@@ -90,10 +88,10 @@ declare module 'vue' {
     TagFilter: typeof import('./src/components/tags/TagFilter.vue')['default']
     TagMenu: typeof import('./src/components/tags/TagMenu.vue')['default']
     TaskModal: typeof import('./src/components/modals/TaskModal.vue')['default']
+    TeamJoinBlock: typeof import('./src/components/meetings/TeamJoinBlock.vue')['default']
+    TeamTable: typeof import('./src/components/meetings/TeamTable.vue')['default']
     UploadRecording: typeof import('./src/components/meetings/UploadRecording.vue')['default']
     UserChip: typeof import('./src/components/UserChip.vue')['default']
-    ValueField: typeof import('./src/components/broadcast/ValueField.vue')['default']
-    WaPreview: typeof import('./src/components/broadcast/WaPreview.vue')['default']
     WhatsAppTab: typeof import('./src/components/record/WhatsAppTab.vue')['default']
   }
 }

@@ -77,7 +77,7 @@ const L = useList(source, {
   searchKeys: isFamily ? ['allNames', 'contactMobile', 'familyId'] : ['name', 'mobile', 'familyId'],
   defaultSort: isFamily ? { key: 'convertedOn', dir: 'desc' } : { key: 'rem', dir: 'asc' },
   quickMatch: {
-    tags: (r, v) => tagFilterMatch(r.tagIds, v), // Tags filter (§5.4): any / all of the picked tags, or No tag
+    tags: (r, v) => tagFilterMatch(r.tagIds, v), // Tags filter (§5.4): any of the picked tags, or No tag
     product: (r, v) => r.productKeys.includes(v), fully: (r, v) => (v === 'Yes') === r.fully,
     convertedOn: (r, v) => r.convertedOn && r.convertedOn >= v.from && r.convertedOn <= v.to,
     lastCalled: (r, v) => r.lastCalled && r.lastCalled >= v.from && r.lastCalled <= v.to,

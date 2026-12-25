@@ -8,6 +8,7 @@ import { ref, computed, watch } from 'vue'
 import { Dialog, Button, FormControl, Switch, MultiSelect, Combobox, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { EVENT_TYPES } from '@/data/masters'
+import { typeText } from '@mh/core-ui/meet/labels.js'
 import { createEvent, updateEvent } from '@/services/work'
 import { loadOtherBusy, overlapsBusy, publishBusy, OVERLAP_WARNING } from '@/services/busy'
 import { clientName, fullName } from '@/services/lifecycle'
@@ -90,7 +91,7 @@ const bulkChoices = computed(() => (props.event || !client.value || interestBloc
 const newBulk = computed(() => !props.event && f.value.type === 'Bulk Meet')
 const bulkPick = ref('')
 async function submitBulk() {
-  const m = bulkChoices.value.find((x) => x.meetId === bulkPick.value); if (!m) { error.value = 'Choose the bulk meet.'; return }
+  const m = bulkChoices.value.find((x) => x.meetId === bulkPick.value); if (!m) { error.value = 'Choose the 1-Many Meet.'; return }
   saving.value = true
   const r = await addToBulkMeet({ clientId: f.value.clientId, meetId: m.meetId })
   saving.value = false
@@ -101,7 +102,7 @@ async function submitBulk() {
 }
 const typeOptions = computed(() => EVENT_TYPES.filter((t) => !(props.afterCall && t.value === 'Internal Meeting'))
   .filter((t) => t.value !== 'Bulk Meet' || isBulkEvent.value || bulkChoices.value.length)
-  .map((t) => ({ label: t.value, value: t.value })))
+  .map((t) => ({ label: t.label || t.value, value: t.value })))
 const client = computed(() => db.clientById(f.value.clientId))
 watch(() => [newBulk.value, bulkChoices.value], ([on, l]) => { if (on && !l.some((m) => m.meetId === bulkPick.value)) bulkPick.value = l[0]?.meetId || '' }) // not immediate: client is declared below
 const groupPeople = computed(() => (client.value ? client.value.members.map((m) => fullName(m)) : []))
@@ -297,7 +298,7 @@ async function confirmCancel() {
   if (!r.ok) { error.value = r.message; return }
   toast.success('Meeting cancelled'); open.value = false
 }
-const submitText = computed(() => (newBulk.value ? 'Add to bulk meet' : retryable.value ? 'Try again' : props.event ? props.submitLabel : f.value.vc === 'one_now' ? 'Create and start' : props.submitLabel))
+const submitText = computed(() => (newBulk.value ? 'Add to 1-Many Meet' : retryable.value ? 'Try again' : props.event ? props.submitLabel : f.value.vc === 'one_now' ? 'Create and start' : props.submitLabel))
 const dot = { blue: 'bg-surface-blue-7', violet: 'bg-surface-violet-7', green: 'bg-surface-green-7', orange: 'bg-surface-orange-7', gray: 'bg-surface-gray-7', teal: 'bg-surface-teal-7' }
 
 function submit() {
@@ -327,7 +328,7 @@ function submit() {
 function cancel() { open.value = false; emit('cancel') }
 </script>
 <template>
-  <Dialog v-model:open="open" :title="stage === 'result' ? 'Meeting ready' : stage === 'compose' ? 'Send the meeting link' : isBulkEvent ? 'Bulk meet' : title" :size="isBulkEvent ? '3xl' : meetingEvent ? '2xl' : 'xl'" :dismissible="dismissible">
+  <Dialog v-model:open="open" :title="stage === 'result' ? 'Meeting ready' : stage === 'compose' ? 'Send the meeting link' : isBulkEvent ? '1-Many Meet' : title" :size="isBulkEvent ? '3xl' : meetingEvent ? '2xl' : 'xl'" :dismissible="dismissible">
     <div v-if="stage === 'result' && made" class="space-y-3 text-base" data-testid="meeting-result">
       <div data-testid="meeting-ready">
         <div class="text-ink-gray-8" data-testid="ready-when">{{ readyWhen }}</div>
@@ -353,8 +354,8 @@ function cancel() { open.value = false; emit('cancel') }
       <div class="grid grid-cols-1 items-center gap-x-4 gap-y-1.5 sm:grid-cols-[110px_1fr]">
         <label class="text-ink-gray-6">Type</label>
         <div class="w-full sm:w-48"><FormControl v-model="f.type" type="select" :options="typeOptions" data-testid="event-type" /></div>
-        <label class="self-start pt-2 text-ink-gray-6">Bulk meet <span class="text-ink-red-5">*</span></label>
-        <div class="grid gap-1.5" role="radiogroup" aria-label="Bulk meet">
+        <label class="self-start pt-2 text-ink-gray-6">1-Many Meet <span class="text-ink-red-5">*</span></label>
+        <div class="grid gap-1.5" role="radiogroup" aria-label="1-Many Meet">
           <label v-for="m in bulkChoices" :key="m.meetId" class="flex cursor-pointer items-start gap-2.5 rounded-6 border px-3 py-2 hover:bg-surface-gray-1" :class="bulkPick === m.meetId ? 'border-outline-gray-4 bg-surface-gray-1' : 'border-outline-gray-2'" :data-testid="`new-bulk-${m.meetId}`">
             <input v-model="bulkPick" type="radio" name="new-bulk-meet" :value="m.meetId" class="mt-1" />
             <span class="min-w-0"><span class="block truncate text-ink-gray-9">{{ m.topic }}</span><span class="block text-sm text-ink-gray-6">{{ meetWhen(m.start) }}</span></span>
@@ -471,7 +472,7 @@ function cancel() { open.value = false; emit('cancel') }
       </div>
       <div class="flex items-center gap-2 text-sm text-ink-gray-5">
         <span class="size-2 rounded-full" :class="dot[EVENT_TYPES.find((t) => t.value === f.type)?.color]" />
-        {{ f.type }}<span v-if="client"> · linked to {{ clientName(client) }} ({{ client.stage }})</span>
+        {{ typeText(f.type) }}<span v-if="client"> · linked to {{ clientName(client) }} ({{ client.stage }})</span>
       </div>
       <p v-if="busyClash && !over" class="flex items-center gap-1.5 rounded-4 bg-surface-amber-2 px-3 py-1.5 text-sm text-ink-amber-8" data-testid="busy-warning"><span class="lucide-triangle-alert size-4" />{{ OVERLAP_WARNING }}</p>
       <p v-if="error" class="text-sm text-ink-red-7">{{ error }}</p>

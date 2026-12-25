@@ -102,7 +102,8 @@ export const EVENT_TYPES = [
   { value: 'Call Follow-up', color: 'blue' },
   { value: 'Video Conference', color: 'violet' },
   { value: 'In-Person Meeting', color: 'green' },
-  { value: 'Bulk Meet', color: 'teal' }, // docs/MEETINGS_V3_REPORT.md: offered only while a meet is open for the client (services/meetings.js)
+  { value: 'Bulk Meet', label: '1-Many Meet', color: 'teal' }, // stored value kept; users read the label (docs/ONE_MANY_MEET_TEAM.md)
+  // docs/MEETINGS_V3_REPORT.md: offered only while a meet is open for the client (services/meetings.js)
   { value: 'Internal Meeting', color: 'orange' },
   { value: 'Other', color: 'gray' },
 ]
@@ -135,14 +136,14 @@ export const WA_TEMPLATES = [
   // 1-1 meeting link (docs/MEETINGS_V3_REPORT.md). Text listed in docs/COPY_FOR_APPROVAL.md; real WhatsApp templates need Meta approval. Filled
   // with ONE person's own link and can go only to that person (services/meetings.js).
   // Bulk meet (docs/MEETINGS_V3_REPORT.md) [draft – for approval]: Meta-approved fixed text, DMS fills the variables
-  ...BULK_TEMPLATES.map((t) => ({ name: t.name, meeting: 'bulk', category: 'Bulk meet', approved: true, body: t.wa })),
+  ...BULK_TEMPLATES.map((t) => ({ name: t.name, meeting: 'bulk', category: '1-Many Meet', approved: true, body: t.wa })),
   { name: 'instant_meeting', meeting: 'one', body: 'Dear {client_name}, {is_name} has set up a video meeting with you on {meeting_date} at {meeting_time}. Join here: {meeting_link}' },
 ]
 export const EMAIL_TEMPLATES = [
   { name: 'q3_portfolio_statement', subject: 'Your Portfolio Summary', body: 'Dear {name},\n\nPlease find the summary of our discussion attached.\n\nRegards,\nMoney Honey Financial Services' },
   // Meeting links (docs/MEETINGS_V3_REPORT.md), text listed in docs/COPY_FOR_APPROVAL.md
   // Bulk meet (docs/MEETINGS_V3_REPORT.md) [draft – for approval]; the invitation's subject, opening and agenda are set per meet
-  ...BULK_TEMPLATES.map((t) => ({ name: t.name, meeting: 'bulk', category: 'Bulk meet', subject: t.subject, body: t.email })),
+  ...BULK_TEMPLATES.map((t) => ({ name: t.name, meeting: 'bulk', category: '1-Many Meet', subject: t.subject, body: t.email })),
   { name: 'instant_meeting', meeting: 'one', subject: 'Video meeting with Money Honey, {meeting_date}', body: 'Dear {client_name},\n\n{is_name} has set up a video meeting with you on {meeting_date} at {meeting_time}.\n\nJoin here: {meeting_link}\n\nRegards,\nMoney Honey Financial Services' },
   { name: 'meeting_followup', subject: 'Follow-up on our call', body: 'Dear {name},\n\nThank you for your time today. As discussed, we will connect again at the scheduled time.\n\nRegards,\nMoney Honey Financial Services' },
 ]

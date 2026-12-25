@@ -62,13 +62,20 @@
   </section>
 
   <section>
-    <h2>Bulk meets (Zoom)</h2>
+    <h2>1-Many Meets (Zoom)</h2>
     <label>Participants who joined with the common link (used when you end a meet): one per line, "name, minutes" or "name, minutes, email"</label>
     <textarea id="unreg">Sunita K, 41
 Guest 4821, 12, guest4821@mail.example
 iPhone, 6</textarea>
     <label class="row"><input type="checkbox" id="shared" /> Also a family member who joined with a registered person's email (shared email)</label>
     <div class="wrap"><table id="meets"></table></div>
+  </section>
+
+  <section>
+    <h2>Team: employees who join (one personal link each, not counted as clients)</h2>
+    <div class="row" style="margin-bottom:8px"><label>Registration fails for MHF ID</label><input id="teamFailId" placeholder="MHF500011" size="12" /><button class="ghost" onclick="post('/console/team-fail',{mhfId:$('teamFailId').value.trim()})">Fail / stop failing</button><span class="muted" id="teamFailState"></span></div>
+    <p class="muted">An email with "teamfail" can't be registered; one with "nolicence" has no Zoom licence, so the person joins as an attendee until made co-host. Join, Leave, Drop and Make co-host work while the meet is live. Make co-host is what the host does by hand in the Zoom app; it lasts until the person leaves. Like Zoom, a "Can co-host" change made in DMS during the meet applies at the person's next join.</p>
+    <div class="wrap"><table id="team"></table></div>
   </section>
 
   <section>
@@ -107,6 +114,16 @@ async function load() {
         ${['scheduled', 'live'].includes(m.status) ? `<button onclick="endMeet('${m.meetId}')">End and make attendance</button><button class="ghost" onclick="endMeet('${m.meetId}', false)">End · no recording</button>` : ''}${m.status === 'scheduled' && regs.length < 4990 ? `<button class="ghost" title="Adds made-up registrations so the meet is close to Zoom's limit of 4,999" onclick="post('/console/meets/${m.meetId}/fill',{to:4990})">Fill to 4,990</button>` : ''}${m.status === 'scheduled' ? `<button class="ghost" onclick="moveMeet('${m.meetId}')">Change time</button><button class="ghost" onclick="cancelMeet('${m.meetId}')">Cancel</button>` : ''}
         ${m.status !== 'cancelled' ? `<button class="ghost" onclick="post('/console/recording',{target:'meet',id:'${m.meetId}',mediaType:'video'})">Attach video</button><button class="ghost" onclick="post('/console/recording',{target:'meet',id:'${m.meetId}',mediaType:'audio'})">Attach audio</button>` : ''}</td></tr>`
   }).join('')
+  $('teamFailState').textContent = (s.teamFail || []).length ? 'Fails: ' + s.teamFail.join(', ') : 'No employee set to fail'
+  const team = s.meets.flatMap((m) => (m.team || []).filter((t) => t.state !== 'removed').map((t) => ({ m, t })))
+  $('team').innerHTML = '<tr><th>Meet</th><th>Employee</th><th>Website</th><th>Work email</th><th>Registration</th><th>Co-host</th><th>In the meet</th><th>Actions</th></tr>' + (team.length ? team.map(({ m, t }) => {
+    const open = (t.manual || []).some((x) => x.leave == null || x.leave > Date.now())
+    const act = (a, label, cls = 'ghost') => `<button class="${cls}" onclick="post('/console/meets/${m.meetId}/team/${t.mhfId}',{action:'${a}'})">${label}</button>`
+    return `<tr><td>${esc(m.topic)} <span class="muted">${esc(m.status)}</span></td><td>${esc(t.name)} <span class="muted">${esc(t.mhfId)}</span></td><td>${esc(t.site)}</td><td>${esc(t.email)}</td>
+      <td>${esc(t.state)}${t.error ? `<div class="muted">${esc(t.error)}</div>` : ''}</td><td>${t.canCohost ? (t.isAlternativeHost ? 'yes · alternative host' : 'yes · no licence') : 'no'}${t.role ? `<div class="muted">role in Zoom: ${esc(t.role)}</div>` : ''}</td>
+      <td>${t.manual ? (open ? 'in now' : 'left') : m.status === 'live' ? 'as planned' : '—'}</td>
+      <td class="row">${m.status === 'live' && t.state === 'active' ? act('join', 'Join', '') + act('leave', 'Leave') + act('drop', 'Drop') + (t.role === 'cohost' ? act('attendee', 'Make attendee') : act('cohost', 'Make co-host')) : ''}</td></tr>`
+  }).join('') : '<tr><td colspan="8" class="muted">No employees on any team.</td></tr>')
   $('regs').innerHTML = '<tr><th>Website</th><th>Meet</th><th>Name sent to Zoom (first · last)</th><th>Email</th><th>Status</th><th>Minutes</th></tr>' + s.registrations.filter((r) => r.site !== 'filler').map((r) =>
     `<tr><td>${esc(r.site)}</td><td>${esc(r.meetId)}</td><td>${esc(r.firstName)} · ${r.lastName ? esc(r.lastName) : '<span class="muted">(no last name)</span>'}</td><td>${esc(r.email)}</td><td>${esc(r.status)}</td><td class="num">${r.sessions.length ? Math.round(mins(r.sessions)) + (r.sessions.length > 1 ? ` (${r.sessions.length} sessions)` : '') : '—'}</td></tr>`).join('')
   $('ones').innerHTML = '<tr><th>Website</th><th>Meeting</th><th>Scheduled (IST)</th><th>Status</th><th>Participants</th><th>Recordings</th><th>Actions</th></tr>' + s.oneToOnes.map((o) =>

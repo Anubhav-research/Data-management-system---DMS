@@ -9,7 +9,10 @@
 import { ref, computed, watch, nextTick } from 'vue'
 import { Button, Popover, Dropdown, Tooltip, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
-import { WA_TEMPLATES } from '@/data/masters'
+import lib, { clientContext, kindOf, storedOf } from '@/services/templates'
+import { meetTemplateOf, placeOfMeetName } from '@mh/core-ui/templates/meet.js'
+import TemplateFields from '@mh/core-ui/templates/TemplateFields.vue'
+import TemplatePreview from '@mh/core-ui/templates/TemplatePreview.vue'
 import { waNumbers, sendWhatsApp, messagingBlockReason } from '@/services/calls'
 import { fmtTimeShort, fmtDate } from '@/utils/format'
 import { copiedDoc, docFromPaste, clearCopied, api as content, library, loadLibrary, fmtSize } from '@mh/core-ui/content/hub.js'
@@ -45,9 +48,18 @@ const text = ref('')
 const box = ref(null)
 // bulk meet templates: only those allowed for the person of the chosen number, now (§5.1); never to someone who doesn't want them
 const bulkNow = computed(() => { const key = memberKeyOfNumber(props.client, selected.value); return key ? bulkTemplatesFor(props.client, key) : [] })
-const waTemplates = computed(() => WA_TEMPLATES.filter((t) => t.meeting !== 'bulk' || bulkNow.value.some((x) => x.name === t.name)))
-const needsReg = (t) => t.meeting === 'bulk' && bulkNow.value.find((x) => x.name === t.name)?.needsRegistration
-const autoNote = (t) => { if (t.meeting !== 'bulk') return ''; const key = memberKeyOfNumber(props.client, selected.value); const a = key && autoSentOf(props.client.id, key, t.name); return a ? `Already sent automatically on ${dayMonth(a.at)}` : '' }
+// Send Template (Template Library, docs/TEMPLATES_AND_VARIABLES.md §7): the WhatsApp tab's own templates, the 1-1 meeting
+// link templates, and the 1-Many Meet messages open for this person now (each meet's own copy of its template)
+const waTemplates = computed(() => {
+  const row = (t, kind, extra = {}) => ({ name: t.name, label: t.label || t.name, body: t.parts?.wa?.body || '', t, kind, ...extra })
+  const own = lib.forPlace('wa_manual').map((t) => row(t, ''))
+  const one = [...new Map([...lib.forPlace('instant_meeting'), ...lib.forPlace('one_meeting_link')].map((t) => [t.name, t])).values()].filter((t) => t.parts?.wa).map((t) => row(t, 'one'))
+  const seen = new Set()
+  const bulk = bulkNow.value.filter((x) => !seen.has(x.name) && seen.add(x.name)).map((x) => { const m = meetTemplateOf(x.meet.messages, placeOfMeetName(x.name), lib); return m ? row(m.t, 'bulk', { name: x.name, label: x.label }) : null }).filter(Boolean)
+  return [...own, ...bulk, ...one]
+})
+const needsReg = (t) => t.kind === 'bulk' && bulkNow.value.find((x) => x.name === t.name)?.needsRegistration
+const autoNote = (t) => { if (t.kind !== 'bulk') return ''; const key = memberKeyOfNumber(props.client, selected.value); const a = key && autoSentOf(props.client.id, key, t.name); return a ? `Already sent automatically on ${dayMonth(a.at)}` : '' }
 // V3 §5.3: a person not registered yet is registered in the client's Bulk Meet event
 const router = useRouter(); const route = useRoute()
 function goRegister(meetId) {
@@ -57,8 +69,8 @@ function goRegister(meetId) {
 function registerFirst(t, close) { const x = bulkNow.value.find((y) => y.name === t.name); close?.(); if (x) goRegister(x.meet.meetId) }
 /** Why a meeting template cannot go to the chosen number (null = it can). */
 function tplHint(t) {
-  if (!t.meeting) return null
-  if (needsReg(t)) return 'Register first to create the personal link. Click to open the bulk meet of this client.'
+  if (!t.kind) return null
+  if (needsReg(t)) return 'Register first to create the personal link. Click to open the 1-Many Meet of this client.'
   const key = memberKeyOfNumber(props.client, selected.value)
   if (!key) return 'Choose the number of the person the link is for.'
   const ctx = meetingTemplateFor({ client: props.client, template: t.name, memberKey: key, channel: 'wa' })
@@ -66,17 +78,32 @@ function tplHint(t) {
 }
 function sendTemplate(t, close) {
   if (needsReg(t)) return registerFirst(t, close)
-  if (t.meeting) {
+  if (t.kind) {
     // V3 §7: a meeting link goes through the Send meeting link composer (the person of the chosen number)
     const key = memberKeyOfNumber(props.client, selected.value); close?.()
     if (!key) { toast.error('Choose the number of the person the link is for.'); return }
     router.replace({ query: { ...route.query, tpl: t.name, person: key } })
     return
   }
+  close?.()
+  // a template with values to type opens a small form first; one without is sent at once
+  if (lib.fields(t.t).length) { filling.value = { t: t.t, values: {}, tried: false }; return }
+  sendManual(t.t, {})
+}
+// the person of the chosen number: their first name fills {client_name} (DECISION-TV-05)
+const fillContext = () => clientContext(props.client, memberKeyOfNumber(props.client, selected.value))
+function sendManual(t, values) {
   try {
-    sendWhatsApp(props.client, selected.value, { template: t.name, body: t.body.replace('{name}', props.client.members[0].first_name) }, 'template')
-    toast.success('Template sent'); close?.()
-  } catch (e) { toast.error(e.message); close?.() }
+    const out = lib.render(t, 'wa_manual', 'wa', { context: fillContext(), values })
+    sendWhatsApp(props.client, selected.value, { template: t.name, body: out.text, meta: { templateName: t.name, ...storedOf(out) } }, 'template')
+    lib.markUsed(t); toast.success('Template sent'); return true
+  } catch (e) { toast.error(e.message); return false }
+}
+const filling = ref(null) // { t, values, tried }: a WhatsApp template waiting for its typed values
+function sendFilled() {
+  const f = filling.value; f.tried = true
+  if (Object.keys(lib.problems(f.t, f.values)).length) return
+  if (sendManual(f.t, f.values)) filling.value = null
 }
 // a document waiting to be sent with the next message
 const attached = ref(null)
@@ -131,7 +158,7 @@ const statusIcon = { Sent: 'lucide-check', Delivered: 'lucide-check-check', Read
           <template #default="{ close }">
             <div class="w-80 p-1">
               <button v-for="t in waTemplates" :key="t.name" class="w-full rounded-4 px-2 py-2 text-left enabled:hover:bg-surface-gray-2 disabled:cursor-not-allowed" :disabled="!!tplHint(t) && !needsReg(t)" :data-testid="`wa-tpl-${t.name}`" @click="sendTemplate(t, close)">
-                <div class="text-sm font-medium" :class="tplHint(t) ? 'text-ink-gray-5' : 'text-ink-gray-8'">{{ t.name }}</div>
+                <div class="text-sm font-medium" :class="tplHint(t) ? 'text-ink-gray-5' : 'text-ink-gray-8'">{{ t.label }}</div>
                 <div class="line-clamp-2 text-xs text-ink-gray-5">{{ t.body }}</div>
                 <div v-if="tplHint(t)" class="mt-0.5 text-xs text-ink-amber-8" data-testid="wa-tpl-hint">{{ tplHint(t) }}</div>
                 <div v-else-if="autoNote(t)" class="mt-0.5 text-xs text-ink-gray-6" data-testid="wa-tpl-auto">{{ autoNote(t) }}</div>
@@ -143,6 +170,21 @@ const statusIcon = { Sent: 'lucide-check', Delivered: 'lucide-check-check', Read
       </div>
     </div>
 
+    <!-- a WhatsApp template with values to type: the fields of that template, its preview, then Send -->
+    <section v-if="filling" class="mb-3 rounded-8 border border-outline-gray-2 p-3" data-testid="wa-fill">
+      <div class="mb-2 flex items-center justify-between gap-2">
+        <h3 class="text-base font-semibold text-ink-gray-9">{{ filling.t.label || filling.t.name }}</h3>
+        <Button variant="ghost" icon="lucide-x" aria-label="Close" @click="filling = null" />
+      </div>
+      <div class="grid gap-3 md:grid-cols-2">
+        <TemplateFields v-model="filling.values" :template="filling.t" :vars="lib.vars()" id-prefix="wa-fill-" :show-errors="filling.tried" />
+        <TemplatePreview :template="filling.t" :vars="lib.vars()" :values="filling.values" :context="fillContext()" place="wa_manual" mode="preview" :channels="['wa']" :ids="{ waText: 'wa-fill-preview' }" />
+      </div>
+      <div class="mt-3 flex justify-end gap-2">
+        <Button label="Cancel" @click="filling = null" />
+        <Button variant="solid" label="Send" :disabled="!!tplBlock" data-testid="wa-fill-send" @click="sendFilled" />
+      </div>
+    </section>
     <SendLinkComposer v-if="!readonly" :client="client" from-route />
     <div class="dms-scroll flex-1 space-y-2 overflow-y-auto py-2">
       <div v-if="!msgs.length" class="flex h-full flex-col items-center justify-center gap-2 py-16 text-center">

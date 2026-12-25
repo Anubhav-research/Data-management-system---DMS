@@ -9,11 +9,13 @@ const userLookup = byIdLookup()
 const clientLookup = byIdLookup()
 import { seedUsers, seedClients, seedRelated, seedPoolSources, seedImports, seedTransfers, seedApprovals, seedNotifications } from '@/data/seed'
 import { now } from '@/utils/format'
-import { EMAIL_TEMPLATES } from '@/data/masters'
+import { WA_TEMPLATES, EMAIL_TEMPLATES } from '@/data/masters'
 import { SITE } from '@/site'
 import { meetSettingsOf } from '@mh/core-ui/meet/settings.js'
 import { bcSettingsOf } from '@mh/core-ui/broadcast/rules.js'
 import { seedBroadcastTemplates, upgradeBroadcastTemplates } from '@mh/core-ui/broadcast/templates.js'
+import { ensureLibrary } from '@mh/core-ui/templates/library.js'
+import { BULK_TEMPLATES } from '@mh/core-ui/meet/bulk.js'
 
 /** Per-tab overlays: never saved to the server (each person keeps their own sign-in, call and pending pop-ups). */
 export const LOCAL_KEYS = ['sessionUserId', 'activeCall', 'pendingLog', 'pendingConvert']
@@ -63,8 +65,7 @@ export const useDb = defineStore('db', {
     s.settings.meetings = meetSettingsOf(s.settings.meetings)
     // Broadcasts (docs/BROADCAST_V2.md, 15 Dec 2026): this website's own lists, templates, requests and messages, and Admin's settings
     for (const k of ['broadcastLists', 'broadcastMembers', 'broadcastRequests', 'broadcastMessages', 'broadcastAddRequests', 'broadcastTests']) if (!s[k]) s[k] = [] // V2: add requests for lists "With approval"
-    if (!s.broadcastTemplates) s.broadcastTemplates = seedBroadcastTemplates('investor')
-    upgradeBroadcastTemplates(s.broadcastTemplates)
+    if (Array.isArray(s.broadcastTemplates) && s.broadcastTemplates.length) upgradeBroadcastTemplates(s.broadcastTemplates) // read once by the library below
     s.settings.broadcasts = bcSettingsOf(s.settings.broadcasts)
     for (const k of ['meetCache', 'meetInvites', 'meetingRecordings', 'recordingPlays', 'meetJobsDone', 'meetDrafts']) if (!s[k]) s[k] = []
     // "Doesn't want meet invitations" is no longer an option (product owner, 14 Dec 2026): a tick saved before must not hide anyone
@@ -75,7 +76,9 @@ export const useDb = defineStore('db', {
     for (const k of ['inbox', 'ackOutbox', 'f2Outbox', 'f2Sent', 'exceptions']) if (!s[k]) s[k] = []
     if (!s.f2Last) s.f2Last = {}
     if (!s.jobs) s.jobs = { lastDailyRun: new Date().toDateString() }
-    if (!s.emailTemplates) s.emailTemplates = EMAIL_TEMPLATES.map((t, i) => ({ id: 'ET-' + (i + 1), ...t, enabled: true }))
+    // One Template Library (docs/TEMPLATES_AND_VARIABLES.md): every template and variable of this website. Built once from the
+    // old WhatsApp, email, 1-Many Meet and broadcast templates, keeping their names (services/migrate.js runs it too).
+    ensureLibrary(s, { waSeeds: WA_TEMPLATES, emailSeeds: EMAIL_TEMPLATES, bulk: BULK_TEMPLATES, broadcastSeeds: seedBroadcastTemplates('investor') })
     // Every person has their own Client ID (product-owner decision 06 Nov 2026). The primary's ID is the record ID.
     for (const c of s.clients) c.members.forEach((m, i) => { if (i === 0) m.clientId = c.id; else if (!m.clientId) m.clientId = `CRM-LEAD-2026-${String(++s.seq).padStart(5, '0')}` })
     for (const c of s.clients) if (['Investor', 'Unassigned'].includes(c.stage)) c.members.forEach((m) => { if (m.pan && m.panVerified === undefined && (!c.verifiedKeys || c.verifiedKeys.includes(m.key))) m.panVerified = true })

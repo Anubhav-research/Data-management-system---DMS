@@ -8,7 +8,7 @@ const DAY = 86400000
 
 export const FUNNEL_STEPS = [
   { key: 'invited', label: 'Invited', info: 'People ticked on an event for this meet (personal and common link).' },
-  { key: 'linkSent', label: 'Link sent', info: 'The bulk meet invitation reached WhatsApp or email and did not fail.' },
+  { key: 'linkSent', label: 'Link sent', info: 'The 1-Many Meet invitation reached WhatsApp or email and did not fail.' },
   { key: 'reminder', label: 'Reminder call done', info: 'A connected call with the family from the reminder day until the day before the meet.' },
   { key: 'dayOf', label: 'Day-of call done', info: 'A connected call with the family on the meet day, before the start.' },
   { key: 'attended', label: 'Attended', info: 'Joined for at least 1 minute (tracked), or confirmed by the IS for the common link.' },
