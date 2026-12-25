@@ -12,6 +12,7 @@ export const DEF = {
   heat: 'Every weekday and hour of the period: the darker the cell, the more calls were picked up. Grey cells had too few calls to judge. A cell opens its calls.',
   gauge: 'Connected calls out of all calls, against the 75% at which the connect rate turns green.',
   byHour: 'Calls at each hour of the day: the dark part of each bar is connected calls.',
+  callLength: 'Connected calls by how long they lasted, in the same steps as the shading in Call Logs: 1 minute or less, 1 to 2, 2 to 3, and more than 3 minutes. Click a part to open those calls.',
   outcomes: 'How calls ended, most common first. Click a bar to see those calls.',
   effort: 'Calls a day against a result, for each IS or each team. The dashed lines are the company medians; they split people into Star, Hard worker, Smart worker and Needs attention.',
   people: 'Each person’s book, calls and deals in this period, by team. Click a name to see their dashboard.',

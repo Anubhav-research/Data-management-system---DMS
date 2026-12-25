@@ -10,13 +10,14 @@ const ymd = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(
 
 /** Several people's figures, added up; every reader below answers 0 when Investor DMS did not answer. */
 function addUp(list) {
-  const out = { series: {}, prev: {}, now: {}, week: { calls: Array(168).fill(0), conn: Array(168).fill(0) }, outcomes: {} }
+  const out = { series: {}, prev: {}, now: {}, week: { calls: Array(168).fill(0), conn: Array(168).fill(0) }, outcomes: {}, lengths: [0, 0, 0, 0] }
   for (const x of list) {
     if (!x) continue
     for (const [k, v] of Object.entries(x.series || {})) out.series[k] = sumArr(out.series[k], v)
     for (const part of ['prev', 'now']) for (const [k, v] of Object.entries(x[part] || {})) out[part][k] = (out[part][k] || 0) + v
     for (const k of ['calls', 'conn']) out.week[k] = sumArr(out.week[k], x.week?.[k])
     for (const [k, v] of Object.entries(x.outcomes || {})) out.outcomes[k] = (out.outcomes[k] || 0) + v
+    out.lengths = sumArr(out.lengths, x.lengths) // connected calls by how long they lasted (rules.js CALL_LENGTHS)
   }
   const total = (a) => (a || []).reduce((t, v) => t + v, 0)
   // calls by hour of the day (every weekday together), from the weekday × hour grid (Monday 0 am = 0)

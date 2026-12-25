@@ -224,7 +224,8 @@ const routes = [
     const nums = (o, keys, where) => { const out = pick(o, keys, where, stripped); for (const k of Object.keys(out)) out[k] = Array.isArray(out[k]) ? out[k].map((v) => Number(v) || 0) : Number(out[k]) || 0; return out }
     const outcomes = (o, where) => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => { const ok = F5_OUTCOME.test(k) && Number.isFinite(Number(v)); if (!ok) stripped.push(where + k); return ok }).slice(0, 30).map(([k, v]) => [k, Number(v)]))
     const figures = (x, who, withNow = true) => ({ series: nums(x.series, series, `${who}.series.`), prev: nums(x.prev, series, `${who}.prev.`), ...(withNow ? { now: nums(x.now, F5_NOW, `${who}.now.`) } : {}),
-      week: nums(x.week, ['calls', 'conn'], `${who}.week.`), outcomes: outcomes(x.outcomes, `${who}.outcomes.`) })
+      week: nums(x.week, ['calls', 'conn'], `${who}.week.`), outcomes: outcomes(x.outcomes, `${who}.outcomes.`),
+      lengths: Array.from({ length: 4 }, (_, i) => Math.max(0, Number(x.lengths?.[i]) || 0)) }) // connected calls by how long they lasted (4 steps)
     const people = {}
     for (const [mhf, x] of Object.entries(a.people || {})) {
       if (!users.includes(mhf)) { stripped.push(`people.${mhf}`); continue }

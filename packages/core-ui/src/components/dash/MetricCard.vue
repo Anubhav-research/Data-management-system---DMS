@@ -5,6 +5,8 @@
 //   steps   - a path from left to right (first call to deal), each step's share of the step before it
 //   bars    - ranked bars, one per group (outcome, product, template, source ...); the count opens that group
 //   donut   - a share of a whole with a few parts (ProportionBlocks)
+//   pie     - a share of a whole as a ring with the headline in the middle and the parts beside it (PieChart; asked for by
+//             the product owner for How long calls lasted, 25 Dec 2026)
 //   columns - a column chart, e.g. calls per day (ColumnChart)
 //   heatmap - weekday × hour, coloured by connect rate or by calls (HeatmapChart)
 //   gauge   - a rate against its target: the figure and a pill
@@ -23,6 +25,7 @@ import TableCell from './TableCell.vue'
 import EffortChart from './EffortChart.vue'
 import HeatmapChart from './HeatmapChart.vue'
 import ProportionBlocks from './ProportionBlocks.vue'
+import PieChart from './PieChart.vue'
 import Pill from './Pill.vue'
 import { Tooltip, TextInput } from 'frappe-ui'
 import { inrShort, fmtTalk } from '../../format.js'
@@ -179,10 +182,15 @@ const ratio = (i) => { const pa = props.card.items[i - 1]; const pb = props.card
       <div v-if="card.kind === 'bars'" :class="card.scroll && 'dms-scroll -mr-2 max-h-72 overflow-y-auto pr-2'">
         <BarList :items="barItems(card.items.filter((it) => hit({ name: it.label, code: it.code })))" :legend="card.legend || []" :empty="card.empty" :tone="card.tone" @open="(d, e) => emit('open', d, e)" />
       </div>
+      <!-- pie: a ring with the headline in its middle -->
+      <template v-else-if="card.kind === 'pie'">
+        <PieChart v-if="card.items.some((x) => x.value)" :items="card.items" :center="card.center" :label="card.title" @open="(d, e) => emit('open', d, e)" />
+        <p v-else class="text-[13px] dv-muted">{{ card.empty || 'Nothing in this period.' }}</p>
+      </template>
       <!-- donut -->
       <!-- a share of a whole: proportion blocks (no donut, DV-08) -->
       <template v-else-if="card.kind === 'donut'">
-        <ProportionBlocks v-if="card.items.some((x) => x.value)" :items="card.items.map((x, i) => ({ ...x, key: String(x.key ?? i) }))" :height="56" :label="card.title" @open="(d, e) => emit('open', d, e)" />
+        <ProportionBlocks v-if="card.items.some((x) => x.value)" :items="card.items.map((x, i) => ({ ...x, key: String(x.key ?? i) }))" :height="card.legendCols === 4 ? 40 : 56" :label="card.title" :legend-cols="card.legendCols || 2" @open="(d, e) => emit('open', d, e)" />
         <p v-else class="text-[13px] dv-muted">{{ card.empty || 'Nothing in this period.' }}</p>
       </template>
 

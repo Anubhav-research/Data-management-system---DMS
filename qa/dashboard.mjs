@@ -49,13 +49,21 @@ check(results, 'DB-10 default period is This month', R.DEFAULT_RANGE === 'This m
     `from ${new Date(p.from).toDateString()}, previous ${q.from === q.to ? 'none' : 'a window'}, no date → ${Math.round((none.to - none.from) / DAY)} days`)
 }
 
+// DB-10c How long calls lasted (25 Dec 2026): four steps of connected calls, the same as the Call Logs shading
+{
+  const steps = [0, 45, 60, 61, 120, 121, 180, 181, 600].map(R.callLengthStep)
+  check(results, 'DB-10c call length steps: 1 min or less, 1 to 2, 2 to 3, more than 3 min',
+    R.CALL_LENGTHS.map((x) => x.label).join() === '1 min or less,1 to 2 min,2 to 3 min,More than 3 min' && steps.join() === '0,0,0,1,1,2,2,3,3',
+    `steps ${steps.join()}`)
+}
+
 // ---------------------------------------------------------------- in the browser
 const browser = await launch()
 // each website's layout: the sections per role, the people table, the live section, where the call figures are
 const SITES = [
-  { tag: 'P', base: P, api: `http://localhost:${env.P_API_PORT}`, want: { IS: 'overview,pipeline,meetings,clients,calling,messaging', TL: 'overview,pipeline,meetings,clients,calling,messaging,team', Admin: 'overview,pipeline,meetings,clients,calling,messaging,team,sources' },
+  { tag: 'P', base: P, api: `http://localhost:${env.P_API_PORT}`, want: { IS: 'overview,pipeline,clients,calling,messaging', TL: 'overview,pipeline,clients,calling,messaging,team', Admin: 'overview,pipeline,clients,calling,messaging,team,sources' },
     table: 'people', live: 'card-actions', callsTotal: '[data-testid=dash-kpi-calls] [data-value]', connected: '[data-testid=dash-kpi-open-rate]' },
-  { tag: 'I', base: I, api: `http://localhost:${env.I_API_PORT}`, want: { IS: 'overview,deals,meetings,book,calling', TL: 'overview,deals,meetings,book,calling,team', Admin: 'overview,deals,meetings,book,calling,team,ops' },
+  { tag: 'I', base: I, api: `http://localhost:${env.I_API_PORT}`, want: { IS: 'overview,deals,book,calling', TL: 'overview,deals,book,calling,team', Admin: 'overview,deals,book,calling,team,ops' },
     table: 'people', live: 'card-actions', callsTotal: '[data-testid=dash-kpi-calls] [data-value]', connected: '[data-testid=dash-kpi-open-calls]' },
 ]
 // a picker row's name (Prospect DMS rows start with initials or a team letter, and end with the employee ID)
@@ -70,6 +78,23 @@ for (const site of SITES) {
     await ready(page)
     const got = await sections(page); const picker = (await page.locator('[data-testid=dash-scope]').count()) > 0
     const tlCards = await page.locator('[data-testid^=dash-card-] >> text=TL+').count()
+    // DB-10d How long calls lasted (25 Dec 2026): a pie on Overview beside How calls ended (both moved from Calling), four
+    // parts in order adding up to the connected calls, the share over 1 minute in the middle
+    if (role === 'Admin') {
+      const card = page.locator('[data-testid=dash-overview-cards] [data-testid=dash-card-callLength]')
+      const parts = (await card.locator('[data-testid^=dv-pie-legend-]').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim())
+      const sub = (await card.innerText().catch(() => '')).split('\n').find((x) => /connected calls/.test(x)) || ''
+      const num = (x) => Number((x.match(/ (\d[\d,]*) \d+%$/) || [])[1]?.replace(/,/g, '')) || 0
+      const sum = parts.reduce((t, x) => t + num(x), 0)
+      const total = Number((sub.match(/([\d,]+) connected calls/) || [])[1]?.replace(/,/g, '')) || 0
+      const centre = (await card.getByTestId('dv-pie-center').innerText().catch(() => '')).trim()
+      const over1 = total ? `${Math.round(((total - num(parts[0] || '')) / total) * 100)}%` : ''
+      const beside = await page.locator('[data-testid=dash-overview-cards] [data-testid=dash-card-outcomes]').count()
+      const inCalling = await page.locator('[data-testid=dash-section-calling] [data-testid=dash-card-callLength], [data-testid=dash-section-calling] [data-testid=dash-card-outcomes]').count()
+      check(results, `DB-10d ${site.tag} How long calls lasted: a pie on Overview beside How calls ended, 4 parts in order, adding up, share over 1 min in the middle`,
+        beside === 1 && inCalling === 0 && parts.length === 4 && /^1 min or less/.test(parts[0]) && /^More than 3 min/.test(parts[3]) && (!total || (sum === total && centre === over1)),
+        `parts ${parts.join(' | ')}; "${sub}"; sum ${sum}; middle ${centre} (want ${over1}); beside How calls ended ${beside}; left in Calling ${inCalling}`)
+    }
     if (role === 'IS') check(results, `DB-01 ${site.tag} IS: own only, no picker, no TL+ / Admin / Sources`, got === site.want.IS && !picker && tlCards === 0, `sections ${got}, picker ${picker}, TL+ cards ${tlCards}`)
     else if (role === 'Admin') check(results, `DB-03 ${site.tag} Admin: all sections incl. Sources and Admin operations`, got === site.want.Admin && picker, `sections ${got}`)
     else {

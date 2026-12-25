@@ -80,6 +80,18 @@ export const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null)
 /** Connected = Call Status Connected AND duration above 0 seconds (D04 §1.3). */
 export const isConnected = (call) => call?.status === 'Connected' && (call.duration || 0) > 0
 export const talkTime = (calls) => calls.filter(isConnected).reduce((s, c) => s + (c.duration || 0), 0)
+/**
+ * "How long calls lasted" (Calling; product owner, 25 Dec 2026): connected calls in four steps, the same as the shading
+ * in Call Logs (format.js CALL_BANDS). In this order everywhere: the Dashboard card, Investor DMS's figures (F5 lengths).
+ */
+export const CALL_LENGTHS = [
+  { key: 'upTo1', label: '1 min or less', upTo: 60 },
+  { key: 'to2', label: '1 to 2 min', upTo: 120 },
+  { key: 'to3', label: '2 to 3 min', upTo: 180 },
+  { key: 'over3', label: 'More than 3 min', upTo: Infinity },
+]
+/** The step of a call's duration (seconds): 0 to 3, as CALL_LENGTHS. */
+export const callLengthStep = (sec) => CALL_LENGTHS.findIndex((x) => (Number(sec) || 0) <= x.upTo)
 
 // ---------------------------------------------------------------- colours (§2.5)
 export const CONNECT_GREEN_AT = 75

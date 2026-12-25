@@ -32,7 +32,8 @@
     "market:feed": "node scripts/market-feed.mjs",
     "demo:meetings": "node scripts/demo-meetings.mjs",
     "demo:live": "node scripts/demo-live.mjs",
-    "demo:broadcast": "node scripts/demo-broadcast.mjs"
+    "demo:broadcast": "node scripts/demo-broadcast.mjs",
+    "demo:calls": "node scripts/demo-call-lengths.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.49.1"
