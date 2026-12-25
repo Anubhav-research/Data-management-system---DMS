@@ -77,6 +77,25 @@ export function fmtDurationShort(sec) {
   sec = Math.max(0, Math.round(sec || 0))
   return `${pad(Math.floor(sec / 60))}:${pad(sec % 60)}`
 }
+/**
+ * Call Duration bands in Call Logs (product owner, 25 Dec 2026): calls over 1, 2 and 3 minutes are shaded, light to dark,
+ * in the Call Duration column only, and the Call Duration filter picks them. One green, darker for a longer call, from the
+ * theme's own colours (they switch for dark mode by themselves), kept light (product owner, 25 Dec 2026: the first,
+ * stronger green was too dark). 1 minute or less: no shade.
+ */
+export const CALL_BANDS = [
+  { over: 180, label: 'More than 3 min', cls: 'bg-surface-green-3 text-ink-green-8' },
+  { over: 120, label: 'More than 2 min', cls: 'bg-surface-green-2 text-ink-green-8' },
+  { over: 60, label: 'More than 1 min', cls: 'bg-surface-green-1 text-ink-green-8' },
+]
+/** The band of a call's duration (seconds), or null for 1 minute or less. */
+export const callBand = (sec) => CALL_BANDS.find((b) => (Number(sec) || 0) > b.over) || null
+/** Call Duration filter: v minutes = more than v minutes; -1 = 1 minute or less. */
+export const callLengthMatch = (sec, v) => (Number(v) < 0 ? (Number(sec) || 0) <= 60 : (Number(sec) || 0) > Number(v) * 60)
+export const CALL_LENGTH_OPTIONS = [
+  { label: 'More than 1 min', value: 1 }, { label: 'More than 2 min', value: 2 }, { label: 'More than 3 min', value: 3 }, { label: '1 min or less', value: -1 },
+]
+
 /** Indian grouping ₹2,50,000 */
 export function inr(n) {
   if (n == null || n === '' || isNaN(n)) return '₹0'

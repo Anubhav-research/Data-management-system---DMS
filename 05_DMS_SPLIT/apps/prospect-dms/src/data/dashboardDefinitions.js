@@ -14,6 +14,7 @@ export const DEF = {
   heat: 'Every weekday and hour of the period, in both websites: the darker the cell, the more calls were picked up. Grey cells had too few calls to judge. A cell opens its calls (Investor DMS: the period).',
   gauge: 'Connected calls out of all calls, against the 75% at which the connect rate turns green.',
   byHour: 'How many calls each website made at each hour of the day. Investor DMS opens the whole period, not one hour.',
+  callLength: 'Connected calls by how long they lasted, in the same steps as the shading in Call Logs: 1 minute or less, 1 to 2, 2 to 3, and more than 3 minutes. Both websites together. Click a part to open those calls.',
   outcomes: 'How calls ended, in both websites, or how many calls each website made. Click a part to open those calls.',
   msgTypes: 'Messages sent (WhatsApp and email) in both websites. Click to open them in the website that sent them.',
   templates: 'Each WhatsApp template\'s share of all templates sent in this period, most used first.',

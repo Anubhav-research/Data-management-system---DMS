@@ -324,7 +324,25 @@ function overview(p, prev, users, X) {
     { key: 'pipeline', icon: 'lucide-calendar-clock', label: 'Pipeline (planned)', value: X.ok ? I.n('pipelineAmt') : null, fmt: 'money', sub: X.ok ? `${I.n('pipelineN')} deals ahead · not certain` : 'From Investor DMS',
       spark: SLOTS.map(([, k]) => I.n(`${k}Amt`)), listCount: I.n('pipelineN'), drill: X.drill(I.n('pipelineN'), 'pipeline', 'Deals ahead') },
   ].map((it) => ({ ...it, trend: { ...trend[it.key], info: DEF.trend, per: hourly ? 'hour' : R.monthly(p) ? 'month' : 'day' } }))
-  return { key: 'overview', kind: 'overview', items, side: todo(users, X) }
+  return { key: 'overview', kind: 'overview', items, side: todo(users, X), cards: glance(p, users, X) }
+}
+
+// ---------------------------------------------------------------- Calls at a glance (Overview), both websites
+// Product owner, 25 Dec 2026: How long calls lasted as a pie, where everyone sees it (Overview), with How calls ended
+// beside it (moved from Calling). Seven outcomes are too many for a pie, so How calls ended stays ranked bars.
+function glance(p, users, X) {
+  const c = callsIn(p, users); const conn = c.filter(isConnected); const I = X.of(users)
+  const calls = c.length + I.t('calls')
+  const names = uniq([...CALL_OUTCOMES.Prospect, ...Object.values(MEET_CALL_OUTCOMES), ...Object.keys(I.outcomes)])
+  const ended = [...names.map((o) => ({ label: o, p: ids(conn.filter((x) => x.subStatus === o)), i: I.outcomes[o] || 0 })),
+    { label: 'Not connected', p: ids(c.filter((x) => !isConnected(x))), i: I.t('calls') - I.t('conn') }]
+    .filter((x) => x.p.length || x.i).sort((a, b) => b.p.length + b.i - (a.p.length + a.i))
+  return [
+    lengthCard(conn, I.lengths, (n, k, label) => X.drill(n, `callLength.${k}`, `Call Logs: ${label}`), DEF.callLength),
+    { key: 'outcomes', title: 'How calls ended', kind: 'bars', info: DEF.outcomes, empty: 'No calls in this period.', tone: 'dark',
+      items: ended.map((x, i) => ({ key: i, label: x.label, value: x.p.length + x.i, listCount: x.p.length + x.i, note: `${Math.round(((x.p.length + x.i) / Math.max(1, calls)) * 100)}%`,
+        drill: [...here(x.p.length ? dCalls(x.p, `Calls: ${x.label}`) : []), ...X.drill(x.i, `outcomes.${x.label}`, 'Call Logs')] })) },
+  ]
 }
 
 /** Today's to-do list, both websites (live; not tied to the period). */
@@ -444,6 +462,8 @@ function clientsNow(users, tl, X) {
 // ---------------------------------------------------------------- Calling (period), both websites
 // Design review 27 Nov 2026: when clients pick up (weekday × hour heatmap), the connect rate against its 75% target,
 // calls by hour of the day by website, and how calls ended as ranked bars (seven outcomes are too many for a donut).
+// 25 Dec 2026 (product owner): How long calls lasted (a pie) and How calls ended moved to Overview ("Calls at a
+// glance", glance() above); Calls by hour of the day is a full-width row under the heatmap and the connect rate.
 const heatMemo = perRun(() => new Map())
 /** The weekday × hour grid of the period's calls in both websites (also used by the highlights). */
 function heatOf(p, users, X) {
@@ -458,10 +478,6 @@ function heatOf(p, users, X) {
 function calling(p, users, X) {
   const c = callsIn(p, users); const conn = c.filter(isConnected); const I = X.of(users)
   const calls = c.length + I.t('calls'); const connN = conn.length + I.t('conn')
-  const names = uniq([...CALL_OUTCOMES.Prospect, ...Object.values(MEET_CALL_OUTCOMES), ...Object.keys(I.outcomes)])
-  const ended = [...names.map((o) => ({ label: o, p: ids(conn.filter((x) => x.subStatus === o)), i: I.outcomes[o] || 0 })),
-    { label: 'Not connected', p: ids(c.filter((x) => !isConnected(x))), i: I.t('calls') - I.t('conn') }]
-    .filter((x) => x.p.length || x.i).sort((a, b) => b.p.length + b.i - (a.p.length + a.i))
   const heat = heatOf(p, users, X)
   // calls by hour of the day, by website (Investor DMS opens the whole period: one hour of every day is not a list there)
   const byHour = Array.from({ length: 24 }, () => []); for (const x of c) byHour[new Date(x.at).getHours()].push(x)
@@ -475,11 +491,23 @@ function calling(p, users, X) {
     { key: 'connectGauge', title: 'Connect rate', kind: 'gauge', info: DEF.gauge, value: pct(connN, calls), target: R.CONNECT_GREEN_AT, label: `${connN.toLocaleString('en-IN')} of ${calls.toLocaleString('en-IN')} calls connected`,
       listCount: calls, drill: [...here(dCalls(ids(c), 'All calls')), ...X.drill(I.t('calls'), 'rate', 'Call Logs')],
       parts: X.ok ? [{ label: 'Prospect DMS', value: pRate, tone: 'p' }, { label: 'Investor DMS', value: iRate, tone: 'i' }] : null },
-    { key: 'byHour', title: 'Calls by hour of the day', sub: X.ok ? 'By website' : '', kind: 'columns', span2: true, info: DEF.byHour, legend: X.ok ? SITE_LEGEND_PI : [], columns: hours, height: 200 },
-    { key: 'outcomes', title: 'How calls ended', kind: 'bars', info: DEF.outcomes, empty: 'No calls in this period.', tone: 'dark',
-      items: ended.map((x, i) => ({ key: i, label: x.label, value: x.p.length + x.i, listCount: x.p.length + x.i, note: `${Math.round(((x.p.length + x.i) / Math.max(1, calls)) * 100)}%`,
-        drill: [...here(x.p.length ? dCalls(x.p, `Calls: ${x.label}`) : []), ...X.drill(x.i, `outcomes.${x.label}`, 'Call Logs')] })) },
+    { key: 'byHour', title: 'Calls by hour of the day', sub: X.ok ? 'By website' : '', kind: 'columns', wide: true, info: DEF.byHour, legend: X.ok ? SITE_LEGEND_PI : [], columns: hours, height: 200 },
   ] }
+}
+
+/**
+ * "How long calls lasted": connected calls in the four steps of rules.js CALL_LENGTHS, as a pie from grey (1 min or
+ * less, not shaded in Call Logs either) to green (more than 3 min), the share that lasted more than 1 minute in its
+ * middle. other: Investor DMS's counts (or []), otherDrill(n, key, label): their link.
+ */
+function lengthCard(conn, other, otherDrill, info) {
+  const by = R.CALL_LENGTHS.map(() => []); for (const x of conn) by[R.callLengthStep(x.duration)].push(x)
+  const n = by.map((l, i) => l.length + (other?.[i] || 0)); const total = n.reduce((t, v) => t + v, 0)
+  const share = (v) => `${Math.round((v / Math.max(1, total)) * 100)}%`
+  return { key: 'callLength', title: 'How long calls lasted', kind: 'pie', info, empty: 'No connected calls in this period.',
+    sub: total ? `${total.toLocaleString('en-IN')} connected calls` : '', center: total ? { value: share(total - n[0]), label: 'lasted over 1 min' } : null,
+    items: R.CALL_LENGTHS.map((s, i) => ({ key: s.key, label: s.label, value: n[i], listCount: n[i], note: share(n[i]), color: `var(--viz-len-${i})`,
+      drill: [...here(by[i].length ? dCalls(ids(by[i]), `Calls: ${s.label}`) : []), ...otherDrill(other?.[i] || 0, s.key, s.label)] })) }
 }
 
 // ---------------------------------------------------------------- Messaging (period), both websites

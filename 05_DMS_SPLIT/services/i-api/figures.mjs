@@ -8,7 +8,7 @@
 //   meeting date and belong to who holds the investor now; pipeline = Scheduled deals still ahead;
 //   connected = status Connected and duration above 0.
 import { LIMITS } from '../../apps/investor-dms/src/data/masters.js'
-import { isConnected, DAY, TIMER_AMBER_DAYS } from '../../packages/core-ui/src/dash/rules.js'
+import { isConnected, callLengthStep, DAY, TIMER_AMBER_DAYS } from '../../packages/core-ui/src/dash/rules.js'
 
 const DECIDED = ['Completed', 'Rejected', 'Expired']
 const addMonths = (t, m) => { const d = new Date(t); d.setMonth(d.getMonth() + m); return d.getTime() }
@@ -31,7 +31,8 @@ export const NOW = ['investors', 'active', 'inactive', 'prospect', 'pipelineAmt'
  *                 prev: { from, to }, today: { from, to }, all: true for the company's total over every active IS }
  * @returns      { asOf, people: { [employee ID]: Figures }, all?: Figures & { n } }
  *   Figures = { series: { calls: [per bucket] … }, prev: { calls … }, now: { … }, week: { calls: [168], conn: [168] } (weekday × hour, Monday first),
- *               outcomes: { <how a connected call ended>: count } }
+ *               outcomes: { <how a connected call ended>: count },
+ *               lengths: [4] (connected calls of the period: 1 min or less, 1 to 2, 2 to 3, more than 3 min; rules.js CALL_LENGTHS) }
  */
 export function investorFigures(state, q) {
   const now = Date.now()
@@ -44,7 +45,7 @@ export function investorFigures(state, q) {
   const prev = q.prev || { from: 0, to: 0 }; const d0 = Number(q.today?.from) || now - (now % DAY); const d1 = Number(q.today?.to) || d0 + DAY
   const bucket = (t) => { if (!(t >= from && t < to)) return -1; let lo = 0; let hi = edges.length - 2; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (edges[mid] <= t) lo = mid; else hi = mid - 1 } return lo }
   const blank = () => ({ series: Object.fromEntries(SERIES.map((k) => [k, Array(Math.max(0, edges.length - 1)).fill(0)])), prev: Object.fromEntries(SERIES.map((k) => [k, 0])),
-    now: Object.fromEntries(NOW.map((k) => [k, 0])), week: { calls: Array(168).fill(0), conn: Array(168).fill(0) }, outcomes: {} })
+    now: Object.fromEntries(NOW.map((k) => [k, 0])), week: { calls: Array(168).fill(0), conn: Array(168).fill(0) }, outcomes: {}, lengths: [0, 0, 0, 0] })
   const people = {}; for (const [, mhf] of want) people[mhf] = blank()
   const all = q.all ? { ...blank(), n: allIS.size } : null
   /** the figures a person's numbers go into: their own, and the company's total */
@@ -65,7 +66,8 @@ export function investorFigures(state, q) {
     if (conn) { add(x.madeBy, x.at, 'conn'); add(x.madeBy, x.at, 'talk', x.duration || 0) }
     if (bucket(x.at) >= 0) {
       const d = new Date(x.at); const w = ((d.getDay() + 6) % 7) * 24 + d.getHours() // Monday 0 am = 0
-      for (const p of tg) { p.week.calls[w]++; if (conn) { p.week.conn[w]++; if (x.subStatus) p.outcomes[x.subStatus] = (p.outcomes[x.subStatus] || 0) + 1 } }
+      const len = conn ? callLengthStep(x.duration) : -1
+      for (const p of tg) { p.week.calls[w]++; if (conn) { p.week.conn[w]++; p.lengths[len]++; if (x.subStatus) p.outcomes[x.subStatus] = (p.outcomes[x.subStatus] || 0) + 1 } }
     }
   }
   // messages sent

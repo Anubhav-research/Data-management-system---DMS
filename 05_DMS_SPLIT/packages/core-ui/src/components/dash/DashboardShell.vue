@@ -348,6 +348,10 @@ function scopeTo(uid) { set({ scope: `user:${uid}` }); document.querySelector('[
             <MetricCard :key="metric" :card="trendCard(s)" :caption="caption" class="xl:col-span-2" @open="open" />
             <MetricCard v-if="s.side" :card="s.side" :caption="caption" class="xl:max-h-[352px]" @open="open" @scope="scopeTo" />
           </div>
+          <!-- Calls at a glance (25 Dec 2026): How long calls lasted (pie) and How calls ended, side by side -->
+          <div v-if="s.cards?.length" class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2" data-testid="dash-overview-cards">
+            <MetricCard v-for="c in s.cards" :key="c.key" :card="c" :caption="caption" @open="open" @scope="scopeTo" />
+          </div>
         </template>
         <div v-else class="grid grid-cols-1 gap-4 md:grid-cols-2" :class="s.cols !== 2 && 'xl:grid-cols-3'">
           <MetricCard v-for="c in s.cards" :key="c.key" :card="c" :caption="caption" :class="[c.wide && 'md:col-span-2 xl:col-span-3', c.span2 && 'md:col-span-2']" @open="open" @scope="scopeTo" />

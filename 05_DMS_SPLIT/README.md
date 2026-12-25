@@ -253,6 +253,12 @@ Settings are read from `.env.example` first and then from `.env`, if it exists. 
 - The project notes (`docs/MEETINGS_DEMO_GUIDE.md`, `docs/COPY_FOR_APPROVAL.md`, kept locally) walk through 8 click-by-click scenarios and list all new text for business approval.
 - With `DEMO_MODE=true`, Admin has **Demo clock** in the user menu to jump to the reminder day or meet day, start or end a meet, and run due messages. Always finish with **Back to real time**.
 
+### Call length demo
+
+- `npm run demo:calls` adds 32 short connected calls to each website (1 min or less, 1 to 2 min, 2 to 3 min), so the Dashboard's **How long calls lasted** pie (Overview) and the Call Duration shading in Call Logs show every step.
+- Each one is dated before that family's latest call, so Last called, the timers and follow-ups do not change.
+- `npm run demo:calls -- --remove` takes them out; `-- --again` adds them fresh.
+
 ---
 
 ## How to Run

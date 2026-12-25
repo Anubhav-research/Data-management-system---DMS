@@ -228,7 +228,7 @@ function overview(p, prev, users) {
     { key: 'rate', icon: 'lucide-signal', label: 'Connect rate', value: cr, fmt: 'pct', tone: R.connectTone(cr), prev: crP, delta: change(cr, crP), sub: `${conn.length} of ${c.length} calls`, spark: bs.map((b) => { const d = dayCalls(b); return d.length ? Math.round((d.filter(isConnected).length / d.length) * 100) : null }), drill: dCalls(ids(c), 'All calls') },
     { key: 'talk', icon: 'lucide-timer', label: 'Talk time', value: talk, fmt: 'time', prev: talkP, delta: change(talk, talkP), sub: talkSub, spark: bs.map((b) => R.talkTime(dayCalls(b)) / 60), drill: dCalls(ids(conn), 'Connected calls (talk time)') },
   ].map((it) => ({ ...it, trend: { ...trend[it.key], info: DEF.trend, per: p.to - p.from <= DAY ? 'hour' : R.monthly(p) ? 'month' : 'day' } }))
-  return { key: 'overview', kind: 'overview', items, side: todo(users) }
+  return { key: 'overview', kind: 'overview', items, side: todo(users), cards: glance(p, users) }
 }
 
 /** Today's to-do list (live; not tied to the period). */
@@ -319,7 +319,6 @@ function heatOf(p, users) {
 }
 function calling(p, users) {
   const c = callsIn(p, users); const conn = c.filter(isConnected)
-  const ended = [...[...CALL_OUTCOMES.Investor, ...Object.values(MEET_CALL_OUTCOMES)].map((o) => [o, ids(conn.filter((x) => x.subStatus === o))]), ['Not connected', ids(c.filter((x) => !isConnected(x)))]].filter(([, l]) => l.length).sort((a, b) => b[1].length - a[1].length)
   const heat = heatOf(p, users)
   const byHour = Array.from({ length: 24 }, () => []); for (const x of c) byHour[new Date(x.at).getHours()].push(x)
   const hours = heat.cols.map(({ h, label }) => { const l = byHour[h]; return { key: h, label, title: label, segments: [
@@ -329,9 +328,31 @@ function calling(p, users) {
   return { key: 'calling', title: 'Calling', icon: 'lucide-phone', cards: [
     { key: 'heat', title: 'When investors pick up', sub: 'Each weekday and hour of the period', kind: 'heatmap', span2: true, info: DEF.heat, ...heat },
     { key: 'connectGauge', title: 'Connect rate', kind: 'gauge', info: DEF.gauge, value: pct(conn.length, c.length), target: R.CONNECT_GREEN_AT, label: `${conn.length.toLocaleString('en-IN')} of ${c.length.toLocaleString('en-IN')} calls connected`, listCount: c.length, drill: dCalls(ids(c), 'All calls') },
-    { key: 'byHour', title: 'Calls by hour of the day', kind: 'columns', span2: true, info: DEF.byHour, legend: [{ label: 'Connected', tone: 'dark' }, { label: 'Not connected', tone: 'light' }], columns: hours, height: 200 },
-    { key: 'outcomes', title: 'How calls ended', kind: 'bars', info: DEF.outcomes, empty: 'No calls in this period.', items: ended.map(([label, l], i) => ({ key: i, ...fig(label, l, dCalls, { drillLabel: `Calls: ${label}` }), note: `${Math.round((l.length / Math.max(1, c.length)) * 100)}%` })) },
+    { key: 'byHour', title: 'Calls by hour of the day', kind: 'columns', wide: true, info: DEF.byHour, legend: [{ label: 'Connected', tone: 'dark' }, { label: 'Not connected', tone: 'light' }], columns: hours, height: 200 },
   ] }
+}
+/**
+ * Calls at a glance (Overview; product owner, 25 Dec 2026): How long calls lasted as a pie, with How calls ended beside
+ * it (moved from Calling; seven outcomes are too many for a pie, so it stays ranked bars).
+ */
+function glance(p, users) {
+  const c = callsIn(p, users); const conn = c.filter(isConnected)
+  const ended = [...[...CALL_OUTCOMES.Investor, ...Object.values(MEET_CALL_OUTCOMES)].map((o) => [o, ids(conn.filter((x) => x.subStatus === o))]), ['Not connected', ids(c.filter((x) => !isConnected(x)))]].filter(([, l]) => l.length).sort((a, b) => b[1].length - a[1].length)
+  return [lengthCard(conn),
+    { key: 'outcomes', title: 'How calls ended', kind: 'bars', info: DEF.outcomes, empty: 'No calls in this period.', items: ended.map(([label, l], i) => ({ key: i, ...fig(label, l, dCalls, { drillLabel: `Calls: ${label}` }), note: `${Math.round((l.length / Math.max(1, c.length)) * 100)}%` })) }]
+}
+/**
+ * "How long calls lasted": connected calls in the four steps of rules.js CALL_LENGTHS (the Call Logs shading), as a pie
+ * from grey (1 min or less) to green (more than 3 min), the share over 1 minute in its middle. Prospect DMS opens a part
+ * through its key ("callLength.over3").
+ */
+function lengthCard(conn) {
+  const by = R.CALL_LENGTHS.map(() => []); for (const x of conn) by[R.callLengthStep(x.duration)].push(x)
+  const total = conn.length; const share = (v) => `${Math.round((v / Math.max(1, total)) * 100)}%`
+  return { key: 'callLength', title: 'How long calls lasted', kind: 'pie', info: DEF.callLength, empty: 'No connected calls in this period.',
+    sub: total ? `${total.toLocaleString('en-IN')} connected calls` : '', center: total ? { value: share(total - by[0].length), label: 'lasted over 1 min' } : null,
+    items: R.CALL_LENGTHS.map((s, i) => ({ key: s.key, label: s.label, value: by[i].length, listCount: by[i].length, note: share(by[i].length), color: `var(--viz-len-${i})`,
+      drill: by[i].length ? dCalls(ids(by[i]), `Calls: ${s.label}`) : [] })) }
 }
 
 // ---------------------------------------------------------------- Highlights: what the numbers say, in a sentence each
