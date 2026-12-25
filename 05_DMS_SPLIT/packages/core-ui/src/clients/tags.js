@@ -5,8 +5,10 @@
 // puts them on the families they can see. Nobody else ever sees them, seniors included.
 //   tags:          [{ id, ownerId, site, section, name, color, createdAt }]
 //   client.tagIds: [tagId, ...]  (the tags of everyone who tagged this family; each person is shown only their own)
+// One tag per family for each person (product owner, 25 Dec 2026: "for 1 group at most 1 tag"): putting a tag on a
+// family takes off that person's other tag there. Others' tags are separate (an IS and their TL can each have one).
 
-export const TAG_LIMIT = 10 // per person and section
+// No limit on how many tags a person makes (product owner, 25 Dec 2026; it was 10 per section before).
 export const TAG_NAME_MAX = 20
 
 // DECISION-ST-03 (default, confirm). Seven colours, shown as rings (product owner, 23 Dec 2026: "just show the colour",
@@ -46,9 +48,6 @@ export function tagNameProblem(mine, raw, exceptId = null) {
   if ((mine || []).some((t) => t.id !== exceptId && same(t.name, name))) return `You already have a tag called '${name}' here.`
   return ''
 }
-/** The message when this person can't make another tag in this section ('' when they can). */
-export const tagLimitProblem = (mine, sectionLabel) => ((mine || []).length >= TAG_LIMIT ? `You can have up to ${TAG_LIMIT} tags in ${sectionLabel}. Delete one to add another.` : '')
-
 /** For several families: 'all' when every one has the tag, 'some' when only some do, 'none' when none do. */
 export function tagState(tagId, clients) {
   const n = (clients || []).filter((c) => (c.tagIds || []).includes(tagId)).length
@@ -56,8 +55,23 @@ export function tagState(tagId, clients) {
 }
 
 /**
- * Does a family's own tags (ids, this viewer's only) pass the Tags filter? filter: { ids: [], none: bool, all: bool }.
- * Several tags: any of them, or every one of them with `all`. "No tag" keeps families with none of the viewer's tags.
+ * Keeps one tag per person and section on a family: of several, the last one put on (later in the list) stays.
+ * tagById: Map id -> tag. Ids of tags not found are kept (pruneTags drops them). Used to fix data from before the rule.
+ */
+export function oneTagEach(ids, tagById) {
+  const seen = new Set(); const keep = []
+  for (let i = (ids || []).length - 1; i >= 0; i--) {
+    const t = tagById.get(ids[i]); const k = t ? `${t.ownerId}|${t.site}|${t.section}` : null
+    if (k && seen.has(k)) continue
+    if (k) seen.add(k)
+    keep.unshift(ids[i])
+  }
+  return keep
+}
+
+/**
+ * Does a family's own tag (ids, this viewer's only) pass the Tags filter? filter: { ids: [], none: bool }.
+ * Several tags picked: families with any of them. "No tag" keeps families with none of the viewer's tags.
  */
 export function tagFilterMatch(mineOnFamily, filter) {
   const ids = filter?.ids || []
@@ -65,7 +79,7 @@ export function tagFilterMatch(mineOnFamily, filter) {
   const has = new Set(mineOnFamily || [])
   if (filter.none && !has.size) return true
   if (!ids.length) return false
-  return filter.all ? ids.every((id) => has.has(id)) : ids.some((id) => has.has(id))
+  return ids.some((id) => has.has(id))
 }
 export const tagFilterOn = (f) => !!(f && ((f.ids || []).length || f.none))
 

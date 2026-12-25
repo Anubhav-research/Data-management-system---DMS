@@ -36,6 +36,18 @@ check(results, 'DB-11 talk time counts connected calls only', R.talkTime([{ stat
 // DB-10 comparison = previous period of the same length
 { const p = R.periodOf({ range: 'Last 30 days' }); const q = R.previousOf(p); check(results, 'DB-10 previous period has the same length', q.to === p.from && q.to - q.from === p.to - p.from && q.caption === 'vs previous 30 days') }
 check(results, 'DB-10 default period is This month', R.DEFAULT_RANGE === 'This month')
+// DB-10b Since joining (25 Dec 2026): from the earliest date of joining of the people in view to today, by month, no comparison
+{
+  const p = R.periodOf({ range: 'Since joining', since: '2025-04-07' }); const q = R.previousOf(p, 'Since joining'); const none = R.periodOf({ range: 'Since joining' })
+  const dash = R.dropChanges({ caption: 'since joining', sections: [{ cards: [{ items: [{ value: 5, prev: 0, delta: null }, { value: 3, change: { text: 'New' } }] }] }] })
+  const it = dash.sections[0].cards[0].items
+  check(results, 'DB-10b Since joining: from the date of joining, monthly, no change badges',
+    R.RANGES.includes('Since joining') && new Date(p.from).toDateString() === new Date('2025-04-07T00:00:00').toDateString() && p.to === R.startOfDay() + DAY
+      && q.from === q.to && R.monthly(p) && !R.monthly(R.periodOf({ range: 'Last 90 days' })) && Math.round((none.to - none.from) / DAY) === 365
+      && R.sinceOf([{ joinedOn: '2025-07-01' }, { joinedOn: '2025-04-07' }, { joinedOn: '' }, {}]) === '2025-04-07' && R.sinceOf([{}]) === ''
+      && dash.caption === '' && !('prev' in it[0]) && it[0].delta === null && !('change' in it[1]),
+    `from ${new Date(p.from).toDateString()}, previous ${q.from === q.to ? 'none' : 'a window'}, no date → ${Math.round((none.to - none.from) / DAY)} days`)
+}
 
 // ---------------------------------------------------------------- in the browser
 const browser = await launch()

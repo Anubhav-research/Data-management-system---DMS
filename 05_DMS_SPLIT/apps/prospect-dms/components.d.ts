@@ -19,7 +19,6 @@ declare module 'vue' {
     AttendeePicker: typeof import('./src/components/AttendeePicker.vue')['default']
     AudioPlayer: typeof import('./src/components/calls/AudioPlayer.vue')['default']
     AvailabilityDay: typeof import('./src/components/meetings/AvailabilityDay.vue')['default']
-    BroadcastTemplates: typeof import('./src/components/broadcast/BroadcastTemplates.vue')['default']
     BulkDefaults: typeof import('./src/components/meetings/BulkDefaults.vue')['default']
     BulkMeetEvent: typeof import('./src/components/meetings/BulkMeetEvent.vue')['default']
     BulkMeetView: typeof import('./src/components/meetings/BulkMeetView.vue')['default']
@@ -38,7 +37,6 @@ declare module 'vue' {
     DateFilter: typeof import('./src/components/DateFilter.vue')['default']
     DemoClock: typeof import('./src/components/DemoClock.vue')['default']
     DocumentsTab: typeof import('./src/components/record/DocumentsTab.vue')['default']
-    EmailPreview: typeof import('./src/components/broadcast/EmailPreview.vue')['default']
     EmailsTab: typeof import('./src/components/record/EmailsTab.vue')['default']
     EventModal: typeof import('./src/components/modals/EventModal.vue')['default']
     EventNotifications: typeof import('./src/components/EventNotifications.vue')['default']
@@ -93,8 +91,6 @@ declare module 'vue' {
     TeamTable: typeof import('./src/components/meetings/TeamTable.vue')['default']
     UploadRecording: typeof import('./src/components/meetings/UploadRecording.vue')['default']
     UserChip: typeof import('./src/components/UserChip.vue')['default']
-    ValueField: typeof import('./src/components/broadcast/ValueField.vue')['default']
-    WaPreview: typeof import('./src/components/broadcast/WaPreview.vue')['default']
     WhatsAppTab: typeof import('./src/components/record/WhatsAppTab.vue')['default']
   }
 }

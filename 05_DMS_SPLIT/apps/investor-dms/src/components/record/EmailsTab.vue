@@ -28,6 +28,9 @@ import SendLinkComposer from '@/components/meetings/SendLinkComposer.vue'
 import { meetingTemplateFor, memberKeyOfEmail, bulkTemplatesFor } from '@/services/meetings'
 import { useRouter, useRoute } from 'vue-router'
 import { bulkMeetEventOf } from '@/services/meetings'
+import lib, { clientContext, kindOf, storedOf } from '@/services/templates'
+import { meetTemplateOf, placeOfMeetName } from '@mh/core-ui/templates/meet.js'
+import TemplateFields from '@mh/core-ui/templates/TemplateFields.vue'
 
 const props = defineProps({ client: Object, readonly: Boolean, since: Number })
 const db = useDb()
@@ -52,7 +55,7 @@ const thread = ref(null)
 
 // ---------------------------------------------------------------- the composer
 const open = ref(false)
-const blank = () => ({ to: [], cc: [], bcc: [], showCc: false, showBcc: false, subject: '', html: '', template: null, replyTo: null, quote: false, meta: null })
+const blank = () => ({ to: [], cc: [], bcc: [], showCc: false, showBcc: false, subject: '', html: '', template: null, tpl: null, values: {}, tried: false, replyTo: null, quote: false, meta: null })
 const f = ref(blank())
 const docs = ref([])
 const error = ref('')
@@ -80,6 +83,7 @@ const kind = computed(() => (f.value.template ? 'template' : 'custom'))
 const kindBlock = computed(() => (f.value.template ? tplBlock.value : customBlock.value))
 const locked = computed(() => !!f.value.template || !!customBlock.value) // a template's text is fixed; no free text without the permission / reply
 const canSend = computed(() => f.value.to.length && f.value.subject.trim() && textOf(f.value.html) && !kindBlock.value)
+const tplLabel = computed(() => tplT.value?.label || f.value.template)
 const signature = computed(() => '<p><br></p><p>Money Honey Financial Services</p>')
 
 // templates
@@ -87,7 +91,24 @@ const tplOpen = ref(false); const tplQ = ref('')
 // bulk meet templates: only those allowed now for the one person in To (§5.1)
 const bulkKey = computed(() => (f.value?.to?.length === 1 ? memberKeyOfEmail(props.client, f.value.to[0]) : null))
 const bulkNow = computed(() => (bulkKey.value ? bulkTemplatesFor(props.client, bulkKey.value) : []))
-const templates = computed(() => db.emailTemplates.filter((t) => t.enabled && (t.meeting !== 'bulk' || bulkNow.value.some((x) => x.name === t.name)) && `${t.name} ${t.subject} ${t.body}`.toLowerCase().includes(tplQ.value.toLowerCase().trim())))
+// Insert Email Template (Template Library, docs/TEMPLATES_AND_VARIABLES.md §7): the Emails tab's own templates, the 1-1
+// meeting link templates, and the 1-Many Meet messages open now for the one person in To (each meet's own copy)
+const templates = computed(() => {
+  const row = (t, kind, place, extra = {}) => ({ id: t.id || t.name, name: t.name, label: t.label || t.name, subject: t.parts?.email?.subject || '', body: t.parts?.email?.body || '', t, kind, place, ...extra })
+  const own = lib.forPlace('email_manual').map((t) => row(t, '', 'email_manual'))
+  const one = [...new Map([...lib.forPlace('instant_meeting'), ...lib.forPlace('one_meeting_link')].map((t) => [t.name, t])).values()].filter((t) => t.parts?.email).map((t) => row(t, 'one', 'one_meeting_link'))
+  const seen = new Set()
+  const bulk = bulkNow.value.filter((x) => !seen.has(x.name) && seen.add(x.name)).map((x) => { const place = placeOfMeetName(x.name); const m = meetTemplateOf(x.meet.messages, place, lib, 'email'); return m?.t.parts?.email ? row(m.t, 'bulk', place, { id: `${x.meet.meetId}-${x.name}`, name: x.name, label: x.label }) : null }).filter(Boolean)
+  const q = tplQ.value.toLowerCase().trim()
+  return [...own, ...bulk, ...one].filter((r) => `${r.label} ${r.name} ${r.subject} ${r.body}`.toLowerCase().includes(q))
+})
+// the person a template is filled for: the one in To (their first name), else the first person of the record (DECISION-TV-05)
+const emailCtx = () => clientContext(props.client, f.value.to.length ? memberKeyOfEmail(props.client, f.value.to[0]) : null)
+const cardText = (r) => lib.render(r.t, r.place, 'email', { context: emailCtx(), mode: 'preview', check: false })
+// the chosen Emails-tab template: its typed values fill the subject and text as they are typed
+const tplT = computed(() => (f.value?.tpl ? lib.byId(f.value.tpl) : null))
+const fillEmail = (mode = 'preview') => lib.render(tplT.value, 'email_manual', 'email', { context: emailCtx(), values: f.value.values, mode, check: mode === 'send' })
+watch([tplT, () => f.value?.values, () => f.value?.to?.[0]], () => { if (!tplT.value) return; const out = fillEmail(); f.value.subject = out.subject; f.value.html = textToHtml(out.text) }, { deep: true })
 // V3 §5.3: a person not registered yet is registered in the client's Bulk Meet event
 const router = useRouter(); const route = useRoute()
 function goRegister(meetId) {
@@ -96,7 +117,7 @@ function goRegister(meetId) {
 }
 /** A meeting template needs exactly one recipient, that person's own address, and an invitation or meeting (§4.3). */
 function meetingCtx(t) {
-  if (!t.meeting) return null
+  if (!t.kind) return null
   if (f.value.to.length !== 1 || f.value.cc.length || f.value.bcc.length) return { ok: false, block: 'A meeting link goes to one person only: one address in To, no CC or BCC.' }
   const key = memberKeyOfEmail(props.client, f.value.to[0])
   if (!key) return { ok: false, block: 'Choose the address of the person the link is for.' }
@@ -104,7 +125,7 @@ function meetingCtx(t) {
 }
 function useTemplate(t) {
   if (tplBlock.value) return
-  if (t.meeting) {
+  if (t.kind) {
     const ctx = meetingCtx(t)
     if (!ctx.ok && ctx.needsRegistration) { tplOpen.value = false; open.value = false; goRegister(ctx.meet.meetId); return }
     if (!ctx.key) { toast.error(ctx.block); return }
@@ -112,10 +133,11 @@ function useTemplate(t) {
     tplOpen.value = false; open.value = false
     router.replace({ query: { ...route.query, tpl: t.name, person: ctx.key } }); return
   }
-  f.value.template = t.name; f.value.subject = t.subject; f.value.html = textToHtml(t.body.replace('{name}', props.client.members[0].first_name))
+  // the watch above fills the subject and text, and again as the values are typed
+  f.value.template = t.name; f.value.tpl = t.t.id; f.value.values = {}; f.value.tried = false
   tplOpen.value = false
 }
-function clearTemplate() { f.value.template = null; f.value.meta = null; f.value.html = ''; if (f.value.replyTo) f.value.subject = `Re: ${(replyingTo.value?.subject || '').replace(/^re:\s*/i, '')}` }
+function clearTemplate() { f.value.template = null; f.value.tpl = null; f.value.values = {}; f.value.meta = null; f.value.html = ''; if (f.value.replyTo) f.value.subject = `Re: ${(replyingTo.value?.subject || '').replace(/^re:\s*/i, '')}` }
 
 // emoji
 const EMOJI = ['🙂', '😊', '😀', '🙏', '👍', '👏', '🎉', '✅', '📈', '📉', '💰', '🏦', '📄', '📎', '📅', '⏰', '📞', '✉️', '🤝', '⭐', '❗', '❓', '💡', '🔔']
@@ -123,8 +145,8 @@ const EMOJI = ['🙂', '😊', '😀', '🙏', '👍', '👏', '🎉', '✅', '�
 // documents: attach, or Ctrl+V of a copied one while writing
 function attach(d) {
   const id = d.docId || d.id; if (docs.value.some((x) => x.docId === id)) return
-  const lib = library.value.docs.find((x) => x.id === id)
-  docs.value.push({ docId: id, name: d.name, mime: d.mime || lib?.mime, size: d.size || lib?.size, local: !!d.local })
+  const hit = library.value.docs.find((x) => x.id === id)
+  docs.value.push({ docId: id, name: d.name, mime: d.mime || hit?.mime, size: d.size || hit?.size, local: !!d.local })
 }
 function onPaste(e) { const d = docFromPaste(e.clipboardData?.getData('text')); if (d) { e.preventDefault(); e.stopPropagation(); attach(d) } }
 watch(open, (v) => { window[v ? 'addEventListener' : 'removeEventListener']('paste', onPaste, true); if (v && !library.value.loaded) loadLibrary() })
@@ -140,9 +162,14 @@ function send() {
   if (f.value.meta && (f.value.to.length !== 1 || f.value.cc.length || f.value.bcc.length || memberKeyOfEmail(props.client, f.value.to[0]) !== f.value.meta.meetMemberKey)) { error.value = 'A meeting link goes only to the person it was made for.'; return }
   const q = replyingTo.value
   const quote = q ? `<blockquote><p>On ${fmtDateTime(q.at)}, ${who(q).name} wrote:</p>${bodyHtml(q)}</blockquote>` : ''
-  const html = f.value.html + (f.value.template ? '' : signature.value) + quote
+  f.value.tried = true
   try {
-    sendEmail(props.client, f.value.to, { template: f.value.template, subject: f.value.subject.trim(), body: textOf(f.value.html), html, docs: docs.value, cc: f.value.cc, bcc: f.value.bcc, replyTo: f.value.replyTo, meta: f.value.meta }, kind.value)
+    // a library template: its final text, filled now for the person in To, and what it was made from (§5.4)
+    const out = tplT.value ? fillEmail('send') : null
+    const html = (out ? textToHtml(out.text) : f.value.html) + (f.value.template ? '' : signature.value) + quote
+    const meta = out ? { ...(f.value.meta || {}), templateName: tplT.value.name, ...storedOf(out) } : f.value.meta
+    sendEmail(props.client, f.value.to, { template: f.value.template, subject: (out ? out.subject : f.value.subject).trim(), body: out ? out.text : textOf(f.value.html), html, docs: docs.value, cc: f.value.cc, bcc: f.value.bcc, replyTo: f.value.replyTo, meta }, kind.value)
+    if (tplT.value) lib.markUsed(tplT.value)
     docs.value.forEach((d) => { if (!d.local) content.docSent(d.docId, props.client.id) }); if (docs.value.some((d) => d.docId === copiedDoc.value?.docId)) clearCopied()
     toast.success(docs.value.length ? `Email sent with ${docs.value.length} document${docs.value.length > 1 ? 's' : ''}` : 'Email sent')
     discard()
@@ -229,12 +256,16 @@ const label = 'w-16 shrink-0 text-xs uppercase tracking-wide text-ink-gray-4'
               <Dropdown v-if="addOptions(k).length" :options="addOptions(k)"><button type="button" class="h-6 rounded px-1 text-sm text-ink-gray-4 hover:text-ink-gray-7">{{ f[k].length ? '+' : 'Add' }}</button></Dropdown>
             </div>
           </div>
+          <!-- a template with values to type: its fields (the subject and text below follow them) -->
+          <div v-if="tplT && lib.fields(tplT).length" class="border-b py-2.5" data-testid="email-fill">
+            <TemplateFields v-model="f.values" :template="tplT" :vars="lib.vars()" id-prefix="email-fill-" :show-errors="f.tried" />
+          </div>
           <!-- SUBJECT -->
           <div class="flex items-center gap-3 border-b pb-2.5">
             <span :class="label">Subject:</span>
             <input v-model="f.subject" :readonly="!!f.template" class="h-7 min-w-0 flex-1 border-0 bg-transparent px-0 text-base text-ink-gray-9 placeholder:text-ink-gray-4 focus:ring-0" placeholder="Subject" data-testid="email-subject" />
             <span v-if="f.template" class="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-gray-2 py-0.5 pl-2 pr-1 text-xs text-ink-gray-7" data-testid="email-template-chip" title="A template's text cannot be changed. Remove the template to write your own.">
-              <span class="lucide-layout-template size-3" />{{ f.template }}<button type="button" class="rounded-full p-0.5 hover:bg-surface-gray-3" title="Remove the template" @click="clearTemplate"><span class="lucide-x size-3" /></button>
+              <span class="lucide-layout-template size-3" />{{ tplLabel }}<button type="button" class="rounded-full p-0.5 hover:bg-surface-gray-3" title="Remove the template" @click="clearTemplate"><span class="lucide-x size-3" /></button>
             </span>
           </div>
           <!-- the text, then the signature -->
@@ -287,9 +318,9 @@ const label = 'w-16 shrink-0 text-xs uppercase tracking-wide text-ink-gray-4'
         </div>
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <button v-for="t in templates" :key="t.id" type="button" class="flex h-44 flex-col rounded-8 border p-3 text-left transition-shadow hover:shadow-md" data-testid="email-template-card" @click="useTemplate(t)">
-            <span class="truncate text-base font-medium text-ink-gray-9">{{ t.name }}</span>
-            <span class="mt-2 border-t pt-2 text-sm text-ink-gray-6">Subject: {{ t.subject }}</span>
-            <span class="mt-1 line-clamp-4 whitespace-pre-line text-sm text-ink-gray-5">{{ t.body.replace('{name}', client.members[0].first_name) }}</span>
+            <span class="truncate text-base font-medium text-ink-gray-9">{{ t.label }}</span>
+            <span class="mt-2 truncate border-t pt-2 text-sm text-ink-gray-6">Subject: {{ cardText(t).subject }}</span>
+            <span class="mt-1 line-clamp-4 whitespace-pre-line text-sm text-ink-gray-5">{{ cardText(t).text }}</span>
           </button>
         </div>
         <p v-if="!templates.length" class="py-8 text-center text-sm text-ink-gray-5">No template matches.</p>

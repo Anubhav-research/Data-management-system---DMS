@@ -33,11 +33,12 @@ function save() {
   const v = f.value
   for (const [k, l] of [['name', 'Name'], ['role', 'Role']]) if (!String(v[k] || '').trim()) return (err.value = `${l} is mandatory.`)
   if (v.role !== 'Admin' && !v.reportsTo) return (err.value = 'Reports To is mandatory.')
+  if (v.joinedOn && v.joinedOn > new Date().toISOString().slice(0, 10)) return (err.value = 'The date of joining cannot be in the future.')
   // Admin-only switches (Create monthly meet, docs/MEETINGS_V3_REPORT.md) are off for every other role
   for (const s of USER_SWITCHES) if (s.adminOnly && v.role !== 'Admin') v.switches[s.key] = false
   const u = db.userById(editingId.value)
   const changes = []
-  for (const k of ['name', 'role', 'reportsTo', 'active', 'availability']) if (u[k] !== v[k]) changes.push(`${k}: ${u[k]} → ${v[k]}`)
+  for (const k of ['name', 'role', 'reportsTo', 'active', 'availability', 'joinedOn']) if (u[k] !== v[k]) changes.push(`${k}: ${u[k]} → ${v[k]}`)
   for (const k of Object.keys(v.switches)) if (u.switches[k] !== v.switches[k]) changes.push(`${k}: ${u.switches[k] ? 'on' : 'off'} → ${v.switches[k] ? 'on' : 'off'}`)
   Object.assign(u, { ...v, switches: { ...v.switches } })
   if (changes.length) db.userAudit.push({ by: db.sessionUserId, at: Date.now(), userId: u.id, change: changes.join('; ') }) // §9.9 audit
@@ -90,6 +91,7 @@ function save() {
           <FormControl class="col-span-2" :model-value="f.email || '-'" label="Work email" disabled description="Used for Google Meet invites and attendance (from the company directory in production)" />
           <FormControl v-model="f.role" label="Role" type="select" required :options="ROLES" :disabled="isSelf" />
           <PersonSelect v-model="f.reportsTo" label="Reports To" :required="f.role !== 'Admin'" :people="reportsOptions" :users="db.users" description="Defines the approval chain and visibility" :disabled="isSelf" />
+          <FormControl v-model="f.joinedOn" label="Date of joining" type="date" :disabled="isSelf" description="From the Money Honey user master; the Dashboard's Since joining starts here" data-testid="user-joined-on" />
           <FormControl v-model="f.availability" label="Availability" type="select" :options="['Present', 'Absent']" required description="Absent approvers are skipped in the approval chain (APP-007)" :disabled="isSelf" />
         </div>
         <div v-else>

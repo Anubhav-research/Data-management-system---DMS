@@ -2,6 +2,7 @@
 // Only people registered on the Transaction Platform live here: the one-time migration seed (D07 §9) with new
 // Family IDs (FAM-M.....) and the fixed demo families FAM-009xx, which exist by value in Prospect DMS too.
 // All names, numbers, emails and PANs are generated. Dates are relative to "now".
+import { DEMO_JOINED_ON } from '@mh/core-ui/dash/rules.js'
 import { DAY, now } from '@/utils/format'
 import { CITIES, LANGUAGES, DEFAULT_SWITCHES, PRODUCT_INTEREST } from './masters'
 import { workEmail } from '@mh/core-ui/meet/settings.js'
@@ -24,7 +25,7 @@ function pan(letter = 'P') { const L = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; return `${pic
 // ---------------- Users / hierarchy (D01 §4.1) ----------------
 const U = (id, name, mhf, role, reportsTo, extra = {}) => ({
   id, name, mhf_id: mhf, role, reportsTo, email: workEmail(name), // DECISION-MEET-V1-25 (default, confirm): fictional work email
-  active: true, availability: 'Present', dataCodes: [], switches: { ...DEFAULT_SWITCHES[role] }, ...extra,
+  joinedOn: DEMO_JOINED_ON[mhf] || '', active: true, availability: 'Present', dataCodes: [], switches: { ...DEFAULT_SWITCHES[role] }, ...extra,
 })
 export const seedUsers = () => [
   U('u_admin', 'James Wilson', 'MHF500001', 'Admin', null),

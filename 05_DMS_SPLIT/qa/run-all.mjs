@@ -28,6 +28,7 @@ const SUITES = [
   ['meetings', 'Meetings: 1-1, internal, in-person, 1-Many Meets, live board, recordings'],
   ['broadcast', 'Broadcasts: lists, adding people, requests, approval, sending, replies, opt-out, report'],
   ['search-tags', 'Referred by, social links, Find any client, family tags (docs/SEARCH_TAGS_DATA.md)'],
+  ['templates', 'Template Library: engine, library, Settings → Templates, separate WhatsApp and email values in every place (docs/TEMPLATES_AND_VARIABLES.md)'],
   // run only when named: screenshots of every meeting screen (Meetings V4 §7) into qa/shots/meet/after (or SHOTS_DIR)
   ['meet-shots', 'Meeting screens at 1440 px and 390 px: screenshots and no sideways scrolling on a phone', { optional: true }],
 ]

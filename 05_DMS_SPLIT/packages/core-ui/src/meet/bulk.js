@@ -247,7 +247,12 @@ export function bulkVars(meet, { link, now = Date.now() } = {}) {
 export const firstLine = (s) => String(s || '').split(/\n|(?<=\.)\s/)[0].trim()
 export const formatMeetingId = (n) => String(n || '').replace(/^(\d{3})(\d{4})(\d+)$/, '$1 $2 $3')
 const fillAll = (text, vars) => String(text || '').replace(/\{(\w+)\}/g, (m, k) => (k in vars && vars[k] != null ? String(vars[k]) : m))
-/** A message ready to show or send: { wa, subject, email } with every variable filled. */
+/**
+ * Deprecated (Template Library, 24 Dec 2026): the websites fill meet messages with renderTemplate (services/meetings.js
+ * meetMessage), from the WhatsApp and the email template each meet picked. Kept for the demo scripts (demo-live,
+ * demo-meetings), which fill the starting templates only: for those it gives exactly the same text.
+ * A message ready to show or send: { wa, subject, email } with every variable filled.
+ */
 export function bulkMessage(name, meet, opts = {}) {
   const t = bulkTemplate(name); if (!t) return null
   const vars = bulkVars(meet, opts)

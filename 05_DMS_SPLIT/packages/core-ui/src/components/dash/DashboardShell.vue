@@ -36,7 +36,7 @@ const router = useRouter()
 // short, still readable period labels (Stripe / Google Analytics style); the full name shows on hover and in the line
 // under the greeting. Single letters (T, W, M) were avoided: T could be Today or Tuesday, M Month or Monday.
 // Product owner 25 Nov 2026: market-chart style short labels (1D, WTD, MTD …); Custom is a calendar icon.
-const SHORT = { Today: '1D', 'This week': 'WTD', 'This month': 'MTD', 'Last 30 days': '30D', 'Last 60 days': '60D', 'Last 90 days': '90D', Custom: '' }
+const SHORT = { Today: '1D', 'This week': 'WTD', 'This month': 'MTD', 'Last 30 days': '30D', 'Last 60 days': '60D', 'Last 90 days': '90D', 'Since joining': 'DOJ', Custom: '' }
 // custom dates: edited in a small pop-up and applied together (nothing changes until Apply)
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const today = iso(new Date())
@@ -116,14 +116,16 @@ const sentence = computed(() => {
   top.forEach((x, i) => { const n = Number(x.value); const say = phrase(x, n); if (i) out.push({ t: ' and ' }); out.push({ n, drill: x.drill, label: `${n} ${say}, opens the list` }); out.push({ t: ` ${say}` }) })
   return out
 })
-const PRESET = { Today: '1D', 'This week': 'WTD', 'This month': 'MTD', 'Last 30 days': '30D', 'Last 60 days': '60D', 'Last 90 days': '90D', Custom: 'Custom' }
+const PRESET = { Today: '1D', 'This week': 'WTD', 'This month': 'MTD', 'Last 30 days': '30D', 'Last 60 days': '60D', 'Last 90 days': '90D', 'Since joining': 'DOJ', Custom: 'Custom' }
 const periodDates = computed(() => {
   const r = props.filters.range; const d = new Date(); const f = (x) => x.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
   if (r === 'Custom') return customText.value || 'Custom dates'
+  if (r === 'Since joining') { const s = props.filters.since ? new Date(`${props.filters.since}T00:00`) : null; return s ? `${s.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} – ${f(d)}` : 'Last 365 days' }
   const from = new Date(d); if (r === 'This week') from.setDate(d.getDate() - ((d.getDay() + 6) % 7)); else if (r === 'This month') from.setDate(1); else if (/(\d+) days/.test(r)) from.setDate(d.getDate() - Number(r.match(/(\d+)/)[1]) + 1)
   return r === 'Today' ? f(d) : `${f(from)} – ${f(d)}`
 })
 const customOpen = ref(false)
+const sinceText = computed(() => (props.filters.since ? new Date(`${props.filters.since}T00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''))
 // drill-down: one place -> go there; several -> choose
 const menu = ref({ open: false, items: [], x: 0, y: 0 })
 function open(drill, e) {
@@ -212,12 +214,14 @@ function scopeTo(uid) { set({ scope: `user:${uid}` }); document.querySelector('[
             </button>
           </template>
           <template #default="{ close }">
-            <div class="w-60 p-1" role="menu" aria-label="Period" data-testid="dash-period-menu">
+            <div class="w-64 p-1" role="menu" aria-label="Period" data-testid="dash-period-menu">
               <template v-if="!customOpen">
-                <button v-for="r in RANGES.filter((x) => x !== 'Custom')" :key="r" type="button" role="menuitemradio" :aria-checked="filters.range === r" :aria-selected="filters.range === r"
+                <template v-for="r in RANGES.filter((x) => x !== 'Custom')" :key="r">
+                <button type="button" role="menuitemradio" :aria-checked="filters.range === r" :aria-selected="filters.range === r"
                   class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] dv-ink hover:bg-[var(--dv-line)]" :data-testid="`dash-range-${r}`" @click="set({ range: r }); close()">
-                  <span class="w-9 text-xs font-medium dv-muted dv-num">{{ SHORT[r] }}</span><span class="flex-1">{{ r }}</span><span v-if="filters.range === r" class="lucide-check size-4" />
+                  <span class="w-9 text-xs font-medium dv-muted dv-num">{{ SHORT[r] }}</span><span class="flex-1">{{ r }}</span><span v-if="r === 'Since joining'" class="text-xs dv-faint dv-num" :title="filters.since ? `Date of joining: ${sinceText}` : 'No date of joining is set: the last 365 days'" data-testid="dash-since-date">{{ filters.since ? sinceText : 'Last 365 days' }}</span><span v-if="filters.range === r" class="lucide-check size-4" />
                 </button>
+                </template>
                 <button type="button" role="menuitemradio" :aria-checked="filters.range === 'Custom'" :aria-selected="filters.range === 'Custom'" class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] dv-ink hover:bg-[var(--dv-line)]" data-testid="dash-range-Custom" @click="customOpen = true">
                   <span class="lucide-calendar-range w-9 size-4 dv-muted" /><span class="flex-1">Custom dates…</span><span v-if="filters.range === 'Custom'" class="lucide-check size-4" />
                 </button>

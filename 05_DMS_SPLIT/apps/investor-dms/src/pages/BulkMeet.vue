@@ -21,6 +21,9 @@ import { isAdmin } from '@/services/access'
 import { audienceLabel, fullDate, clock12, formatMeetingId, WHO_MODES, ITEM_KINDS, dayMonth } from '@mh/core-ui/meet/bulk.js'
 import { funnelOf, qualityOf } from '@mh/core-ui/meet/funnel.js'
 import { meetWhen } from '@mh/core-ui/meet/rules.js'
+import { meetTemplateOf } from '@mh/core-ui/templates/meet.js'
+import { MEET_PLACES } from '@mh/core-ui/templates/places.js'
+import tplLib from '@/services/templates'
 import { library as hubLibrary, loadLibrary } from '@mh/core-ui/content/hub.js'
 import TeamField from '@mh/core-ui/meet/TeamField.vue'
 import TeamTable from '@/components/meetings/TeamTable.vue'
@@ -173,7 +176,17 @@ const nextUp = computed(() => {
   return (m.schedule || []).filter((i) => i.on && !(i.kind === 'thankYou' && i.mode === 'after' ? m.status === 'ended' : !Number.isFinite(i.at) || i.at <= now)).map((i) => ({ id: i.id, at: i.kind === 'thankYou' && i.mode === 'after' ? end : i.at, after: i.kind === 'thankYou' && i.mode === 'after', label: ITEM_KINDS[i.kind]?.label || i.kind })).sort((a, b) => a.at - b.at).slice(0, 5)
 })
 const inDays = (t) => { const d = Math.round((new Date(t).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000); return d <= 0 ? 'today' : d === 1 ? 'tomorrow' : `in ${d} days` }
-const templatesUsed = computed(() => [meet.value?.messages?.waTemplatePersonal, meet.value?.messages?.waTemplateCommon].filter(Boolean).join(' · '))
+// the template each message of this meet uses (the meet's own copy first: Template Library, 24 Dec 2026)
+const templatesUsed = computed(() => {
+  const ms = meet.value?.messages; if (!ms) return ''
+  const places = MEET_PLACES.filter((p) => p.key !== 'meet_invite_common' || meet.value.allowCommonLink)
+  // each message: its WhatsApp template, and its email template when that one is called differently
+  return places.map((p) => {
+    const [w, e] = ['wa', 'email'].map((ch) => meetTemplateOf(ms, p.key, tplLib, ch)?.t)
+    const names = [...new Set([w, e].filter(Boolean).map((t) => t.label || t.name))]
+    return names.length ? `${p.label}: ${names.join(' / ')}` : ''
+  }).filter(Boolean).join(' · ')
+})
 
 // ---------------------------------------------------------------- Recording (V3 §9.2)
 // the team plays it from the Document Repository: Admin adds it there, named after the meet and its date (9 Dec 2026)

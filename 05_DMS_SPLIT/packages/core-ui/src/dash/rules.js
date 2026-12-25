@@ -3,7 +3,34 @@
 export const DAY = 86400000
 
 // ---------------------------------------------------------------- period (§2.2)
-export const RANGES = ['Today', 'This week', 'This month', 'Last 30 days', 'Last 60 days', 'Last 90 days', 'Custom']
+export const RANGES = ['Today', 'This week', 'This month', 'Last 30 days', 'Last 60 days', 'Last 90 days', 'Since joining', 'Custom']
+// "Since joining" (product owner, 25 Dec 2026): from the date of joining of the people in view to today. One person: their
+// own date; a team or everyone: the earliest of them. The website puts it in the filters as `since` ('YYYY-MM-DD').
+export const SINCE_JOINING = 'Since joining'
+/** A long period (Since joining) is charted by month instead of by day. */
+export const monthly = (p) => p.to - p.from > 92 * DAY
+/**
+ * Since joining has nothing before it to compare with: the dashboard built for it shows no change badges ("New",
+ * "No change", "+12%") and no "Changes since …" line. Takes them off every figure (an object with a value and a
+ * prev / delta / change), in place, and returns the dashboard.
+ */
+export function dropChanges(dash) {
+  const seen = new Set()
+  const walk = (x) => {
+    if (!x || typeof x !== 'object' || seen.has(x)) return
+    seen.add(x)
+    if (Array.isArray(x)) { x.forEach(walk); return }
+    if ('value' in x && ('prev' in x || 'delta' in x || 'change' in x)) { delete x.prev; delete x.change; if ('delta' in x) x.delta = null }
+    for (const k of Object.keys(x)) walk(x[k])
+  }
+  walk(dash.sections); walk(dash.insights)
+  dash.caption = ''
+  return dash
+}
+/** The earliest date of joining of these users ('YYYY-MM-DD'), or '' when none has one. */
+export const sinceOf = (users) => (users || []).map((u) => u?.joinedOn).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d || '')).sort()[0] || ''
+/** Demo dates of joining, by Money Honey ID (in production they come from the Money Honey user master). */
+export const DEMO_JOINED_ON = { MHF500001: '2024-04-01', MHF500002: '2024-04-01', MHF500003: '2024-06-03', MHF500004: '2024-09-02', MHF500005: '2025-01-06', MHF500007: '2025-04-07', MHF500011: '2025-07-01', MHF500077: '2025-10-06', MHF500031: '2025-05-12', MHF500051: '2026-01-05', MHF500090: '2025-02-03' }
 export const DEFAULT_RANGE = 'This month'
 export const startOfDay = (t = Date.now()) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime() }
 export const inP = (t, p) => t != null && t >= p.from && t < p.to
@@ -18,6 +45,10 @@ export function periodOf(f) {
     case 'Last 30 days': return last(30)
     case 'Last 60 days': return last(60)
     case 'Last 90 days': return last(90)
+    case SINCE_JOINING: { // no date of joining known: the last 365 days
+      const from = f.since ? new Date(`${f.since}T00:00:00`).getTime() : end - 365 * DAY
+      return { from: Math.min(from, d0), to: end }
+    }
     case 'Custom': {
       const from = f.from ? new Date(`${f.from}T00:00:00`).getTime() : d0 - 29 * DAY
       const to = f.to ? new Date(`${f.to}T00:00:00`).getTime() + DAY : end
@@ -31,6 +62,7 @@ export function periodOf(f) {
  *  7 days" compared a part week with a full one). Other periods: the previous period of the same length. */
 export function previousOf(p, range) {
   const soFar = Math.min(p.to, startOfDay() + DAY) - p.from
+  if (range === SINCE_JOINING) return { from: p.from, to: p.from, caption: 'since joining' } // nothing before joining to compare with
   if (range === 'Today') return { from: p.from - DAY, to: p.from, caption: 'vs yesterday' }
   if (range === 'This week') return { from: p.from - 7 * DAY, to: p.from - 7 * DAY + soFar, caption: 'vs same days last week' }
   if (range === 'This month') {

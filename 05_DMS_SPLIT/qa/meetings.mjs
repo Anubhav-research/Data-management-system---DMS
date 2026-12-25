@@ -788,30 +788,23 @@ if (PHASE >= 5) {
   check(results, 'MT-23 each website its own', p23.invited === 2 /* the third person has no email: not registered (no common link) */ && i23.invited === 0 && !i23.leaked && i23.totals === p23.totals && new RegExp(`Participants\\s*${p23.totals}`).test(iTotals),
     `Prospect DMS invited ${p23.invited}, Investor DMS ${i23.invited} (no Prospect invitation there: ${!i23.leaked}); whole-meeting participants ${p23.totals} in both (shown in Investor DMS: ${new RegExp(`Participants\\s*${p23.totals}`).test(iTotals)})`)
 
-  // ---- MT-25 dashboard Meetings section: matches the Meet page, every number drills, no ranking; Today's work rows
+  // ---- MT-25 the dashboard has no Meetings section (removed 25 Dec 2026); Today's work rows stay
   let d25 = 'skipped (late evening)'; let ok25 = true
   if (!lateNight) {
     const dash = await call(pA, 'meetings', 'createBulkMeet', bm('QA dashboard meet', Date.now() + 170 * 60000, 30))
     await inPage(pIS, async (db, S, mid, cid) => { await S('meetings').refreshMeets(); const c = db.clientById(cid); await S('meetings').createMonthlyEvent({ clientId: cid, meetId: mid, memberKeys: c.members.filter((m) => !m.investor).slice(0, 3).map((m) => m.key) }) }, dash.meetId, fam4.id)
     await inPage(pIS2b, async (db, S, mid) => { await S('meetings').refreshMeets(); const c = db.clients.find((x) => x.assignedTo === db.sessionUserId && ['Prospect', 'Lead'].includes(x.stage)); await S('meetings').createMonthlyEvent({ clientId: c.id, meetId: mid, memberKeys: [c.members[0].key] }) }, dash.meetId)
     await sim(`/console/meets/${dash.meetId}/end`, { unregistered: [], recording: true })
-    const want = await inPage(pA, async (db, S, mid) => { await S('meetings').refreshMeets(); await S('meetings').pullMeet(mid); const f = S('meetings').meetSummary(mid).funnel; return { invited: f.invited.n, attended: f.attended.n, ids: f.invited.ids } }, dash.meetId)
     await go(pA, P, '/dashboard', 3500)
-    const card = await pA.locator('[data-testid=dash-card-meetFunnel]').innerText().catch(() => '')
-    const got = Number(await pA.locator('[data-testid=dash-meetFunnel-invited]').getAttribute('data-count'))
-    const gotAtt = Number(await pA.locator('[data-testid=dash-meetFunnel-attended]').getAttribute('data-count'))
-    await pA.locator('[data-testid=dash-section-meetings]').scrollIntoViewIfNeeded(); await sleep(400)
-    await shot(pA, 'mt25_dashboard_meetings')
-    const names = (await pA.locator('[data-testid=dash-card-meetTeam] [data-testid=dash-team-name]').allInnerTexts()).map((t) => t.trim())
-    await pA.locator('[data-testid=dash-meetFunnel-invited]').click(); await sleep(1500)
-    const url = pA.url(); const rows = chipPeople(await pA.locator('[data-testid=silent-filter]').innerText().catch(() => ''))
+    const shown = await pA.locator('[data-testid=dash-section-meetings], [data-testid=dash-card-meetFunnel], [data-testid=dash-card-meetTeam]').count()
+    await shot(pA, 'mt25_dashboard_no_meetings')
     // Today's work for the IS: links to send for the meets still being worked on
     await go(pIS, P, '/dashboard', 3000)
     const sendRow = await pIS.locator('[data-testid=dash-action-meetSend]').getAttribute('data-count').catch(() => null)
-    ok25 = /QA dashboard meet/.test(card) && got === want.invited && gotAtt === want.attended && url.includes('view=1-many') && url.includes(dash.meetId) && rows === want.invited && names.length >= 2 && [...names].sort((a, b) => a.localeCompare(b)).join() === names.join() && Number(sendRow) > 0
-    d25 = `funnel of "${dash.meetId}": invited ${got} = meet page ${want.invited}, attended ${gotAtt} = ${want.attended}; Invited opens Events → 1-Many Meet with ${rows} people; people A–Z: ${names.join(', ')}; IS Today's work "Meeting links to send" ${sendRow}`
+    ok25 = shown === 0 && Number(sendRow) > 0
+    d25 = `Meetings section on the dashboard: ${shown ? 'still shown' : 'removed'}; IS Today's work "Meeting links to send" ${sendRow}`
   }
-  check(results, 'MT-25 dashboard Meetings section', ok25, d25)
+  check(results, 'MT-25 no dashboard Meetings section; Today\'s work rows', ok25, d25)
 }
 }
 
@@ -1703,9 +1696,6 @@ if (PHASE >= 2) {
   const pTL17 = await openAs(browser, P, 'MHF500004', problems, 'P-TL17')
   const toldTL = await inPage(pTL17, async (db, S) => { await S('meetings').refreshMeets(); return db.notifications.filter((n) => n.code === 'MEET-RECORDING' && n.link?.path === '/documents' && n.to === db.sessionUserId).length })
   await pTL17.context().close()
-  // the dashboard's meet card for a period with this meet: Watch recording opens the document
-  const watchTo = await inPage(pIS, (db, S, mid) => { const m = S('meetings').meetById(mid); const sec = S('meetings').meetingsSection({ from: m.start - 3600000, to: m.start + 3600000 }, ['u_is1']); const card = (sec.cards || sec).find?.((c) => c.key === 'meetFunnel'); return card?.action ? { label: card.action.label, to: card.action.drill[0].to } : null }, m16.meetId)
-  const watch = watchTo ? `${watchTo.label} → ${watchTo.to.path}?doc=${watchTo.to.query?.doc}` : ''
   await go(pIS, P, `/documents?doc=${doc17?.docId}`, 3000)
   const plays17 = await pIS.locator('[data-testid=viewer-video], [data-testid=viewer-audio]').count()
   await shot(pIS, 'v3_17_repo_play')
@@ -1719,8 +1709,8 @@ if (PHASE >= 2) {
   const evRec = await pIS.locator('[data-testid=bulk-event]').count() === 1 ? await pIS.locator('[data-testid=bulk-recording]').count() : -1
   check(results, 'V3-17 1-Many Meet recording via the Document Repository', evRec === 0 && r17.cell === 'none' && !r17.notes.includes('u_is1') && adminNote.length === 1 && /Document Repository/.test(adminNote[0])
     && /^QA V3 meet page – \d{1,2} \w{3} \d{4}$/.test(name17) && !!doc17?.docId && /In the Document Repository/.test(done17)
-    && told17.some((x) => x.to === 'u_is1' && x.doc === doc17.docId && /is in the Document Repository/.test(x.text)) && toldTL === 1 && watch === `Watch recording → /documents?doc=${doc17.docId}` && plays17 === 1 && !isPage,
-    `IS: event cell ${r17.cell}, no "ready" notice before Admin files it; Admin told "${(adminNote[0] || '').slice(0, 80)}"; added as "${name17}" (${doc17?.name}); John told: "${(told17[0]?.text || '').slice(0, 90)}", TL told ${toldTL}; dashboard "${watch.trim()}"; it plays in the Document Repository ${plays17 === 1}; the meet page opens for the IS ${isPage}; recording blocks in the client's event ${evRec}`)
+    && told17.some((x) => x.to === 'u_is1' && x.doc === doc17.docId && /is in the Document Repository/.test(x.text)) && toldTL === 1 && plays17 === 1 && !isPage,
+    `IS: event cell ${r17.cell}, no "ready" notice before Admin files it; Admin told "${(adminNote[0] || '').slice(0, 80)}"; added as "${name17}" (${doc17?.name}); John told: "${(told17[0]?.text || '').slice(0, 90)}", TL told ${toldTL}; it plays in the Document Repository ${plays17 === 1}; the meet page opens for the IS ${isPage}; recording blocks in the client's event ${evRec}`)
 }
 
 // ================================================================ V3 Phase 5 (docs/MEETINGS_V3_REPORT.md: V3-18, V3-19)

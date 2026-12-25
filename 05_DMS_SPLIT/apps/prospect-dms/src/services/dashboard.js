@@ -21,7 +21,7 @@ import { fmtTalk, inrShort } from '@mh/core-ui/format.js'
 import { teamOf } from '@mh/core-ui/dash/admin.js'
 import { investorFacts } from './dashboardInvestor'
 import { weekHeat } from '@mh/core-ui/dash/cards.js'
-import { meetingsSection, meetingTodo } from './meetings' // docs/MEETINGS_V3_REPORT.md
+import { meetingTodo } from './meetings' // docs/MEETINGS_V3_REPORT.md
 
 // While the dashboard is worked out it reads the plain data (fast with thousands of records); see core-ui dash/data.js
 const { db, run } = plainStore(useDb)
@@ -49,6 +49,8 @@ function teamMembers(t) {
   if (s.userById(t)) return [t, ...downline(t)]
   return s.users.filter((u) => u.active !== false && u.role !== 'Admin' && teamName(u.id) === t).map((u) => u.id)
 }
+/** The filters with `since`: the date of joining of the people in view (for "Since joining"). */
+export function withSince(f) { return f ? { ...f, since: R.sinceOf(scopeUsers(f.scope).map((id) => db().userById(id))) } : f }
 export function scopeUsers(sel) {
   const vis = visibleUserIds(); const { kind, list } = parseScope(sel)
   if (kind === 'users') return list.filter((id) => vis.includes(id))
@@ -173,6 +175,16 @@ function buckets(p) {
 function bucketsOf(p) {
   if (p.to - p.from <= DAY) { const out = []; for (let h = 0; h < 24; h++) out.push({ from: p.from + h * 3600000, to: p.from + (h + 1) * 3600000, label: hourLabel(h) }); return out.filter((b) => b.from <= Date.now()) }
   const out = []
+  // a long period (Since joining) goes by month, so a chart has a bar a month instead of hundreds of days
+  if (R.monthly(p)) {
+    const stop = Math.min(p.to, R.startOfDay() + DAY); const d = new Date(p.from)
+    for (let m = new Date(d.getFullYear(), d.getMonth(), 1); m.getTime() < stop; m = new Date(m.getFullYear(), m.getMonth() + 1, 1)) {
+      const from = Math.max(m.getTime(), p.from); const to = Math.min(new Date(m.getFullYear(), m.getMonth() + 1, 1).getTime(), p.to)
+      const full = m.toLocaleString('en-GB', { month: 'short', year: 'numeric' })
+      out.push({ from, to, label: !out.length || m.getMonth() === 0 ? full : m.toLocaleString('en-GB', { month: 'short' }), title: full })
+    }
+    return out
+  }
   for (let t = p.from; t < Math.min(p.to, R.startOfDay() + DAY); t += DAY) {
     const d = new Date(t); const full = `${d.getDate()} ${d.toLocaleString('en-GB', { month: 'short' })}`
     out.push({ from: t, to: t + DAY, label: !out.length || d.getDate() === 1 ? full : String(d.getDate()), title: full })
@@ -264,7 +276,7 @@ function workDays(p, uid, X) {
 
 // ---------------------------------------------------------------- overview: headline cards + trend + to-do
 function overview(p, prev, users, X) {
-  const now = Date.now(); const bs = buckets(p); const hourly = p.to - p.from <= DAY; const per = hourly ? 'by hour' : 'per day'
+  const now = Date.now(); const bs = buckets(p); const hourly = p.to - p.from <= DAY; const per = hourly ? 'by hour' : R.monthly(p) ? 'per month' : 'per day'
   const I = X.of(users)
   const c = callsIn(p, users); const cp = callsIn(prev, users); const conn = c.filter(isConnected)
   const calls = c.length + I.t('calls'); const callsPrev = cp.length + I.pv('calls')
@@ -311,7 +323,7 @@ function overview(p, prev, users, X) {
       spark: bs.map((b, i) => I.at('wonAmt', i)), listCount: won, drill: X.drill(won, 'won', 'Deals closed') },
     { key: 'pipeline', icon: 'lucide-calendar-clock', label: 'Pipeline (planned)', value: X.ok ? I.n('pipelineAmt') : null, fmt: 'money', sub: X.ok ? `${I.n('pipelineN')} deals ahead · not certain` : 'From Investor DMS',
       spark: SLOTS.map(([, k]) => I.n(`${k}Amt`)), listCount: I.n('pipelineN'), drill: X.drill(I.n('pipelineN'), 'pipeline', 'Deals ahead') },
-  ].map((it) => ({ ...it, trend: { ...trend[it.key], info: DEF.trend, per: hourly ? 'hour' : 'day' } }))
+  ].map((it) => ({ ...it, trend: { ...trend[it.key], info: DEF.trend, per: hourly ? 'hour' : R.monthly(p) ? 'month' : 'day' } }))
   return { key: 'overview', kind: 'overview', items, side: todo(users, X) }
 }
 
@@ -495,7 +507,7 @@ function messaging(p, users, X) {
     { key: 'p', tone: 'p', label: 'Prospect DMS', value: pList.length, listCount: pList.length, drill: here(open(ids(pList), `${label} sent`)) },
     { key: 'i', tone: 'i', label: 'Investor DMS', value: iN, listCount: iN, drill: X.drill(iN, iKey, iList) }] })
   return { key: 'messaging', title: 'Messaging', icon: 'lucide-message-square', sub: X.ok ? 'Both websites' : '', cards: [
-    { key: 'msgDays', title: `Messages sent ${hourly ? 'by hour' : 'per day'}`, sub: `${sent.toLocaleString('en-IN')} in the period`, kind: 'columns', span2: true, height: 200, info: DEF.msgTypes, legend: [{ label: 'WhatsApp', tone: 'wa' }, { label: 'Email', tone: 'em' }], columns },
+    { key: 'msgDays', title: `Messages sent ${hourly ? 'by hour' : R.monthly(p) ? 'per month' : 'per day'}`, sub: `${sent.toLocaleString('en-IN')} in the period`, kind: 'columns', span2: true, height: 200, info: DEF.msgTypes, legend: [{ label: 'WhatsApp', tone: 'wa' }, { label: 'Email', tone: 'em' }], columns },
     { key: 'msgSites', title: 'What was sent', sub: X.ok ? 'Each channel by website' : '', kind: 'bars', info: DEF.msgTypes, empty: 'Nothing sent in this period.', legend: X.ok ? SITE_LEGEND_PI : [],
       items: sent ? [channel('wa', 'WhatsApp', wa, I.t('wa'), dWa, 'wa', 'WhatsApp Logs'), channel('em', 'Email', em, I.t('email'), dEm, 'email', 'Email Logs')] : [] },
     { key: 'templates', title: 'WhatsApp templates used', site: 'P', sub: tplSent.length ? `${tplSent.length} sent · each template's share` : '', kind: 'bars', tone: 'wa', span2: true, scroll: true, info: DEF.templates, empty: 'No template sent in this period.', items: tplBars },
@@ -704,6 +716,7 @@ function sources(p) {
 /** What to ask Investor DMS for (flow F5): the people in view (employee IDs) and the period's days or hours. When
  *  people are compared, their teams too (for the team averages), and the company's total (for the Money Honey average). */
 export function figuresRequest(f) {
+  f = withSince(f)
   return run(() => {
     const p = R.periodOf(f); const prev = R.previousOf(p, f.range); const bs = buckets(p); const sel = parseScope(f.scope)
     const vis = visibleUserIds(); const compare = sel.list.length > 1 && (isSupervisor() || isAdmin())
@@ -729,7 +742,8 @@ function notice(X) {
 }
 /** @param inv the Investor DMS numbers (flow F5): { state: 'loading' | 'ok' | 'off' | 'down' | 'error', data, message } */
 export function buildDashboard(f, inv = null) {
-  return run(() => build(f, inv))
+  f = withSince(f)
+  return run(() => (f.range === R.SINCE_JOINING ? R.dropChanges(build(f, inv)) : build(f, inv)))
 }
 function build(f, inv) {
   const p = R.periodOf(f); const prev = R.previousOf(p, f.range)
@@ -737,7 +751,7 @@ function build(f, inv) {
   const tl = isSupervisor() || isAdmin()
   const X = investorFacts(inv, f, whoFor(f.scope, users), (id) => db().userById(id)?.mhf_id)
   const sections = X.ok ? [] : [notice(X)]
-  sections.push(overview(p, prev, users, X), pipeline(p, users, tl, X), meetingsSection(p, users, { tl, outcomeLabel: 'Converted' }), clientsNow(users, tl, X), calling(p, users, X), messaging(p, users, X))
+  sections.push(overview(p, prev, users, X), pipeline(p, users, tl, X), clientsNow(users, tl, X), calling(p, users, X), messaging(p, users, X))
   if (tl) sections.push(team(p, users, X))
   if (isAdmin()) sections.push(sources(p))
   // two or more teams (or people) chosen: their comparison at the bottom (the page scrolls to it)

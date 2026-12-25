@@ -5,13 +5,25 @@
 // person who hasn't had it yet is ticked too. Used inline on the Meeting ready sheet and in a pop-up from the event.
 import { computed, ref, watch } from 'vue'
 import { Button, Checkbox, toast } from 'frappe-ui'
-import { linkPeople, sendMeetingLinks } from '@/services/meetings'
+import { linkPeople, sendMeetingLinks, oneLinkTemplates } from '@/services/meetings'
+import lib from '@/services/templates'
+import ChannelPickers from '@mh/core-ui/templates/ChannelPickers.vue'
 import { dayMonth } from '@mh/core-ui/meet/bulk.js'
 
 const props = defineProps({ client: { type: Object, required: true }, eventId: { type: String, required: true } })
 const emit = defineEmits(['sent', 'cancel'])
 const data = ref(null); const on = ref({}); const to = ref({}); const busy = ref(false); const err = ref('')
 const people = computed(() => data.value?.people || [])
+// the message (Template Library, docs/TEMPLATES_AND_VARIABLES.md §7): a WhatsApp template and an email template (one
+// channel each), instant_meeting unless Admin made others for 1-1 links. The choice shows only when there is more than one,
+// each with its own values (they differ in most cases), typed once for everyone in the meeting.
+const lists = computed(() => ({ wa: oneLinkTemplates('one_meeting_link', 'wa'), email: oneLinkTemplates('one_meeting_link', 'email') }))
+const names = ref({ wa: '', email: '' }); const values = ref({ wa: {}, email: {} }); const tried = ref(false)
+watch(lists, (l) => { for (const ch of ['wa', 'email']) if (!l[ch].some((t) => t.name === names.value[ch])) names.value[ch] = (l[ch].find((t) => t.name === 'instant_meeting') || l[ch][0])?.name || 'instant_meeting' }, { immediate: true })
+const tplOf = (ch) => lib.byName(names.value[ch], ch)
+const fieldsOf = (ch) => (tplOf(ch) ? { t: tplOf(ch), vars: lib.vars() } : null)
+const hasFields = (ch) => !!tplOf(ch) && lib.fields(tplOf(ch)).length > 0
+const choose = computed(() => lists.value.wa.length > 1 || lists.value.email.length > 1 || hasFields('wa') || hasFields('email'))
 const sentBefore = (p) => !!(p.last.wa || p.last.email)
 const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase()
 function load() {
@@ -46,8 +58,12 @@ const label = computed(() => {
 })
 function send() {
   if (!going.value.length || busy.value) return
+  tried.value = true
+  // only the channels someone is sent on need their values
+  const used = new Set(going.value.flatMap((p) => chosen(p)))
+  if ([...used].some((ch) => tplOf(ch) && Object.keys(lib.problems(tplOf(ch), values.value[ch])).length)) return
   busy.value = true; err.value = ''
-  const out = sendMeetingLinks({ client: props.client, eventId: props.eventId, sends: going.value.map((p) => ({ memberKey: p.key, wa: on.value[p.key].wa ? to.value[p.key].wa : null, email: on.value[p.key].email ? to.value[p.key].email : null })) })
+  const out = sendMeetingLinks({ client: props.client, eventId: props.eventId, template: { ...names.value }, values: { ...values.value.wa }, emailValues: { ...values.value.email }, sends: going.value.map((p) => ({ memberKey: p.key, wa: on.value[p.key].wa ? to.value[p.key].wa : null, email: on.value[p.key].email ? to.value[p.key].email : null })) })
   busy.value = false
   const ok = out.filter((r) => r.sent.length); const bad = out.filter((r) => r.failed.length || !r.ok)
   if (ok.length === 1) toast.success(`Link sent to ${ok[0].firstName} on ${ok[0].sent.join(' and ')}`)
@@ -62,6 +78,7 @@ const SELECT = 'h-8 w-full min-w-0 text-ellipsis rounded border border-outline-g
     <p v-if="data && !data.ok" class="rounded-4 bg-surface-amber-1 px-3 py-2 text-sm text-ink-amber-8" data-testid="send-link-block">{{ data.block }}</p>
     <template v-else-if="data">
       <p class="text-sm text-ink-gray-6" data-testid="send-link-intro">{{ people.length > 1 ? `All ${people.length} people join with the same meeting link. Each gets the approved meeting message in their own name.` : `The approved meeting message with the link, to ${people[0].name}'s own number or email.` }}</p>
+      <ChannelPickers v-if="choose" v-model:wa="names.wa" v-model:email="names.email" v-model:wa-values="values.wa" v-model:email-values="values.email" :wa-templates="lists.wa" :email-templates="lists.email" :wa-fields="fieldsOf('wa')" :email-fields="fieldsOf('email')" testid="send-link-tpl" id-prefix="send-link-" :show-errors="tried" />
       <section v-for="p in people" :key="p.key" class="rounded-8 border transition-colors" :class="chosen(p).length ? 'border-outline-gray-3' : 'border-outline-gray-2'" :data-testid="`send-link-person-${p.key}`">
         <header class="flex items-center gap-2.5 px-3 pt-2.5">
           <span class="flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-gray-3 text-xs font-medium text-ink-gray-7" aria-hidden="true">{{ initials(p.name) }}</span>

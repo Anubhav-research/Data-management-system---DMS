@@ -16,13 +16,18 @@ import { createEvent } from '@/services/work'
 import { publishBusy, otherBusyOf } from '@/services/busy'
 import { sendWhatsApp, sendEmail, waNumbers, sendSystemMessage, messagingBlockReason, replyOpen } from '@/services/calls'
 import { RuleError, clientName, fullName } from '@/services/lifecycle'
-import { WA_TEMPLATES, EMAIL_TEMPLATES, MEET_CALL_OUTCOMES } from '@/data/masters'
+import { MEET_CALL_OUTCOMES } from '@/data/masters'
+import lib, { clientContext, kindOf } from '@/services/templates'
+import { meetTemplateOf, meetTemplateName, placeOfMeetName, meetCopyOf, MEET_CHANNELS } from '@mh/core-ui/templates/meet.js'
+import { renderTemplate, templateKeys } from '@mh/core-ui/templates/render.js'
+import { DMS_ONLY_KEYS } from '@mh/core-ui/templates/variables.js'
+import { MEET_PLACES, MEET_DEFAULT_TEMPLATE } from '@mh/core-ui/templates/places.js'
 import { typeText } from '@mh/core-ui/meet/labels.js'
 import { applyTeamChanges, runTeamSoon, saveTeam, myTeamMeets } from '@/services/meetTeam'
 import { withoutEmployees } from '@mh/core-ui/meet/team.js'
 import { meetSettingsOf } from '@mh/core-ui/meet/settings.js'
 import { MEET_ERROR_TEXT } from '@mh/core-ui/meet/client.js'
-import { fillTemplate, linkSentOf, meetDate, meetTime, meetWhen, isOneToOne, meetingKind, validEmail } from '@mh/core-ui/meet/rules.js'
+import { linkSentOf, meetDate, meetTime, meetWhen, isOneToOne, meetingKind, validEmail } from '@mh/core-ui/meet/rules.js'
 import { maskEmail } from '@mh/core-ui/format.js'
 import * as MC from '@/services/meetingClient'
 import { personFacts, funnelOf, qualityOf, meetWindows, meetStatusOf } from '@mh/core-ui/meet/funnel.js'
@@ -32,9 +37,8 @@ import { startCall } from '@/services/calls'
 import { attendanceFromSessions, suggestionsFor, oneToOneAttendance, suggestedOutcome, OUTCOMES } from '@mh/core-ui/meet/attendance.js'
 import { MEDIA_EXTENSIONS } from '@mh/core-ui/meet/client.js'
 import { downline } from '@/services/access'
-import { FUNNEL_STEPS } from '@mh/core-ui/meet/funnel.js'
 import { startOfDay } from '@mh/core-ui/dash/rules.js'
-import { audienceHasSite, inviterIds, teamChoices, directoryAsUsers, bulkSettingsOf, bulkSettingsProblems, detailsProblems, scheduleProblems, defaultSchedule, shiftSchedule, duplicateStart, nonWorkingReason, isWorkingDay, fullDate, dayMonth, clock12, bulkTemplate, bulkMessage, icsOf, DEFAULT_EMAIL_INTRO, SAMPLE_LINK } from '@mh/core-ui/meet/bulk.js'
+import { audienceHasSite, inviterIds, teamChoices, directoryAsUsers, bulkSettingsOf, bulkSettingsProblems, detailsProblems, scheduleProblems, defaultSchedule, shiftSchedule, duplicateStart, nonWorkingReason, isWorkingDay, fullDate, dayMonth, clock12, bulkVars, icsOf, DEFAULT_EMAIL_INTRO, SAMPLE_LINK } from '@mh/core-ui/meet/bulk.js'
 
 const DAY = 86400000
 const MIN = 60000
@@ -182,14 +186,71 @@ export function newMeetDraft(base = null, { duplicate = false } = {}) {
     // team from the meeting service: a team that could not be read is never saved over the real one.
     team: base ? null : [],
     expectedSize: base?.expectedSize || '', // V4 §3.5: a planning number in the editor only; Zoom allows 4,999 registrations
+    // Template Library (docs/TEMPLATES_AND_VARIABLES.md §7): the WhatsApp and the email template of each message
+    // (names[place] = { wa, email }: a template is one channel), the values typed for them, and the meet's own copies
+    // (a template the other website made is kept as it was)
     messages: {
-      waTemplatePersonal: ms.waTemplatePersonal || 'bulk_meet_invite_personal', waTemplateCommon: ms.waTemplateCommon || 'bulk_meet_invite_common',
-      waTemplateLive: ms.waTemplateLive || 'bulk_meet_live_link', // Resend link on the live board, after a connected call (14 Dec 2026)
+      names: namesOf(ms),
+      values: JSON.parse(JSON.stringify(ms.values || {})), valuesEmail: JSON.parse(JSON.stringify(ms.valuesEmail || ms.values || {})), copies: JSON.parse(JSON.stringify(ms.templates || {})),
       waVars: { topic: '', agendaLine: '', hostedBy: '' }, // WhatsApp now uses the meet's own topic, agenda and hosted by
-      email: { subject: ms.email?.subject || bulkTemplate('bulk_meet_invite_personal').subject, intro: ms.email?.intro || DEFAULT_EMAIL_INTRO, agenda: '' },
+      email: { subject: ms.email?.subject || inviteSubjectOf(meetTemplateName(ms, 'meet_invite_personal', 'email')), intro: ms.email?.intro || DEFAULT_EMAIL_INTRO, agenda: '' },
     },
     schedule: base && !duplicate ? JSON.parse(JSON.stringify(base.schedule || [])) : null, scheduleFor: base && !duplicate ? start : null,
   }
+}
+/** The WhatsApp and email template names of each message of a meet: { place: { wa, email } }. */
+const namesOf = (ms) => Object.fromEntries(MEET_PLACES.map((p) => [p.key, { wa: meetTemplateName(ms, p.key, 'wa'), email: meetTemplateName(ms, p.key, 'email') }]))
+/** The email subject of an invitation email template (the wizard starts from it; Admin can change it per meet). */
+export const inviteSubjectOf = (name) => lib.byName(name, 'email')?.parts?.email?.subject || lib.byName(MEET_DEFAULT_TEMPLATE.meet_invite_personal, 'email')?.parts?.email?.subject || ''
+const CH_NAME = { wa: 'WhatsApp', email: 'email' }
+/** A draft saved before the Template Library, or before a template was one channel: its template names. */
+export function ensureDraftMessages(d) {
+  const ms = d?.messages; if (!ms) return d
+  if (!ms.names) ms.names = namesOf({ ...ms, templates: ms.copies || ms.templates })
+  for (const p of MEET_PLACES) { const n = ms.names[p.key]; if (!n || typeof n === 'string') ms.names[p.key] = { wa: n || meetTemplateName(ms, p.key, 'wa'), email: n || meetTemplateName(ms, p.key, 'email') } }
+  if (!ms.values) ms.values = {}
+  if (!ms.valuesEmail) ms.valuesEmail = JSON.parse(JSON.stringify(ms.values)) // one set for both before 24 Dec 2026
+  if (!ms.copies) ms.copies = {}
+  return d
+}
+/**
+ * The messages a meet keeps (§7, DECISION-TV-02): for each message its template's copy (text and typed fields) and the
+ * values typed for it; the old name fields stay for the meeting service and older screens.
+ */
+export function meetMessagesOf(dm) {
+  const names = dm.names || namesOf(dm)
+  const templates = {}; const values = {}; const valuesEmail = {}
+  for (const p of MEET_PLACES) {
+    const n = typeof names[p.key] === 'string' ? { wa: names[p.key], email: names[p.key] } : names[p.key] || {}
+    templates[p.key] = {}
+    for (const ch of MEET_CHANNELS) {
+      const t = lib.byName(n[ch], ch)
+      // the meet's own copy of a template this website doesn't have (made in the other website, or turned off since)
+      const kept = [dm.copies, dm.templates].map((x) => meetTemplateOf({ templates: x }, p.key, { vars: () => [], byName: () => null }, ch)?.t).find((x) => x?.name === n[ch])
+      const copy = t ? meetCopyOf(t, lib.vars()) : kept ? { id: kept.id, name: kept.name, label: kept.label, version: kept.version, channel: ch, parts: kept.parts, fields: kept.fields || [] } : null
+      if (copy) templates[p.key][ch] = copy
+    }
+    // each channel's values: only the keys its template uses, the typed ones and the meet values changed for this message
+    // (all but the ones only DMS fills; 25 Dec 2026)
+    const keep = (ch, v) => { const c = templates[p.key][ch]; const keys = c ? templateKeys({ parts: c.parts }).filter((k) => !DMS_ONLY_KEYS.has(k)) : []; return Object.fromEntries(keys.filter((k) => String(v?.[k] ?? '').trim()).map((k) => [k, String(v[k])])) }
+    values[p.key] = keep('wa', dm.values?.[p.key]); valuesEmail[p.key] = keep('email', dm.valuesEmail?.[p.key] || dm.values?.[p.key])
+  }
+  const { names: _n, copies: _c, templates: _t, values: _v, valuesEmail: _ve, ...rest } = dm
+  const waOf = (place) => (typeof names[place] === 'string' ? names[place] : names[place]?.wa)
+  return { ...JSON.parse(JSON.stringify(rest)), templates, values, valuesEmail, waTemplatePersonal: waOf('meet_invite_personal'), waTemplateCommon: waOf('meet_invite_common'), waTemplateLive: waOf('meet_live') }
+}
+/** The values a meet message still needs (§5.5): { place: 'Fill in …' }. */
+export function draftMessageProblems(d) {
+  const ms = meetMessagesOf(d.messages); const out = {}
+  for (const p of MEET_PLACES) {
+    for (const ch of MEET_CHANNELS) {
+      const x = meetTemplateOf(ms, p.key, lib, ch)
+      if (!x) { out[p.key] = `Pick the ${CH_NAME[ch]} template.`; break }
+      const wrong = Object.values(lib.problems(x.t, x.values))[0] || ''
+      if (wrong) { out[p.key] = wrong; break }
+    }
+  }
+  return out
 }
 /** The meet a draft describes (what the meeting service receives). */
 export function draftToMeet(d) {
@@ -199,7 +260,7 @@ export function draftToMeet(d) {
   return {
     type: d.type, topic: String(d.topic || '').trim(), start, duration: Number(d.duration), hostedBy: String(d.hostedBy || '').trim(), speakers: String(d.speakers || '').trim(), agenda: String(d.agenda || '').trim(),
     audience: d.audience, whoCanInvite: { mode: w.mode, teams: w.mode === 'teams' ? [...w.teams] : [], people: w.mode === 'people' ? [...w.people] : [] }, registrationClosesAt: closes, allowCommonLink: COMMON_LINK && !!d.allowCommonLink,
-    messages: JSON.parse(JSON.stringify(d.messages)), schedule: JSON.parse(JSON.stringify(d.schedule || [])),
+    messages: meetMessagesOf(d.messages), schedule: JSON.parse(JSON.stringify(d.schedule || [])),
   }
 }
 /** Fills (or moves) the draft's schedule for its date: a new date gets the defaults, or the items move with it (Addendum B). */
@@ -629,7 +690,31 @@ export async function cancelMeetingEvent(e, reason) {
 // ---------------------------------------------------------------- sending links (§4.2, §4.3, §5.4)
 /** The invitation template for a person's link (§5.1). */
 export const inviteTemplate = (inv) => (inv?.linkType === 'common' ? 'bulk_meet_invite_common' : 'bulk_meet_invite_personal')
-const tplOf = (name, channel) => (bulkTemplate(name) ? { name, ...bulkTemplate(name) } : null) || (channel === 'email' ? db().emailTemplates.find((t) => t.name === name && t.enabled) || EMAIL_TEMPLATES.find((t) => t.name === name) : WA_TEMPLATES.find((t) => t.name === name))
+/**
+ * A 1-Many Meet message for one person (docs/TEMPLATES_AND_VARIABLES.md §7): `kind` is the message (bulk_meet_today: the
+ * reminder, …); the meet's own template for it is filled by renderTemplate with the meet's values, the person's link and
+ * the client's name. A message has a WhatsApp template and an email template (one channel each). Returns { ok, error,
+ * wa, subject, email, waOk, waError, emailOk, emailError, vars, template, label, storedWa, storedEmail, waTemplate } or null.
+ */
+export function meetMessage(kind, meet, { link, client = null, memberKey = null, now = Date.now() } = {}) {
+  const place = placeOfMeetName(kind); if (!place || !meet) return null
+  const xw = meetTemplateOf(meet.messages, place, lib, 'wa'); const xe = meetTemplateOf(meet.messages, place, lib, 'email')
+  if (!xw && !xe) return null
+  const context = { ...(client ? clientContext(client, memberKey) : {}), ...bulkVars(meet, { link, now }) }
+  const subject = place.startsWith('meet_invite') && meet.messages?.email?.subject ? meet.messages.email.subject : null
+  const one = (x, ch) => (x ? renderTemplate(x.t, ch, { context, values: x.values, vars: x.vars, place, subject }) : { ok: false, error: `This message has no ${CH_NAME[ch]} template.`, text: '', subject: '' })
+  const wa = one(xw, 'wa'); const em = one(xe, 'email')
+  const storedOf = (x) => (x ? { templateName: x.t.name, templateId: x.t.id || null, templateVersion: x.t.version || 1, values: { ...x.values } } : {})
+  const main = (xw || xe).t
+  return { ok: wa.ok && em.ok, error: wa.error || em.error, wa: wa.text, subject: em.subject, email: em.text, waOk: wa.ok, waError: wa.error, emailOk: em.ok, emailError: em.error,
+    vars: context, template: main.name, label: main.label || main.name, storedWa: storedOf(xw), storedEmail: storedOf(xe), waTemplate: wa.wa }
+}
+/** The 1-1 meeting templates (one_meeting_link / instant_meeting) on a channel. */
+export const oneLinkTemplates = (place = 'one_meeting_link', ch = null) => lib.forPlace(place, ch)
+/** A template of the library by name and channel, or a 1-Many Meet message kind. */
+const tplOf = (name, ch) => (placeOfMeetName(name) ? { name, kind: 'bulk' } : (() => { const t = lib.byName(name, ch); return t && kindOf(t) === 'one' ? t : null })())
+/** template: a name, or { wa, email } (the 1-1 form picks one template per channel). */
+const nameFor = (template, ch) => (template && typeof template === 'object' ? template[ch] : template) || ''
 const sentWith = (pred) => [...db().wa.filter(pred).map((m) => ({ ...m, channel: 'WhatsApp' })), ...db().emails.filter(pred).map((m) => ({ ...m, channel: 'Email' }))]
 /** "Link sent" for one invitation, from the messages that carried its link. */
 export const inviteLinkSent = (inv) => linkSentOf(sentWith((m) => m.meetInviteId === inv.id))
@@ -649,9 +734,10 @@ const liveOneToOne = (c) => db().events.filter((e) => e.clientId === c.id && !e.
  * Everything needed to send a meeting template to one person, or why it cannot be sent (§4.3):
  * { ok, block, vars, text, subject, meta }. `inviteId` / `eventId` pin a specific invitation or meeting.
  */
-export function meetingTemplateFor({ client, template, memberKey, inviteId = null, eventId = null, channel = 'wa' }) {
+export function meetingTemplateFor({ client, template, memberKey, inviteId = null, eventId = null, channel = 'wa', values = {} }) {
   const m = memberOf(client, memberKey)
   if (!m) return { ok: false, block: 'Choose the person this link is for.' }
+  template = nameFor(template, channel)
   const t = tplOf(template, channel); if (!t) return { ok: false, block: 'This template is not available.' }
   if (template.startsWith('bulk_meet')) {
     const all = bulkTemplatesFor(client, m.key)
@@ -659,16 +745,21 @@ export function meetingTemplateFor({ client, template, memberKey, inviteId = nul
     if (!pick) return { ok: false, block: m.noMeetInvites ? "This person doesn't want meet invitations." : template.startsWith('bulk_meet_invite') ? 'Invite this person to the 1-Many Meet first.' : 'This message is not available for this person now.' } // copy: docs/COPY_FOR_APPROVAL.md
     if (!pick.ok) return { ok: false, block: pick.block, needsRegistration: !!pick.needsRegistration, meet: pick.meet }
     const inv = pick.inv; const meet = pick.meet; const name = pick.name
-    const msg = bulkMessage(name, meet, { link: inv.joinLink })
+    const msg = meetMessage(name, meet, { link: inv.joinLink, client, memberKey: m.key })
+    if (!msg) return { ok: false, block: 'This message is not available.' }
+    if (!(channel === 'email' ? msg.emailOk : msg.waOk)) return { ok: false, block: channel === 'email' ? msg.emailError : msg.waError }
     const ics = channel === 'email' && ['bulk_meet_invite_personal', 'bulk_meet_invite_common', 'bulk_meet_time_changed'].includes(name) ? icsOf(meet, inv.joinLink) : null
     const auto = autoSentOf(client.id, m.key, name)
-    return { ok: true, vars: msg.vars, template: name, text: channel === 'email' ? msg.email : msg.wa, subject: msg.subject, invite: inv, meet, meta: { meetInviteId: inv.id, meetId: meet.meetId }, ics, autoSentAt: auto?.at || null }
+    return { ok: true, vars: msg.vars, template: name, label: msg.label, text: channel === 'email' ? msg.email : msg.wa, subject: msg.subject, invite: inv, meet, meta: { meetInviteId: inv.id, meetId: meet.meetId, ...(channel === 'wa' ? { ...msg.storedWa, waTemplate: msg.waTemplate } : msg.storedEmail) }, ics, autoSentAt: auto?.at || null }
   }
-  if (template === 'instant_meeting') {
+  if (t.kind !== 'bulk') { // a 1-1 meeting link template of the library (instant_meeting and any other made for it)
     const e = eventId ? db().events.find((x) => x.id === eventId && !x.cancelled && x.clientId === client.id) : liveOneToOne(client)
     if (!e || !e.meeting?.meetLink || e.end <= Date.now()) return { ok: false, block: 'Create a 1-1 meeting for this client first.' } // copy: docs/COPY_FOR_APPROVAL.md
-    const vars = { client_name: fullName(m), meeting_link: e.meeting.meetLink, meeting_date: meetDate(e.start), meeting_time: meetTime(e.start), is_name: uname(e.createdBy) }
-    return { ok: true, vars, text: fillTemplate(t.body, vars), subject: t.subject ? fillTemplate(t.subject, vars) : null, event: e, meta: { meetEventId: e.id } }
+    if (!lib.pickableIn(t, 'one_meeting_link') && !lib.pickableIn(t, 'instant_meeting')) return { ok: false, block: lib.notPickable(t, 'one_meeting_link') }
+    const vars = { ...clientContext(client, m.key), meeting_link: e.meeting.meetLink, meeting_date: meetDate(e.start), meeting_time: meetTime(e.start), is_name: uname(e.createdBy) }
+    const out = renderTemplate(t, channel, { context: vars, values, vars: lib.vars(), place: 'one_meeting_link' })
+    if (!out.ok) return { ok: false, block: out.error }
+    return { ok: true, vars, template: t.name, label: t.label, text: out.text, subject: out.subject, event: e, meta: { meetEventId: e.id, templateName: t.name, templateId: t.id, templateVersion: t.version || 1, values: { ...values }, ...(channel === 'wa' ? { waTemplate: out.wa } : {}) } }
   }
   return { ok: false, block: 'Not a meeting template.' }
 }
@@ -866,7 +957,7 @@ function sendMeetNotice(m, template, notice) {
       if (!c || !person || person.noMeetInvites) { out.skipped++; continue }
       if (notice.channels.includes('wa')) sendAuto(m, inv, template, ['wa'], template, out)
       const own = contactsOf(c, inv.memberKey)
-      if (notice.channels.includes('email') && own.email) { const r = sendSystemMessage(c, { channel: 'email', to: own.email, template, subject: notice.subject || bulkMessage(template, m).subject, body: notice.body, meta: { meetId: m.meetId, meetInviteId: inv.id, meetMemberKey: inv.memberKey, scheduleItemId: template, auto: true } }); r.skipped ? out.skipped++ : r.failed ? out.failed++ : out.sent++ }
+      if (notice.channels.includes('email') && own.email) { const r = sendSystemMessage(c, { channel: 'email', to: own.email, template, subject: notice.subject || meetMessage(template, m, { client: c, memberKey: inv.memberKey })?.subject || '', body: notice.body, meta: { meetId: m.meetId, meetInviteId: inv.id, meetMemberKey: inv.memberKey, scheduleItemId: template, auto: true } }); r.skipped ? out.skipped++ : r.failed ? out.failed++ : out.sent++ }
     } else sendAuto({ ...m, meetCancelled: false }, { ...inv, meetCancelled: false, state: 'active' }, template, notice.channels, template, out)
   }
   return out
@@ -1345,112 +1436,6 @@ export function meetingTodo(users) {
   return rows.filter((r) => r.ids.length)
 }
 
-const INFO = { // the (i) of each card; text listed in docs/COPY_FOR_APPROVAL.md
-  funnel: 'The latest 1-Many Meet in the period: invited people of the people in view. Every number opens the meet\'s People tab with exactly those people.',
-  quality: 'Of the people invited to that meet who attended: share of the actual meeting length (Full / Partial / Brief, Settings → Meetings), late and early by the threshold.',
-  common: 'People sent the common link: Zoom cannot tell who they were, so the IS confirms each one.',
-  one: '1-1 meetings (Google Meet) created by the people in view, starting in the period.',
-  inPerson: 'In-person meetings created by the people in view, starting in the period, whose time has passed.',
-  recordings: 'Meetings in the period that have at least one recording (Zoom, Google Meet or uploaded).',
-  team: 'Each person A–Z with their invited clients over the 1-Many Meets in the period, their 1-1 and in-person meetings. Numbers only, no ranking.',
-}
-/**
- * The dashboard's Meetings section (§13), this website's own figures only (DECISION-MEET-V1-24 (default, confirm)).
- * `users`: the people in view (the dashboard's scope picker). Every number opens exactly its records.
- */
-export function meetingsSection(p, users, { tl = false, outcomeLabel = 'Outcome', money = false } = {}) {
-  const owners = new Set(users); const now = Date.now()
-  const meetsIn = db().meetCache.filter((m) => m.status !== 'cancelled' && m.start >= p.from && m.start < p.to).sort((a, b) => b.start - a.start)
-  // the latest meet of the period that has started; before any has, the next one coming up in the period
-  const started = (m) => m.status === 'live' || m.status === 'ended' || m.start <= now
-  const latest = meetsIn.filter(started).sort((a, b) => (b.actualStart || b.start) - (a.actualStart || a.start))[0] || [...meetsIn].reverse().find((m) => !started(m)) || null
-  const cards = []
-  if (latest) {
-    const facts = meetFacts(latest.meetId, owners); const fun = funnelOf(facts); const q = qualityOf(facts)
-    const ended = latest.status === 'ended'
-    const step = (st) => {
-      const v = fun[st.key]; const wait = !ended && ['attended', 'followedUp', 'outcome'].includes(st.key)
-      return { key: st.key, label: st.key === 'outcome' ? outcomeLabel : st.label, value: wait ? null : v.n, listCount: v.n,
-        sub: wait ? 'after the meet' : st.key === 'invited' ? `${v.split.personal.n} personal · ${v.split.common.n} common` : st.key === 'attended' ? `${v.split.tracked.n} tracked · ${v.split.confirmed.n} by IS` : v.pct == null ? '' : `${v.pct}% of ${st.key === 'followedUp' ? 'attended' : 'invited'}`,
-        drill: wait ? null : invitesDrill(v.ids, `${latest.topic} · ${st.label}`) }
-    }
-    // V3 §9.3: 'Watch recording' next to the meet, for anyone allowed to play it
-    // 9 Dec 2026: the team plays it from the Document Repository once Admin has filed it there; Admin also on the meet page
-    const repoDoc = ended ? latest.recordingDoc : null
-    const playable = ended && isAdmin() && recordingsOf({ meetId: latest.meetId }).some((r) => !r.hidden)
-    const recTo = repoDoc ? { path: '/documents', query: { doc: repoDoc.docId } } : playable ? { path: `/1-many-meets/${latest.meetId}`, query: { tab: 'recording' } } : null
-    cards.push({ key: 'meetFunnel', title: `1-Many Meet: ${latest.topic} (${shortDate(latest.start)})`, kind: 'steps', ratios: false, wide: true, info: INFO.funnel, items: FUNNEL_STEPS.map(step),
-      ...(recTo ? { action: { label: 'Watch recording', icon: 'lucide-play', drill: [{ label: 'Watch recording', count: 1, to: recTo }] } } : {}) })
-    const fq = (key, label, v, extra = {}) => ({ key, label, value: v.n, listCount: v.n, drill: invitesDrill(v.ids, `${latest.topic} · ${label}`), ...extra })
-    cards.push({ key: 'meetQuality', title: 'Attendance quality', kind: 'figures', cols: 3, info: INFO.quality, items: ended ? [
-      { key: 'rate', label: 'Attendance', value: fun.attended.pct ?? 0, fmt: 'pct', sub: `${fun.attended.n} of ${fun.invited.n} invited` },
-      { key: 'avg', label: 'Average attended', value: q.avgMinutes == null ? null : `${q.avgMinutes} min`, fmt: 'text' },
-      fq('full', 'Full', q.full), fq('partial', 'Partial', q.partial), fq('brief', 'Brief', q.brief), fq('late', 'Joined late', q.late), fq('early', 'Left early', q.leftEarly),
-    ] : [{ key: 'wait', label: 'After the meet', value: '—', fmt: 'text', sub: `${meetWhen(latest.start)}` }] })
-    const common = COMMON_LINK ? facts.filter((f) => f.linkType !== 'personal' && f.live) : []
-    const confirmed = common.filter((f) => f.attSource === 'confirmed' && f.attended !== null)
-    if (COMMON_LINK) cards.push({ key: 'meetCommon', title: 'Common link', kind: 'figures', cols: 3, info: INFO.common, items: [
-      fq('cInvited', 'Invited by common link', { n: common.length, ids: common.map((f) => f.id) }),
-      fq('cConfirmed', 'Attendance confirmed', { n: confirmed.length, ids: confirmed.map((f) => f.id) }),
-      fq('cOpen', 'Not confirmed', q.toConfirm, { tone: q.toConfirm.n ? 'amber' : null }),
-    ] })
-  } else cards.push({ key: 'meetFunnel', title: '1-Many Meet', kind: 'list', wide: true, items: [], empty: 'No 1-Many Meet in this period.', info: INFO.funnel })
-
-  // 1-1 meetings
-  const ones = db().events.filter((e) => isOneToOne(e.meeting?.kind) && !e.cancelled && owners.has(e.createdBy) && e.start >= p.from && e.start < p.to)
-  const outcome = (e) => suggestedOutcome(e.meeting.attendance) // from Google Meet: Held / Client didn't join (no outcome is entered)
-  const present = (e, role) => internalPresence(e).some((x) => x.role === role && x.present)
-  const lens = ones.filter((e) => e.meeting.attendance).map((e) => e.meeting.attendance.length)
-  const fe = (key, label, list, extra = {}) => ({ key, label, value: list.length, listCount: list.length, drill: eventsDrill(list.map((e) => e.id), label), ...extra })
-  cards.push({ key: 'meetOne', title: '1-1 meetings', kind: 'figures', cols: 3, info: INFO.one, items: [
-    fe('oScheduled', 'Scheduled', ones), fe('oHeld', 'Held', ones.filter((e) => outcome(e) === 'Held')), fe('oNoShow', "Client didn't join", ones.filter((e) => outcome(e) === "Client didn't join")),
-    fe('oTL', 'With TL present', ones.filter((e) => present(e, 'TL'))), fe('oAdmin', 'With Admin present', ones.filter((e) => present(e, 'Admin'))),
-    { key: 'oLen', label: 'Average length', value: lens.length ? `${Math.round(lens.reduce((t, x) => t + x, 0) / lens.length)} min` : null, fmt: 'text' },
-  ] })
-  // in-person meetings
-  const ip = db().events.filter((e) => (e.meeting?.kind === 'in_person' || e.type === 'In-Person Meeting') && !e.cancelled && owners.has(e.createdBy) && e.start >= p.from && e.start < p.to && e.end <= now)
-  const hasRec = (e) => recordingsOf({ eventId: e.id }).length > 0
-  cards.push({ key: 'meetInPerson', title: 'In-person meetings', kind: 'figures', cols: 3, info: INFO.inPerson, items: [
-    fe('iHeld', 'Done', ip), fe('iRec', 'With recording', ip.filter(hasRec)),
-    fe('iNoRec', 'Without recording', ip.filter((e) => !hasRec(e) && !e.meeting?.noRecording)),
-  ] })
-  // recordings by type
-  const endedMeets = meetsIn.filter((m) => m.status === 'ended')
-  const meetsWithRec = endedMeets.filter((m) => db().meetingRecordings.some((r) => r.meetId === m.meetId && !r.hidden))
-  const onesPast = ones.filter((e) => e.end <= now || e.meeting.attendance)
-  cards.push({ key: 'meetRecordings', title: 'Meetings with a recording', kind: 'figures', cols: 3, info: INFO.recordings, items: [
-    { key: 'rMonthly', label: '1-Many Meets', value: pctOf(meetsWithRec.length, endedMeets.length), fmt: 'pct', sub: `${meetsWithRec.length} of ${endedMeets.length}` },
-    fe('rOne', '1-1 meetings', onesPast.filter(hasRec), { value: pctOf(onesPast.filter(hasRec).length, onesPast.length), fmt: 'pct', sub: `${onesPast.filter(hasRec).length} of ${onesPast.length}` }),
-    fe('rIn', 'In-person meetings', ip.filter(hasRec), { value: pctOf(ip.filter(hasRec).length, ip.length), fmt: 'pct', sub: `${ip.filter(hasRec).length} of ${ip.length}` }),
-  ] })
-  // team (TL+): people A–Z, numbers only
-  if (tl) {
-    const people = db().users.filter((u) => owners.has(u.id) && u.role !== 'Admin' && u.active !== false).sort((a, b) => a.name.localeCompare(b.name))
-    const allFacts = meetsIn.flatMap((m) => meetFacts(m.meetId, owners))
-    const cell = (value, idsList, open, label, extra = {}) => ({ value, listCount: idsList.length, drill: idsList.length ? open(idsList, label) : null, ...extra })
-    const statsFor = (uids) => {
-      const set = new Set(uids); const f = allFacts.filter((x) => set.has(x.owner)); const fun = funnelOf(f); const q = qualityOf(f)
-      const o = ones.filter((e) => set.has(e.createdBy)); const i = ip.filter((e) => set.has(e.createdBy))
-      const rec = [...o.filter((e) => e.end <= now || e.meeting.attendance), ...i]; const withRec = rec.filter(hasRec)
-      return {
-        invited: cell(fun.invited.n, fun.invited.ids, invitesDrill, 'Invited'),
-        sent: cell(fun.linkSent.pct, fun.linkSent.ids, invitesDrill, 'Link sent'),
-        attended: cell(fun.attended.pct, fun.attended.ids, invitesDrill, 'Attended'),
-        avg: { value: q.avgMinutes },
-        followed: cell(fun.followedUp.pct, fun.followedUp.ids, invitesDrill, 'Followed up'),
-        oneHeld: cell(o.filter((e) => outcome(e) === 'Held').length, o.filter((e) => outcome(e) === 'Held').map((e) => e.id), eventsDrill, '1-1 held'),
-        ipHeld: cell(i.length, i.map((e) => e.id), eventsDrill, 'In-person done'),
-        rec: cell(pctOf(withRec.length, rec.length), withRec.map((e) => e.id), eventsDrill, 'With recording'),
-      }
-    }
-    const columns = [['invited', 'Invited'], ['sent', 'Link sent', 'pct'], ['attended', 'Attended', 'pct'], ['avg', 'Avg min'], ['followed', 'Followed up', 'pct'], ['oneHeld', '1-1 held'], ['ipHeld', 'In-person done'], ['rec', 'Recordings', 'pct']]
-      .map(([key, label, fmt]) => ({ key, label, fmt }))
-    cards.push({ key: 'meetTeam', title: 'People', kind: 'table', wide: true, info: INFO.team, columns, rows: people.map((u) => ({ id: u.id, name: u.name, code: u.mhf_id, cells: statsFor([u.id]) })), total: statsFor(people.map((u) => u.id)) })
-  }
-  void money
-  return { key: 'meetings', title: 'Meetings', icon: 'lucide-video', sub: 'This website only · 1-Many Meets, 1-1 and in-person meetings', cards }
-}
-
 // ================================================================ V2 Phase 2: interest, registration, templates, the schedule
 // docs/MEETINGS_V3_REPORT.md. Registrations stay in this website's `meetInvites` (one row per person,
 // the MeetRegistration of §13); since V3 the interest is the group's Bulk Meet event (see below).
@@ -1687,7 +1672,7 @@ export function bulkTemplatesFor(c, memberKey, now = Date.now()) {
     const inv = db().meetInvites.find((i) => i.meetId === meet.meetId && i.clientId === c.id && i.memberKey === memberKey && i.state !== 'cancelled') || null
     const active = inv?.state === 'active'
     const end = meet.actualEnd || meet.start + meet.duration * MIN
-    const add = (name, extra = {}) => out.push({ name, meet, inv, ok: true, block: null, ...extra })
+    const add = (name, extra = {}) => out.push({ name, label: meetTemplateOf(meet.messages, placeOfMeetName(name), lib)?.t.label || name, meet, inv, ok: true, block: null, ...extra })
     if (meet.status === 'cancelled') { if (active && now - (meet.cancelledAt || meet.updatedAt || now) < TPL_DAYS) add('bulk_meet_cancelled'); continue }
     if (meet.status !== 'ended' && now < end) {
       if (meet.status === 'scheduled' && now < meet.start) {
@@ -1727,13 +1712,14 @@ function sendAuto(meet, inv, template, channels, itemId, out) {
   const c = db().clientById(inv.clientId); const person = memberOf(c, inv.memberKey)
   if (!c || !person || inv.state !== 'active' || inv.meetCancelled) return
   if (person.noMeetInvites) { out.skipped++; out.skippedIds.push(inv.id); return }
-  const msg = bulkMessage(template, meet, { link: inv.joinLink })
+  const msg = meetMessage(template, meet, { link: inv.joinLink, client: c, memberKey: inv.memberKey })
+  if (!msg?.ok) { out.failed++; out.failedIds.push(inv.id); return } // the template can't be filled (copy: docs/COPY_FOR_APPROVAL.md)
   const own = contactsOf(c, inv.memberKey)
   const email = own.email || (inv.typedEmail && inv.emailUse === 'thisMeet' ? inv.typedEmail : null)
   const meta = { meetId: meet.meetId, meetInviteId: inv.id, meetMemberKey: inv.memberKey, scheduleItemId: itemId, auto: true }
   let any = false
-  if (channels.includes('wa') && own.numbers[0]) { const r = sendSystemMessage(c, { channel: 'wa', to: own.numbers[0], template, body: msg.wa, meta }); any = true; if (r.skipped) { out.skipped++; out.skippedIds.push(inv.id) } else if (r.failed) { out.failed++; out.failedIds.push(inv.id) } else { out.sent++; out.ids.push(inv.id) } }
-  if (channels.includes('email') && email) { const r = sendSystemMessage(c, { channel: 'email', to: email, template, subject: msg.subject, body: msg.email, meta }); any = true; if (r.skipped) { out.skipped++; out.skippedIds.push(inv.id) } else if (r.failed) { out.failed++; out.failedIds.push(inv.id) } else { out.sent++; out.ids.push(inv.id) } }
+  if (channels.includes('wa') && own.numbers[0]) { const r = sendSystemMessage(c, { channel: 'wa', to: own.numbers[0], template, body: msg.wa, meta: { ...meta, ...msg.storedWa, waTemplate: msg.waTemplate } }); any = true; if (r.skipped) { out.skipped++; out.skippedIds.push(inv.id) } else if (r.failed) { out.failed++; out.failedIds.push(inv.id) } else { out.sent++; out.ids.push(inv.id) } }
+  if (channels.includes('email') && email) { const r = sendSystemMessage(c, { channel: 'email', to: email, template, subject: msg.subject, body: msg.email, meta: { ...meta, ...msg.storedEmail } }); any = true; if (r.skipped) { out.skipped++; out.skippedIds.push(inv.id) } else if (r.failed) { out.failed++; out.failedIds.push(inv.id) } else { out.sent++; out.ids.push(inv.id) } }
   if (!any) { out.skipped++; out.skippedIds.push(inv.id) }
 }
 const newResult = () => ({ sent: 0, failed: 0, skipped: 0, ids: [], failedIds: [], skippedIds: [] })
@@ -2232,7 +2218,7 @@ export function linkTargets({ client, memberKey, eventId }) {
  * Send link on a 1-1 (product owner, 21 Dec 2026): the approved meeting template (instant_meeting) on WhatsApp, email or both,
  * to the number and email picked from the person's own. @returns {{ok, sent: string[], failed: {channel,text}[], firstName, message}}
  */
-export function sendOneToOneLink({ client, memberKey, eventId, wa = null, email = null }) {
+export function sendOneToOneLink({ client, memberKey, eventId, wa = null, email = null, template = 'instant_meeting', values = {}, emailValues = null }) {
   const t = linkTargets({ client, memberKey, eventId })
   if (!t.ok) return { ok: false, sent: [], failed: [], message: t.block }
   if (!wa && !email) return { ok: false, sent: [], failed: [], message: 'Tick WhatsApp or Email.' }
@@ -2245,11 +2231,11 @@ export function sendOneToOneLink({ client, memberKey, eventId, wa = null, email 
     const label = ch === 'wa' ? 'WhatsApp' : 'email'
     if (t.block[ch]) { failed.push({ channel: label, text: t.block[ch] }); continue }
     try {
-      const tpl = meetingTemplateFor({ client, template: 'instant_meeting', memberKey, eventId, channel: ch })
+      const tpl = meetingTemplateFor({ client, template, memberKey, eventId, channel: ch, values: ch === 'email' && emailValues ? emailValues : values })
       if (!tpl.ok) { failed.push({ channel: label, text: tpl.block }); continue }
       const msg = ch === 'wa'
-        ? sendWhatsApp(client, to, { template: 'instant_meeting', body: tpl.text, meta }, 'template', { meetingLink: true })
-        : sendEmail(client, [to], { template: 'instant_meeting', subject: tpl.subject, body: tpl.text, meta }, 'template', { meetingLink: true })
+        ? sendWhatsApp(client, to, { template: tpl.template, body: tpl.text, meta: { ...tpl.meta, ...meta } }, 'template', { meetingLink: true })
+        : sendEmail(client, [to], { template: tpl.template, subject: tpl.subject, body: tpl.text, meta: { ...tpl.meta, ...meta } }, 'template', { meetingLink: true })
       if (msg) trackDelivery(msg, ch)
       sent.push(label)
     } catch (e) { failed.push({ channel: label, text: e.message }) }
@@ -2271,8 +2257,8 @@ export function linkPeople({ client, eventId }) {
   return people.length ? { ok: true, people, link: e.meeting.meetLink } : { ok: false, block: 'Nobody in this meeting can be sent the link.', people: [] }
 }
 /** Sends to several people at once: sends = [{ memberKey, wa, email }]. One result per person. */
-export function sendMeetingLinks({ client, eventId, sends = [] }) {
-  return sends.filter((x) => x.wa || x.email).map((x) => ({ memberKey: x.memberKey, ...sendOneToOneLink({ client, memberKey: x.memberKey, eventId, wa: x.wa || null, email: x.email || null }) }))
+export function sendMeetingLinks({ client, eventId, sends = [], template = 'instant_meeting', values = {}, emailValues = null }) {
+  return sends.filter((x) => x.wa || x.email).map((x) => ({ memberKey: x.memberKey, ...sendOneToOneLink({ client, memberKey: x.memberKey, eventId, wa: x.wa || null, email: x.email || null, template, values, emailValues }) }))
 }
 /** Per person: "Ishaan: WhatsApp read · Omkar: not sent yet" for a 1-1 with several people. */
 export function linkStatusByPerson(e, client) {
@@ -2298,8 +2284,9 @@ export function linkStatusOf(e) {
 export async function sendTestToMe(d, { channel = 'wa', template = 'bulk_meet_invite_personal', linkType = 'personal' } = {}) {
   if (!canManageBulkMeets()) return denied()
   const m = draftAsMeet(d)
-  const msg = bulkMessage(template, m, { link: linkType === 'common' ? m.commonJoinLink : SAMPLE_LINK })
+  const msg = meetMessage(template, m, { link: linkType === 'common' ? m.commonJoinLink : SAMPLE_LINK })
   if (!msg) return fail('BAD_REQUEST', 'This message is not available.')
+  if (!(channel === 'email' ? msg.emailOk : msg.waOk)) return fail('BAD_REQUEST', channel === 'email' ? msg.emailError : msg.waError)
   const me = db().me
   return MC.sendTestMessage({ channel, to: channel === 'email' ? me.email : `${me.name} (WhatsApp)`, subject: channel === 'email' ? msg.subject : '', body: channel === 'email' ? msg.email : msg.wa, template })
 }
@@ -2416,11 +2403,12 @@ export function resendLiveLink(inviteId) {
   if (m?.noMeetInvites) throw new RuleError("This person doesn't want meet invitations.")
   if (!own.numbers.length) throw new RuleError('No WhatsApp number is saved for this person.')
   if (!personCallsSince(inv, meetSince(meet)).some((x) => x.status !== 'Not Connected')) throw new RuleError('Call them first. The link can be sent after a connected call.') // copy: docs/COPY_FOR_APPROVAL.md
-  const template = meet.messages?.waTemplateLive || 'bulk_meet_live_link'
-  const msg = bulkMessage(template, meet, { link: inv.joinLink || meet.commonJoinLink })
+  const template = 'bulk_meet_live_link' // the live reminder: the meet's own template for it (Messages step)
+  const msg = meetMessage(template, meet, { link: inv.joinLink || meet.commonJoinLink, client: c, memberKey: inv.memberKey })
   if (!msg) throw new RuleError('The live reminder template is not available.')
+  if (!msg.waOk) throw new RuleError(msg.waError)
   const to = lastWaNumber(c, own.numbers) || own.numbers[0]
-  sendWhatsApp(c, to, { template, body: msg.wa, meta: { meetInviteId: inv.id, meetId: meet.meetId, meetMemberKey: inv.memberKey, liveLink: true } }, 'template', { meetingLink: true })
+  sendWhatsApp(c, to, { template, body: msg.wa, meta: { meetInviteId: inv.id, meetId: meet.meetId, meetMemberKey: inv.memberKey, liveLink: true, ...msg.storedWa, waTemplate: msg.waTemplate } }, 'template', { meetingLink: true })
   db().addActivity(c.id, 'whatsapp', `resent the join link to ${inv.personName} during the 1-Many Meet`)
   return { to }
 }

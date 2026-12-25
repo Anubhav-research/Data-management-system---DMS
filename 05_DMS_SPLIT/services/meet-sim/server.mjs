@@ -159,9 +159,29 @@ function cleanWho(w) {
   if (mode === 'people' && !out.people.length) throw fail('BAD_REQUEST', 'Choose at least one person.')
   return out
 }
+// Template Library (docs/TEMPLATES_AND_VARIABLES.md §7, DECISION-TV-02): a meet keeps, per message, a copy of its template
+// (text and typed fields) and the values typed for it, so both websites send the same words.
+const MEET_PLACES = ['meet_invite_personal', 'meet_invite_common', 'meet_reminder', 'meet_live', 'meet_time_changed', 'meet_cancelled', 'meet_thank_you', 'meet_missed_you']
+function cleanTemplates(t) {
+  const out = {}
+  for (const p of MEET_PLACES) {
+    const x = t?.[p]; if (!x || typeof x !== 'object' || Array.isArray(x)) continue
+    const s = JSON.stringify(x)
+    if (s.length > 16000) // the WhatsApp and the email copy (24 Dec 2026)
+    throw fail('BAD_REQUEST', 'A message template is too long.')
+    out[p] = JSON.parse(s)
+  }
+  return out
+}
+function cleanValues(v) {
+  const out = {}
+  for (const p of MEET_PLACES) { const x = v?.[p]; if (x && typeof x === 'object' && !Array.isArray(x)) out[p] = Object.fromEntries(Object.entries(x).slice(0, 30).map(([k, val]) => [str(k, 40), String(val ?? '').slice(0, 1500)])) }
+  return out
+}
 function cleanMessages(b) {
   const w = b?.waVars || {}; const e = b?.email || {}
   return {
+    templates: cleanTemplates(b?.templates), values: cleanValues(b?.values), valuesEmail: cleanValues(b?.valuesEmail), // WhatsApp and email values (24 Dec 2026)
     waTemplatePersonal: str(b?.waTemplatePersonal || 'bulk_meet_invite_personal', 60), waTemplateCommon: str(b?.waTemplateCommon || 'bulk_meet_invite_common', 60),
     waTemplateLive: str(b?.waTemplateLive || 'bulk_meet_live_link', 60), // Resend link during the live meet (14 Dec 2026)
     waVars: { topic: str(w.topic, 160), agendaLine: str(w.agendaLine, 160), hostedBy: str(w.hostedBy, 120) },

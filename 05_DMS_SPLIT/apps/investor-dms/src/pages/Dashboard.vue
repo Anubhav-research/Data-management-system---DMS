@@ -63,6 +63,6 @@ onMounted(async () => {
 <template>
   <div class="flex h-full flex-col">
     <PageHeader :crumbs="[{ label: 'Dashboard' }]" />
-    <DashboardShell :filters="f" :sections="dash.sections" :caption="dash.caption" :scope-options="opts" :requests="dash.requests" :show-scope="D.showScope()" :name="db.me?.name?.split(' ')[0]" :insights="dash.insights" accent="i" @change="change" />
+    <DashboardShell :filters="D.withSince(f)" :sections="dash.sections" :caption="dash.caption" :scope-options="opts" :requests="dash.requests" :show-scope="D.showScope()" :name="db.me?.name?.split(' ')[0]" :insights="dash.insights" accent="i" @change="change" />
   </div>
 </template>
