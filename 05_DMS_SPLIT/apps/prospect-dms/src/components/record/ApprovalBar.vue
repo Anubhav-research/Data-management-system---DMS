@@ -28,10 +28,10 @@ const done = computed(() => r.value.chain.filter((s) => s.state === 'Approved' |
 
 // one step of the approval path
 const STEP = {
-  Approved: { dot: 'bg-surface-green-3 text-ink-green-8 ring-surface-green-3', icon: 'lucide-check', line: 'bg-surface-green-3' },
+  Approved: { dot: 'bg-surface-green-3 text-ink-green-8 ring-[color:var(--surface-green-3)]', icon: 'lucide-check', line: 'bg-surface-green-3' },
   Pending: { dot: 'bg-surface-amber-2 text-ink-amber-8 ring-outline-amber-3', icon: '', line: 'bg-surface-gray-3' },
-  Waiting: { dot: 'bg-surface-gray-2 text-ink-gray-6 ring-surface-gray-2', icon: '', line: 'bg-surface-gray-3' },
-  Skipped: { dot: 'bg-surface-gray-2 text-ink-gray-5 ring-surface-gray-2', icon: 'lucide-skip-forward', line: 'bg-surface-gray-3' },
+  Waiting: { dot: 'bg-surface-gray-2 text-ink-gray-6 ring-[color:var(--surface-gray-2)]', icon: '', line: 'bg-surface-gray-3' },
+  Skipped: { dot: 'bg-surface-gray-2 text-ink-gray-5 ring-[color:var(--surface-gray-2)]', icon: 'lucide-skip-forward', line: 'bg-surface-gray-3' },
   Rejected: { dot: 'bg-surface-red-2 text-ink-red-7 ring-outline-red-3', icon: 'lucide-x', line: 'bg-surface-gray-3' },
 }
 function stepNote(s) {

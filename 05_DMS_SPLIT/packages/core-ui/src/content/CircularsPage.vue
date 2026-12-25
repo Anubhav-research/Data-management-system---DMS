@@ -169,7 +169,7 @@ onMounted(async () => { await loadCirculars(); if (route.query.new === '1') { op
     <header class="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b bg-surface-base px-5">
       <nav class="flex h-full items-center gap-5" role="tablist" aria-label="Circulars">
         <button v-for="[v, label, icon] in [['circulars', 'Circulars', 'lucide-megaphone'], ['market', 'Market Update', 'lucide-chart-line']]" :key="v" role="tab" :aria-selected="tab === v"
-          class="-mb-px flex h-full items-center gap-2 border-b-2 text-lg" :class="tab === v ? 'border-ink-gray-9 font-medium text-ink-gray-9' : 'border-transparent text-ink-gray-5 hover:text-ink-gray-8'"
+          class="-mb-px flex h-full items-center gap-2 border-b-2 text-lg" :class="tab === v ? 'border-[color:var(--ink-gray-9)] font-medium text-ink-gray-9' : 'border-transparent text-ink-gray-5 hover:text-ink-gray-8'"
           :data-testid="`circ-tab-${v}`" @click="tab = v">
           <span :class="icon" class="size-4" />{{ label }}
           <span v-if="v === 'circulars' && unread" class="rounded-full bg-surface-red-7 px-1.5 text-xs font-medium leading-5 text-white" data-testid="circ-unread">{{ unread }} new</span>
@@ -181,7 +181,7 @@ onMounted(async () => { await loadCirculars(); if (route.query.new === '1') { op
           <Button v-if="admin" variant="solid" label="New Circular" icon-left="lucide-plus" data-testid="new-circular" @click="newCircular" />
         </template>
         <Button v-else-if="admin" variant="solid" label="New Market Update" icon-left="lucide-plus" data-testid="new-market" @click="newMarket" />
-        <span class="mx-1 h-5 w-px bg-outline-gray-2" />
+        <span class="mx-1 h-5 w-px bg-[color:var(--outline-gray-2)]" />
         <HeaderTools />
       </div>
     </header>
@@ -252,7 +252,7 @@ onMounted(async () => { await loadCirculars(); if (route.query.new === '1') { op
         </section>
 
         <!-- drag to make the list wider or narrower (double-click: back to normal) -->
-        <div class="group relative w-px shrink-0 cursor-col-resize bg-outline-gray-2" role="separator" aria-orientation="vertical" aria-label="Resize the circular list"
+        <div class="group relative w-px shrink-0 cursor-col-resize bg-[color:var(--outline-gray-2)]" role="separator" aria-orientation="vertical" aria-label="Resize the circular list"
           title="Drag to resize · double-click to reset" data-testid="circ-resize" @pointerdown="startResize" @dblclick="setListW(LIST_W)">
           <div class="absolute inset-y-0 -left-1.5 -right-1.5 z-20" />
           <div class="absolute inset-y-0 left-0 w-px transition-colors group-hover:w-[3px] group-hover:-translate-x-px group-hover:bg-surface-blue-6" :class="resizing && 'w-[3px] -translate-x-px bg-surface-blue-6'" />

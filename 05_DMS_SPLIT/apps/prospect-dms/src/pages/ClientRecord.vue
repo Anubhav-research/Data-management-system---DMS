@@ -145,7 +145,7 @@ function bcAdded(r) { addedToast(r, router) } // V2: added, or sent for approval
       <div class="flex min-w-0 flex-1 flex-col">
         <nav class="dms-toolbar-scroll flex h-[46px] shrink-0 items-end gap-6 overflow-x-auto overflow-y-hidden border-b px-5">
           <button v-for="t in tabs" :key="t.value" class="-mb-px whitespace-nowrap border-b-2 pb-2.5 text-base transition"
-            :class="active === t.value ? 'border-ink-gray-9 font-medium text-ink-gray-9' : 'border-transparent text-ink-gray-6 hover:text-ink-gray-8'" @click="active = t.value">
+            :class="active === t.value ? 'border-[color:var(--ink-gray-9)] font-medium text-ink-gray-9' : 'border-transparent text-ink-gray-6 hover:text-ink-gray-8'" @click="active = t.value">
             {{ t.label }}
           </button>
         </nav>

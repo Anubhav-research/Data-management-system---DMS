@@ -237,7 +237,7 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
     <div class="flex items-end justify-between border-b">
       <div class="dms-toolbar-scroll flex gap-5 overflow-x-auto overflow-y-hidden">
         <button v-for="t in personTabs" :key="t.key" class="-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 pb-2 text-base"
-          :class="personIdx === t.i ? 'border-ink-gray-9 font-medium text-ink-gray-9' : 'border-transparent text-ink-gray-6'" @click="personIdx = t.i">
+          :class="personIdx === t.i ? 'border-[color:var(--ink-gray-9)] font-medium text-ink-gray-9' : 'border-transparent text-ink-gray-6'" @click="personIdx = t.i">
           {{ t.label }}<span v-if="t.investor" class="rounded-4 border border-outline-green-3 px-1 text-2xs font-semibold text-ink-green-7">INVESTOR</span><span v-if="t.red" class="size-1.5 rounded-full bg-surface-red-7" title="Part of a pending removal" />
         </button>
       </div>

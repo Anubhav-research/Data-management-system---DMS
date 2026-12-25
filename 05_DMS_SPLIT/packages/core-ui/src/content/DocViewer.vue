@@ -115,11 +115,11 @@ defineExpose({ failed })
     <div v-if="(kind === 'pdf' || kind === 'image') && !failed && !loading" class="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
       <div class="pointer-events-auto flex items-center gap-0.5 rounded-full border bg-surface-base px-1.5 py-1 shadow-lg" data-testid="viewer-tools">
         <span v-if="pageCount > 1" class="px-2 text-sm tabular-nums text-ink-gray-6" data-testid="viewer-page">{{ current }} / {{ pageCount }}</span>
-        <span v-if="pageCount > 1" class="mx-0.5 h-4 w-px bg-outline-gray-2" />
+        <span v-if="pageCount > 1" class="mx-0.5 h-4 w-px bg-[color:var(--outline-gray-2)]" />
         <button class="flex size-8 items-center justify-center rounded-full text-ink-gray-7 hover:bg-surface-gray-2" title="Zoom out (−)" data-testid="zoom-out" @click="zoom(-1)"><span class="lucide-zoom-out size-4" /></button>
         <button class="min-w-[52px] rounded-full px-1 text-sm tabular-nums text-ink-gray-8 hover:bg-surface-gray-2" title="Fit to width (0)" data-testid="zoom-level" @click="toFit">{{ percent }}</button>
         <button class="flex size-8 items-center justify-center rounded-full text-ink-gray-7 hover:bg-surface-gray-2" title="Zoom in (+)" data-testid="zoom-in" @click="zoom(1)"><span class="lucide-zoom-in size-4" /></button>
-        <span class="mx-0.5 h-4 w-px bg-outline-gray-2" />
+        <span class="mx-0.5 h-4 w-px bg-[color:var(--outline-gray-2)]" />
         <button class="flex size-8 items-center justify-center rounded-full hover:bg-surface-gray-2" :class="fit ? 'text-ink-gray-9 bg-surface-gray-2' : 'text-ink-gray-7'" title="Fit to width (0)" @click="toFit"><span class="lucide-move-horizontal size-4" /></button>
         <button class="flex size-8 items-center justify-center rounded-full text-ink-gray-7 hover:bg-surface-gray-2" title="Rotate (R)" data-testid="rotate" @click="rotate"><span class="lucide-rotate-cw size-4" /></button>
       </div>

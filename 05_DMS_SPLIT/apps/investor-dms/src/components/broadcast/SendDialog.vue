@@ -179,7 +179,7 @@ const radio = (on, disabled) => [on ? 'border-outline-gray-4 bg-surface-gray-1' 
           <button type="button" class="flex items-center gap-1.5" :class="step === x.n ? 'font-medium text-ink-gray-9' : 'text-ink-gray-6 hover:text-ink-gray-8'" :aria-current="step === x.n ? 'step' : undefined" :data-testid="`bc-wiz-step-${x.n}`" @click="goTo(x.n)">
             <span class="flex size-5 items-center justify-center rounded-full text-xs" :class="step >= x.n ? 'bg-surface-gray-9 text-white' : 'bg-surface-gray-3 text-ink-gray-6'">{{ step > x.n ? '✓' : x.n }}</span><span>{{ x.label }}<span v-if="x.more" class="hidden sm:inline">{{ x.more }}</span></span>
           </button>
-          <span v-if="i < STEPS.length - 1" class="h-px w-4 bg-outline-gray-3 sm:w-8" aria-hidden="true" />
+          <span v-if="i < STEPS.length - 1" class="h-px w-4 bg-[color:var(--outline-gray-3)] sm:w-8" aria-hidden="true" />
         </li>
       </ol>
     </template>

@@ -96,7 +96,7 @@ function save() {
         </div>
         <div v-else>
           <div class="mb-3 flex gap-1 border-b">
-            <button v-for="p in [['dms', 'CRM (DMS)'], ['tp', 'Transaction Platform'], ['bo', 'BackOffice Platform']]" :key="p[0]" class="-mb-px border-b-2 px-3 pb-2 text-base" :class="platform === p[0] ? 'border-ink-gray-9 font-medium' : 'border-transparent text-ink-gray-6'" @click="platform = p[0]">
+            <button v-for="p in [['dms', 'CRM (DMS)'], ['tp', 'Transaction Platform'], ['bo', 'BackOffice Platform']]" :key="p[0]" class="-mb-px border-b-2 px-3 pb-2 text-base" :class="platform === p[0] ? 'border-[color:var(--ink-gray-9)] font-medium' : 'border-transparent text-ink-gray-6'" @click="platform = p[0]">
               {{ p[1] }}<span v-if="p[0] === 'dms' && f.switches.dms" class="ml-1 inline-block size-1.5 rounded-full bg-surface-blue-7 align-middle" />
             </button>
           </div>

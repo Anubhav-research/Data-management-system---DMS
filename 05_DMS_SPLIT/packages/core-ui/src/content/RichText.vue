@@ -104,7 +104,7 @@ const TOOLS = [['bold', 'lucide-bold', 'Bold'], ['italic', 'lucide-italic', 'Ita
     <div v-show="!disabled && toolbar" class="flex items-center gap-0.5 px-1.5 py-1" :class="!bare && 'border-b'">
       <button v-for="[c, icon, label] in TOOLS" :key="c" type="button" :title="label" class="flex size-7 items-center justify-center rounded text-ink-gray-6 hover:bg-surface-gray-2"
         :class="active[c] && 'bg-surface-gray-3 text-ink-gray-9'" @mousedown.prevent="cmd(c)"><span :class="icon" class="size-4" /></button>
-      <span class="mx-1 h-4 w-px bg-outline-gray-2" />
+      <span class="mx-1 h-4 w-px bg-[color:var(--outline-gray-2)]" />
       <button type="button" title="Link" class="flex size-7 items-center justify-center rounded text-ink-gray-6 hover:bg-surface-gray-2" @mousedown.prevent="link"><span class="lucide-link size-4" /></button>
       <template v-if="images">
         <button type="button" title="Insert picture (or paste one with Ctrl+V)" class="flex size-7 items-center justify-center rounded text-ink-gray-6 hover:bg-surface-gray-2" data-testid="rt-image"

@@ -288,7 +288,7 @@ const teamLine = computed(() => {
 
       <!-- tabs -->
       <nav class="flex gap-5 overflow-x-auto border-b border-outline-gray-1 px-5" role="tablist">
-        <button v-for="t in TABS" :key="t.value" role="tab" :aria-selected="tab === t.value" class="-mb-px whitespace-nowrap border-b-2 py-2.5 text-base" :class="tab === t.value ? 'border-ink-gray-9 font-medium text-ink-gray-9' : 'border-transparent text-ink-gray-6 hover:text-ink-gray-8'" :data-testid="`meet-tab-${t.value}`" @click="tab = t.value">{{ t.label }}</button>
+        <button v-for="t in TABS" :key="t.value" role="tab" :aria-selected="tab === t.value" class="-mb-px whitespace-nowrap border-b-2 py-2.5 text-base" :class="tab === t.value ? 'border-[color:var(--ink-gray-9)] font-medium text-ink-gray-9' : 'border-transparent text-ink-gray-6 hover:text-ink-gray-8'" :data-testid="`meet-tab-${t.value}`" @click="tab = t.value">{{ t.label }}</button>
         <div v-if="role !== 'IS' && tab === 'overview'" class="ml-auto flex items-center py-1.5"><PersonSelect v-model="who" :people="pickerUsers" :users="db.users" :all-label="role === 'Admin' ? 'Everyone' : 'My team (all)'" :me-id="db.sessionUserId" class="w-60" data-testid="meet-picker" /></div>
       </nav>
 

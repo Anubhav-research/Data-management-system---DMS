@@ -196,9 +196,9 @@ const label = 'w-16 shrink-0 text-xs uppercase tracking-wide text-ink-gray-4'
         <div class="rounded-full bg-surface-gray-2 p-3 text-ink-gray-5"><span class="lucide-mail size-6" /></div>
         <p class="text-base text-ink-gray-7">No emails yet</p>
       </div>
-      <ol v-else ref="thread" class="relative space-y-4 before:absolute before:bottom-4 before:left-[15px] before:top-4 before:w-px before:bg-outline-gray-2">
+      <ol v-else ref="thread" class="relative space-y-4 before:absolute before:bottom-4 before:left-[15px] before:top-4 before:w-px before:bg-[color:var(--outline-gray-2)]">
         <li v-for="m in list" :key="m.id" class="relative flex gap-3" data-testid="email-item">
-          <span class="relative z-[1] flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ring-4 ring-surface-base" :class="m.direction === 'Sent' ? 'bg-surface-gray-3 text-ink-gray-7' : 'bg-surface-violet-2 text-ink-violet-7'">{{ initials(who(m).name) }}</span>
+          <span class="relative z-[1] flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ring-4 ring-[color:var(--surface-base)]" :class="m.direction === 'Sent' ? 'bg-surface-gray-3 text-ink-gray-7' : 'bg-surface-violet-2 text-ink-violet-7'">{{ initials(who(m).name) }}</span>
           <article class="min-w-0 flex-1 rounded-8 border bg-surface-base px-4 py-3 shadow-sm">
             <header class="flex items-start justify-between gap-3">
               <div class="min-w-0">
@@ -215,7 +215,7 @@ const label = 'w-16 shrink-0 text-xs uppercase tracking-wide text-ink-gray-4'
               </div>
             </header>
             <div class="mt-1 text-sm text-ink-gray-6">To: <span class="text-ink-gray-8">{{ toOf(m).join(', ') }}</span><template v-if="m.cc?.length"> · CC: <span class="text-ink-gray-8">{{ m.cc.join(', ') }}</span></template></div>
-            <div class="my-2.5 h-px bg-outline-gray-1" />
+            <div class="my-2.5 h-px bg-[color:var(--outline-gray-1)]" />
             <div class="dms-rich dms-email prose prose-sm max-w-none text-base text-ink-gray-8" v-html="bodyHtml(m)" />
             <div v-if="m.docs?.length" class="mt-3 flex flex-wrap gap-2">
               <button v-for="d in m.docs" :key="d.docId" type="button" class="flex max-w-xs items-center gap-2 rounded-6 border px-2 py-1.5 text-left hover:bg-surface-gray-1" @click="openDoc(d)">

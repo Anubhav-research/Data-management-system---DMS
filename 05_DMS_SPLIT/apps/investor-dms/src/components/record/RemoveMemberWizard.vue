@@ -46,7 +46,7 @@ const steps = ['Select members', 'Group & destination', 'Review']
         <p class="mt-1 text-sm text-ink-gray-6">Choose what should happen to the selected members after they leave this group.</p>
         <div class="mt-3 flex items-center gap-2 text-sm">
           <template v-for="(s, i) in steps" :key="s">
-            <span v-if="i" class="h-px w-6 bg-outline-gray-2" />
+            <span v-if="i" class="h-px w-6 bg-[color:var(--outline-gray-2)]" />
             <span class="flex items-center gap-1.5" :class="step === i + 1 ? 'font-medium text-ink-gray-9' : 'text-ink-gray-5'">
               <span class="flex size-5 items-center justify-center rounded-full text-2xs" :class="step > i + 1 ? 'bg-surface-green-7 text-white' : step === i + 1 ? 'bg-surface-gray-9 text-white' : 'bg-surface-gray-3'">
                 <span v-if="step > i + 1" class="lucide-check size-3" /><template v-else>{{ i + 1 }}</template>

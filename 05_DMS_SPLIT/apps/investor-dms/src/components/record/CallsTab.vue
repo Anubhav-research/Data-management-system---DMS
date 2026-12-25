@@ -64,8 +64,8 @@ const details = ref({ open: false, call: null })
             <div class="flex items-center justify-between">
               <div class="text-base font-medium">{{ callTitle(c) }}</div>
               <div class="flex -space-x-1.5" @click.stop>
-                <PersonTip :user-id="caller.userId" :name="caller.label"><Avatar :label="caller.label" size="sm" class="ring-2 ring-surface-base" /></PersonTip>
-                <PersonTip :user-id="receiver.userId" :name="receiver.label"><Avatar :label="receiver.label" size="sm" class="ring-2 ring-surface-base" /></PersonTip>
+                <PersonTip :user-id="caller.userId" :name="caller.label"><Avatar :label="caller.label" size="sm" class="ring-2 ring-[color:var(--surface-base)]" /></PersonTip>
+                <PersonTip :user-id="receiver.userId" :name="receiver.label"><Avatar :label="receiver.label" size="sm" class="ring-2 ring-[color:var(--surface-base)]" /></PersonTip>
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-2">

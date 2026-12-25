@@ -178,7 +178,7 @@ const audTone = { B2C: 'bg-surface-blue-1 text-ink-blue-7', B2B: 'bg-surface-vio
         <Button variant="solid" label="Upload" icon-left="lucide-upload" data-testid="upload" @click="pickFiles" />
         <input ref="fileInput" type="file" multiple class="hidden" data-testid="upload-input" @change="startUpload($event.target.files); $event.target.value = ''" />
         <input ref="replaceInput" type="file" class="hidden" data-testid="replace-input" @change="doReplace($event.target.files[0]); $event.target.value = ''" />
-        <span class="mx-1 h-5 w-px bg-outline-gray-2" />
+        <span class="mx-1 h-5 w-px bg-[color:var(--outline-gray-2)]" />
         <HeaderTools />
       </div>
       <HeaderTools v-if="!admin" />
@@ -206,7 +206,7 @@ const audTone = { B2C: 'bg-surface-blue-1 text-ink-blue-7', B2B: 'bg-surface-vio
         <button class="flex h-8 w-full items-center gap-2 rounded-4 px-2 text-base" :class="current === RECENT && !searching ? 'bg-surface-base font-medium text-ink-gray-9 shadow-sm' : 'text-ink-gray-7 hover:bg-surface-gray-2'" data-testid="tree-recent" @click="openFolder(RECENT)">
           <span class="lucide-clock size-4" /><span class="flex-1 text-left">Recently added</span><span class="text-xs text-ink-gray-5">{{ recentCount }}</span>
         </button>
-        <div class="my-2 h-px bg-outline-gray-1" />
+        <div class="my-2 h-px bg-[color:var(--outline-gray-1)]" />
         <div v-for="r in treeRows" :key="r.f.id" class="group flex h-8 items-center rounded-4 pr-1"
           :class="current === r.f.id && !searching ? 'bg-surface-base font-medium text-ink-gray-9 shadow-sm' : 'text-ink-gray-7 hover:bg-surface-gray-2'" :style="{ paddingLeft: `${4 + r.depth * 14}px` }">
           <button class="flex size-5 shrink-0 items-center justify-center text-ink-gray-5" :class="!r.hasKids && 'invisible'" @click="toggle(r.f.id)"><span :class="r.open ? 'lucide-chevron-down' : 'lucide-chevron-right'" class="size-3.5" /></button>

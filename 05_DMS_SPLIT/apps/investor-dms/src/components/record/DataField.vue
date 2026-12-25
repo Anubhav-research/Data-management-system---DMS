@@ -19,7 +19,7 @@ const handle = computed(() => (props.field.type === 'url' ? socialHandle(props.f
   <div>
     <label v-if="!compact" class="mb-1 flex items-center gap-1.5 text-sm text-ink-gray-6"><SocialIcon v-if="field.type === 'url'" :platform="field.platform" class="size-3.5 text-ink-gray-5" />{{ field.label }}<span v-if="field.required" class="text-ink-red-5"> *</span></label>
     <template v-if="field.type === 'url'">
-      <a v-if="disabled && model" :href="model" target="_blank" rel="noopener noreferrer" class="flex h-[34px] items-center gap-1 text-base text-ink-gray-9 underline decoration-outline-gray-3 underline-offset-2 hover:decoration-ink-gray-6" :data-testid="`social-link-${field.platform}`">{{ handle || model }}<span class="lucide-external-link size-3.5 text-ink-gray-5" /></a>
+      <a v-if="disabled && model" :href="model" target="_blank" rel="noopener noreferrer" class="flex h-[34px] items-center gap-1 text-base text-ink-gray-9 underline decoration-[color:var(--outline-gray-3)] underline-offset-2 hover:decoration-[color:var(--ink-gray-6)]" :data-testid="`social-link-${field.platform}`">{{ handle || model }}<span class="lucide-external-link size-3.5 text-ink-gray-5" /></a>
       <p v-else-if="disabled" class="flex h-[34px] items-center text-base text-ink-gray-4">—</p>
       <div v-else class="relative">
         <input v-model="model" inputmode="url" autocomplete="off" spellcheck="false" :placeholder="field.placeholder" :class="[cls, handle && 'pr-8']" :data-testid="`social-${field.platform}`" />

@@ -51,7 +51,7 @@ function remove() {
     <div v-if="saved" class="flex min-h-[34px] items-center gap-1 rounded-4 border border-outline-gray-2 bg-surface-gray-1 py-1 pl-2.5 pr-1 text-base" :title="addedText" data-testid="ref-chip">
       <span class="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5">
         <span class="whitespace-nowrap tabular text-ink-gray-8" data-testid="ref-id">{{ saved.clientId }}</span>
-        <router-link v-if="view?.visible" :to="{ path: `/record/${view.recordId}`, query: { tab: 'data', person: view.memberKey } }" class="break-words font-medium text-ink-gray-9 underline decoration-outline-gray-3 underline-offset-2 hover:decoration-ink-gray-6" data-testid="ref-name">{{ view.name }}</router-link>
+        <router-link v-if="view?.visible" :to="{ path: `/record/${view.recordId}`, query: { tab: 'data', person: view.memberKey } }" class="break-words font-medium text-ink-gray-9 underline decoration-[color:var(--outline-gray-3)] underline-offset-2 hover:decoration-[color:var(--ink-gray-6)]" data-testid="ref-name">{{ view.name }}</router-link>
         <span v-else class="text-ink-gray-6" data-testid="ref-hidden">Not one of your clients</span>
       </span>
       <button v-if="!locked" type="button" class="flex size-6 shrink-0 items-center justify-center rounded-4 text-ink-gray-5 hover:bg-surface-gray-3 hover:text-ink-gray-8" :aria-label="`Remove reference ${saved.clientId}`" data-testid="ref-remove" @click="remove"><span class="lucide-x size-3.5" /></button>

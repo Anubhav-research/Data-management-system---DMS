@@ -49,8 +49,8 @@ const maxOf = (f) => f.max || 60
 const counted = (f) => !isSys(f) && !['date', 'time', 'datetime', 'choice'].includes(f.type)
 const readsAs = (f) => ['date', 'datetime', 'time', 'percent', 'amount', 'number'].includes(f.type)
 const exampleOf = (f) => (f.example ? `e.g. ${['date', 'datetime'].includes(f.type) ? formatValue(f.type, f.example, f.format) : f.example}` : '')
-const inputCls = 'h-8 w-full rounded border border-[--surface-gray-2] bg-surface-gray-2 text-base text-ink-gray-8 placeholder:text-ink-gray-4 hover:border-outline-gray-modals hover:bg-surface-gray-3 focus:border-outline-gray-4 focus:bg-surface-white focus:shadow-sm focus:ring-0 focus-visible:ring-2 focus-visible:ring-outline-gray-3 disabled:cursor-not-allowed disabled:opacity-70'
-const areaCls = 'block w-full resize-y rounded border border-[--surface-gray-2] bg-surface-gray-2 px-2 py-1.5 text-base text-ink-gray-8 placeholder:text-ink-gray-4 hover:border-outline-gray-modals hover:bg-surface-gray-3 focus:border-outline-gray-4 focus:bg-surface-white focus:shadow-sm focus:ring-0'
+const inputCls = 'h-8 w-full rounded border border-[--surface-gray-2] bg-surface-gray-2 text-base text-ink-gray-8 placeholder:text-ink-gray-4 hover:border-outline-gray-3 hover:bg-surface-gray-3 focus:border-outline-gray-4 focus:bg-surface-base focus:shadow-sm focus:ring-0 focus-visible:ring-2 focus-visible:ring-outline-gray-3 disabled:cursor-not-allowed disabled:opacity-70'
+const areaCls = 'block w-full resize-y rounded border border-[--surface-gray-2] bg-surface-gray-2 px-2 py-1.5 text-base text-ink-gray-8 placeholder:text-ink-gray-4 hover:border-outline-gray-3 hover:bg-surface-gray-3 focus:border-outline-gray-4 focus:bg-surface-base focus:shadow-sm focus:ring-0'
 const dtDate = (k) => dateInputOf(val(k).split(/T|,\s*/)[0])
 const dtTime = (k) => timeInputOf(val(k).split(/T|,\s*/)[1] || '')
 const setDt = (k, d, t) => set(k, d || t ? `${d || ''}T${t || ''}` : '')

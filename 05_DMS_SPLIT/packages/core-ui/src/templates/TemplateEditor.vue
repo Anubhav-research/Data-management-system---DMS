@@ -134,7 +134,7 @@ const groups = computed(() => GROUPS.filter((g) => placesOf(g).length))
             <section v-if="!template" data-testid="tpl-channel">
               <div class="mb-1.5 text-xs text-ink-gray-5">Channel <span class="text-ink-red-5">*</span></div>
               <div class="inline-flex rounded-6 bg-surface-gray-2 p-0.5" role="radiogroup" aria-label="Channel">
-                <button v-for="c in CHANNELS" :key="c.key" type="button" role="radio" :aria-checked="f.channel === c.key" class="flex items-center gap-1.5 rounded-4 px-3 py-1 text-base" :class="f.channel === c.key ? 'bg-surface-white text-ink-gray-9 shadow-sm' : 'text-ink-gray-6 hover:text-ink-gray-8'" :data-testid="`tpl-channel-${c.key}`" @click="setChannel(c.key)"><span :class="c.icon" class="size-4" />{{ c.label }}</button>
+                <button v-for="c in CHANNELS" :key="c.key" type="button" role="radio" :aria-checked="f.channel === c.key" class="flex items-center gap-1.5 rounded-4 px-3 py-1 text-base" :class="f.channel === c.key ? 'bg-surface-base text-ink-gray-9 shadow-sm' : 'text-ink-gray-6 hover:text-ink-gray-8'" :data-testid="`tpl-channel-${c.key}`" @click="setChannel(c.key)"><span :class="c.icon" class="size-4" />{{ c.label }}</button>
               </div>
               <p class="mt-1 text-xs text-ink-gray-5">A template is for WhatsApp or for email. A message that goes on both picks one of each.</p>
             </section>
