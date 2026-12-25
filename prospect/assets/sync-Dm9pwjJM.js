@@ -1,0 +1,1 @@
+var e=null;function t(t){e=t}async function n(t,n=3){if(!e)return t();await e.flushNow();for(let r=0;r<n;r++){await e.reload();let n=t();if(await e.flushNow())return n}throw Error(`Others were changing the same data. Nothing was saved. Try again.`)}export{n,t};

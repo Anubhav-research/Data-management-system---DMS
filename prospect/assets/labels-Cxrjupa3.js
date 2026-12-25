@@ -1,0 +1,1 @@
+var e=`1-Many Meet`,t=t=>t===`Bulk Meet`?e:t||``,n=t=>t===`Bulk meet`?e:t||``,r=t=>String(t??``).replace(/\b[Bb]ulk [Mm]eets\b/g,`1-Many Meets`).replace(/\b[Bb]ulk [Mm]eet\b/g,e);export{n,t as r,r as t};
