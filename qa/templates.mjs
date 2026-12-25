@@ -123,7 +123,7 @@ for (const [tag, base] of [['P', P], ['I', I]]) {
     await go(pA, base, '/settings/templates', 2000)
     const rows = await pA.locator('[data-testid=tpl-row]').count()
     const pills = await pA.locator('[data-testid=tpl-row-channel]').evaluateAll((l) => [...new Set(l.map((e) => e.textContent.trim()))])
-    await pA.getByTestId('tpl-search').fill('sip_due'); await sleep(400)
+    await pA.getByTestId('tpl-search').fill('documents_needed'); await sleep(400) // a sample with a WhatsApp and an email version
     const found = await pA.locator('[data-testid=tpl-row]').count()
     await pA.getByTestId('tpl-search').fill(''); await sleep(200)
     await shot(pA, `${tag}_library`)
@@ -138,11 +138,18 @@ for (const [tag, base] of [['P', P], ['I', I]]) {
     const sections = await pA.locator('[data-testid^=tv-section-]').count(); const varRows = await pA.locator('[data-testid=tv-row]').count()
     await shot(pA, `${tag}_variables`)
     check(results, `TT-UI-01 ${tag} Settings → Templates`, rows > 20 && pills.includes('WhatsApp') && pills.includes('Email') && found >= 2 && chooser === 1 && emailForm === 1 && waForm === 0 && sections >= 2 && varRows > 20,
-      `${rows} rows (${pills.join(', ')}); "sip_due" finds ${found} (its WhatsApp and email); new template: channel first ${chooser === 1}, email form ${emailForm === 1}, no WhatsApp form ${waForm === 0}; Variables: ${sections} sections, ${varRows} variables`)
+      `${rows} rows (${pills.join(', ')}); "documents_needed" finds ${found} (its WhatsApp and email); new template: channel first ${chooser === 1}, email form ${emailForm === 1}, no WhatsApp form ${waForm === 0}; Variables: ${sections} sections, ${varRows} variables`)
+    await pA.keyboard.press('Escape'); await sleep(400)
   }
   // ---- TT-UI-02 Broadcast: a WhatsApp and an Email column, the email twin picked by itself, separate values kept apart
   {
-    const lid = await inPage(pA, (db, S) => S('broadcasts').visibleLists?.()?.[0]?.id || db.broadcastLists?.[0]?.id)
+    const lid = await inPage(pA, (db, S) => {
+      // the demo data has no broadcast list: make one with a few people (as qa/broadcast.mjs does)
+      const B = S('broadcasts'); const have = B.visibleLists().find((l) => !l.deletedAt && B.liveMembers(l.id).length); if (have) return have.id
+      const l = B.createList({ name: 'QA templates list' })
+      B.addPeople(l.id, db.clients.flatMap((c) => c.members.map((m) => ({ clientId: c.id, memberKey: m.key })))) // Pool records are refused, the rest are added
+      return B.liveMembers(l.id).length ? l.id : null
+    })
     if (!lid) check(results, `TT-UI-02 ${tag} Broadcast with separate values`, false, 'no broadcast list in the demo data')
     else {
       await go(pA, base, `/broadcasts/list/${lid}`, 1500)
@@ -194,6 +201,8 @@ for (const [tag, base] of [['P', P], ['I', I]]) {
 {
   const pIS = await openAs(browser, P, ROLES.IS, problems, 'P-IS')
   const cid = await inPage(pIS, (db) => db.clients.find((c) => c.assignedTo === db.sessionUserId && ['Prospect', 'Lead'].includes(c.stage) && c.members?.some((m) => m.contacts?.some((x) => x.is_whatsapp)))?.id)
+  // messaging opens for 12 hours after a Followup call: log one first (as qa/meetings.mjs does)
+  await inPage(pIS, (db, S, c) => { const x = db.clientById(c); db.calls.push({ id: db.nextId('CL'), clientId: c, stageAtCall: x.stage, direction: 'Outbound', mobile: x.members[0].contacts?.[0]?.mobile || '', at: Date.now() - 60000, duration: 140, status: 'Connected', subStatus: 'Followup', madeBy: db.sessionUserId, clientName: x.name || 'QA' }); x.msgWindowUntil = Date.now() + 12 * 3600000 }, cid)
   await go(pIS, P, `/record/${cid}?tab=whatsapp`, 1500)
   await pIS.locator('button', { hasText: 'Send Template' }).click().catch(() => {}); await sleep(500)
   const waTpl = pIS.locator('[data-testid^=wa-tpl-sip_due_reminder]').first()
@@ -202,7 +211,7 @@ for (const [tag, base] of [['P', P], ['I', I]]) {
   if (offered) {
     await waTpl.click(); await sleep(500)
     form = await pIS.getByTestId('wa-fill').count()
-    for (const [k, v] of Object.entries({ sip_amount: '5000', sip_date: '2027-01-05' })) { const el = pIS.getByTestId(`wa-fill-val-${k}`); if (await el.count()) await el.fill(v) }
+    for (const [k, v] of Object.entries({ sip_amount: '5000', sip_date: '2027-01-05', office_phone: '+91 22 6900 1000' })) { const el = pIS.getByTestId(`wa-fill-val-${k}`); if (await el.count()) await el.fill(v) }
     await shot(pIS, 'P_wa_fill')
     await pIS.getByTestId('wa-fill-send').click(); await sleep(800)
     stored = await inPage(pIS, (db, S, c) => { const m = db.wa.filter((w) => w.clientId === c).sort((a, b) => (b.at || 0) - (a.at || 0))[0]; return m ? { template: m.template, id: m.templateId, values: m.values, body: m.body } : null }, cid)

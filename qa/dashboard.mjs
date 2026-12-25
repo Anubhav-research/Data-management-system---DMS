@@ -126,6 +126,7 @@ for (const site of SITES) {
 
   // DB-09 team table: A–Z, no rank column, numeric headers not sortable, totals row = sum of the rows
   {
+    await page.locator(`[data-testid=dash-card-${site.table}] [data-testid=dash-team-row]`).first().waitFor({ timeout: 10000 }).catch(() => {}) // the rows can draw a moment after the totals
     const names = await page.locator(`[data-testid=dash-card-${site.table}] [data-testid=dash-team-row] td:first-child button`).allInnerTexts()
     const heads = await page.locator(`[data-testid=dash-card-${site.table}] thead th`).allInnerTexts()
     const sortable = await page.locator(`[data-testid=dash-card-${site.table}] thead th button`).count()

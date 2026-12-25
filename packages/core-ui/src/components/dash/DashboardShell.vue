@@ -136,7 +136,7 @@ function open(drill, e) {
   // open below the number, or above it when there is no room below (a number near the bottom of the screen)
   const h = 36 + list.length * 34
   const y = !r ? 200 : r.bottom + 4 + h <= window.innerHeight ? r.bottom + 4 : Math.max(8, r.top - 4 - h)
-  menu.value = { open: true, items: list, x: r ? Math.max(8, Math.min(r.left, window.innerWidth - 240)) : 200, y }
+  menu.value = { open: true, items: list, x: r ? Math.max(8, Math.min(r.left, window.innerWidth - 240)) : 200, y, top: scroller.value?.scrollTop || 0 }
 }
 /** A place in this website (router location) or in the other website ({ href }: opens in a new tab, where that
  *  website's own sign-in and access rules apply). */
@@ -200,9 +200,11 @@ onBeforeUnmount(() => scroller.value?.removeEventListener('scroll', spy))
 // the "Open in" menu is pinned to the screen: close it when the page scrolls or resizes, on Escape, or on a click
 // anywhere outside it (the sidebar and top bar too, not only the dashboard)
 function closeMenu() { if (menu.value.open) menu.value.open = false }
+// a click can nudge the page a few pixels as the number gets focus: only a real scroll closes the menu
+function scrollMenu() { if (menu.value.open && Math.abs((scroller.value?.scrollTop || 0) - (menu.value.top || 0)) > 40) closeMenu() }
 function menuKey(e) { if (e.key === 'Escape') closeMenu() }
-onMounted(() => { scroller.value?.addEventListener('scroll', closeMenu, { passive: true }); window.addEventListener('resize', closeMenu); document.addEventListener('pointerdown', closeMenu); document.addEventListener('keydown', menuKey) })
-onBeforeUnmount(() => { scroller.value?.removeEventListener('scroll', closeMenu); window.removeEventListener('resize', closeMenu); document.removeEventListener('pointerdown', closeMenu); document.removeEventListener('keydown', menuKey) })
+onMounted(() => { scroller.value?.addEventListener('scroll', scrollMenu, { passive: true }); window.addEventListener('resize', closeMenu); document.addEventListener('pointerdown', closeMenu); document.addEventListener('keydown', menuKey) })
+onBeforeUnmount(() => { scroller.value?.removeEventListener('scroll', scrollMenu); window.removeEventListener('resize', closeMenu); document.removeEventListener('pointerdown', closeMenu); document.removeEventListener('keydown', menuKey) })
 watch(() => props.sections.length, () => nextTick(spy))
 function scopeTo(uid) { set({ scope: `user:${uid}` }); document.querySelector('[data-testid=dash-scroll]')?.scrollTo({ top: 0, behavior: 'smooth' }) }
 </script>

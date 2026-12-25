@@ -44,7 +44,7 @@ function findFigure(key) {
   const [card, item] = key.includes('.') ? key.split('.') : [null, key]
   for (const s of dash.value.sections) {
     if (!card && s.kind === 'overview') { const it = [...s.items, ...(s.side?.items || [])].find((x) => x.key === item); if (it) return it }
-    for (const c of s.cards || []) if (c.key === card) { const it = (c.items || []).find((x) => String(x.key) === item || x.label === item); if (it) return it }
+    for (const c of s.cards || []) if (c.key === card) { const it = (c.items || []).find((x) => String(x.key) === item || x.label === item || x.stored === item); if (it) return it } // stored: an outcome as stored ('Bulk meet'), shown as '1-Many Meet'
   }
   return null
 }

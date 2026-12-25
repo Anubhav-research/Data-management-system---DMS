@@ -1618,8 +1618,10 @@ if (PHASE >= 2) {
   await shot(pA, 'v3_15_step2')
   await pA.evaluate(() => window.__qa.flush()) // the draft is saved as Admin works; save now so another page's save cannot win (R5)
   await go(pA, P, '/1-many-meets', 1000) // leave without saving: the draft is kept
+  await pA.locator('[data-testid=meet-create]').waitFor({ timeout: 8000 }).catch(() => {})
+  const left15 = pA.url().replace(/.*#/, '')
   const draft15 = await pA.evaluate(() => window.__qa.db.meetDrafts.find((d) => d.userId === 'u_admin')?.draft || null)
-  await pA.locator('[data-testid=meet-create]').click(); await sleep(1200)
+  await pA.locator('[data-testid=meet-create]').click(); await pA.locator('[data-testid=wizard-messages]').waitFor({ timeout: 8000 }).catch(() => {}); await sleep(400)
   const backAt2 = await pA.locator('[data-testid=wizard-messages]').count()
   const before = ((await api(SIM, 'GET', '/console/state')).data.testInbox || []).length
   await pA.locator('[data-testid=pv-test]').click({ timeout: 10000 }).catch(() => {}); await sleep(1200) // a failure is reported by V3-15, not a stopped run
@@ -1641,8 +1643,8 @@ if (PHASE >= 2) {
   if (askLeave) { await pA.locator('[data-testid=wizard-leave-yes]').click(); await sleep(800) }
   check(results, 'V3-15 wizard', page15 && varW >= 300 && /^= \w{3}, \d{1,2} \w{3}, \d{1,2}:\d{2} (am|pm)$/.test(relReal.trim()) && draft15?.topic === 'QA V3 wizard page' && backAt2 === 1
     && inbox.length === before + 1 && /QA V3 wizard page/.test(inbox[0]?.body || '') && tl[0] && /^Now/.test(tl[0]) && tl.some((l) => /^\w{3}, \d{1,2} \w{3}/.test(l)) && tl.some((l) => /Meet starts/.test(l))
-    && /WhatsApp template approved/.test(checklist) && /Zoom meeting will be created/.test(checklist) && /^Create meet · notify \d+ employees/.test(confirmLabel.trim()) && askLeave && stayed,
-    `full page ${page15}; agenda field ${Math.round(varW)} px wide; relative time "${relReal.trim()}"; draft kept "${draft15?.topic}" and reopened at Step 2 ${backAt2 === 1}; test message in the simulator inbox ${inbox.length - before} ("${(inbox[0]?.body || '').split('\n')[2] || ''}"); timeline: ${tl.slice(0, 4).join(' | ')}; "${confirmLabel.trim()}"; leaving a changed edit asks ${askLeave}`)
+    && /Every message has an approved template/.test(checklist) && /Zoom meeting will be created/.test(checklist) && /^Create meet · notify \d+ employees/.test(confirmLabel.trim()) && askLeave && stayed,
+    `full page ${page15}; agenda field ${Math.round(varW)} px wide; relative time "${relReal.trim()}"; left for ${left15}; draft kept "${draft15?.topic}" and reopened at Step 2 ${backAt2 === 1}; test message in the simulator inbox ${inbox.length - before} ("${(inbox[0]?.body || '').split('\n')[2] || ''}"); timeline: ${tl.slice(0, 4).join(' | ')}; meet starts ${tl.some((l) => /Meet starts/.test(l))}; checklist "${checklist.replace(/\s+/g, ' ').slice(0, 160)}"; "${confirmLabel.trim()}"; leaving a changed edit asks ${askLeave}`)
 
   // ---- V3-16 the meet page: no Settings or People tabs; More holds Duplicate / Send circular / Cancel; numbers open Events → Bulk Meet
   const m16 = await call(pA, 'meetings', 'createBulkMeet', bm('QA V3 meet page', Date.now() + 6 * 86400000, 60))
@@ -2459,7 +2461,7 @@ if (PHASE >= 2) {
     await pIS.locator('[data-testid^=live-row-]').first().waitFor({ timeout: 15000 }).catch(() => {}); await sleep(600)
     const lay3 = await pIS.evaluate(() => {
       const q = (x) => document.querySelector(x); const top = (x) => Math.round(q(x)?.getBoundingClientRect().top ?? -1); const d = document.scrollingElement
-      return { pickerOnTabs: !!q('#events-view-tools [data-testid=bulk-view-meet]'), tabsTop: top('[data-testid=events-view-bulk]'), pickerTop: top('[data-testid=bulk-view-meet]'), listTop: top('[data-testid=live-list]'), barH: Math.round(q('[data-testid=live-topbar]')?.getBoundingClientRect().height ?? 0), untracked: document.querySelectorAll('[data-testid=live-filter-untracked]').length, page: d.scrollHeight - d.clientHeight, vh: innerHeight }
+      return { pickerOnTabs: !!q('#events-view-tools [data-testid=bulk-view-meet]'), tabsTop: top('[data-testid=events-view-1-many]'), pickerTop: top('[data-testid=bulk-view-meet]'), listTop: top('[data-testid=live-list]'), barH: Math.round(q('[data-testid=live-topbar]')?.getBoundingClientRect().height ?? 0), untracked: document.querySelectorAll('[data-testid=live-filter-untracked]').length, page: d.scrollHeight - d.clientHeight, vh: innerHeight }
     })
     await shot(pIS, 'r21_03_live_board')
     check(results, 'R21-03 live board: room for the people', lay3.pickerOnTabs && Math.abs(lay3.pickerTop - lay3.tabsTop) <= 8 && lay3.listTop > 0 && lay3.listTop <= 200 && lay3.barH <= 40 && lay3.untracked === 0 && lay3.page <= 0,
@@ -2502,7 +2504,7 @@ if (PHASE >= 2) {
     const opened5 = await pIS.locator('[data-testid=bulk-event]').isVisible().catch(() => false)
     const reg5 = await pIS.locator('[data-testid^=bulk-register-]').count()
     await pIS.keyboard.press('Escape'); await sleep(400)
-    check(results, 'R21-05 1-Many Meet as an event type', types5.includes('Bulk Meet') && form5 && title5 === 0 && btn5.trim() === 'Add to 1-Many Meet' && !!made5 && opened5 && reg5 >= 1,
+    check(results, 'R21-05 1-Many Meet as an event type', types5.includes('1-Many Meet') && !types5.includes('Bulk Meet') && form5 && title5 === 0 && btn5.trim() === 'Add to 1-Many Meet' && !!made5 && opened5 && reg5 >= 1,
       `types: ${types5.join(', ')}; the form asks only which meet ${form5 && title5 === 0}; button "${btn5.trim()}"; added ${!!made5}; then the family's 1-Many Meet opened ${opened5} with ${reg5} Register button(s)`)
 
     // ---- R21-06 the card says the next step: "Nobody registered yet · Register"
@@ -2579,6 +2581,7 @@ if (PHASE >= 2) {
   await pA.locator('[data-testid=wizard-discard-yes]').click().catch(() => {})
   for (const r of ['/events?view=1-many', '/events', '/calendar', '/call-logs', '/dashboard']) await look(pIS, P, r, 'P-IS')
   for (const r of ['/1-many-meets', '/events?view=1-many', '/calendar']) await look(iA, I, r, 'I-Admin')
+  await go(pIS, P, '/events', 1500) // the 1-Many Meet tab is on Events (the Dashboard has no meetings since 25 Dec 2026)
   const tab = await pIS.evaluate(() => [...document.querySelectorAll('button, a, [role=tab]')].map((b) => b.innerText.trim()).filter((t) => /^1-Many Meet$/.test(t)).length)
   check(results, '1M-01 the name is 1-Many Meet on every screen', seen.length === 0 && tab >= 1, seen.length ? seen.slice(0, 4).join(' | ') : `no "bulk meet" on ${11 + 5 + 3} screens; Events tab "1-Many Meet" ${tab}`)
   // 1M-02: the old addresses open the new ones, keeping the query
@@ -2719,7 +2722,7 @@ if (PHASE >= 2) {
   const btn9 = await pIS.locator('[data-testid=team-join] button').allInnerTexts()
   await pIS.locator('[data-testid=team-join-cohost]').click(); await sleep(900)
   const said9 = await pIS.locator('[data-testid=team-join-said]').innerText().catch(() => '')
-  const pickText9 = await pIS.evaluate(() => { const el = document.querySelector('[data-testid=bulk-view-meet]'); const s = el?.tagName === 'SELECT' ? el : el?.querySelector('select'); return s ? s.options[s.selectedIndex]?.text || '' : '' })
+  const pickText9 = await pIS.evaluate(() => { const el = document.querySelector('[data-testid=bulk-view-meet]'); const s = el?.tagName === 'SELECT' ? el : el?.querySelector('select'); return s ? s.options[s.selectedIndex]?.text || '' : el?.innerText || '' }) // frappe-ui's select is a button now
   const opened9 = opened.length
   const emBtns = await (async () => { await call(pEm, 'meetings', 'refreshMeets'); await go(pEm, P, `/events?view=1-many&meet=${mid}`, 2000); return pEm.locator('[data-testid=team-join] button').allInnerTexts() })()
   await pTL.setViewportSize({ width: 1366, height: 800 }); await call(pTL, 'meetings', 'refreshMeets'); await go(pTL, P, `/events?view=1-many&meet=${mid}`, 2200)
@@ -2733,7 +2736,9 @@ if (PHASE >= 2) {
 
   // 1M-10: during the meet: Join as co-host opens their own link (never the common or host link, never stored); the block says they joined
   const seen10 = []; pIS.on('response', async (r) => { if (/\/meet\//.test(r.url())) { try { seen10.push(await r.text()) } catch { /* body gone */ } } })
-  await sim(`/console/meets/${mid}/start`, { minutesAgo: 2 })
+  // started now: the simulator plays each employee's own joining from the start (the earliest 12 s in), so John has not
+  // joined yet when he presses Join (started 2 minutes ago, he could already be in, depending on the meet number)
+  await sim(`/console/meets/${mid}/start`, { minutesAgo: 0 })
   await call(pIS, 'meetings', 'refreshMeets'); await go(pIS, P, `/events?view=1-many&meet=${mid}`, 2500)
   const st10 = await pIS.locator('[data-testid=team-join]').getAttribute('data-state').catch(() => null)
   const tabP = pIS.context().waitForEvent('page', { timeout: 10000 }).catch(() => null)
@@ -2787,12 +2792,13 @@ if (PHASE >= 2) {
   // 1M-13: phone and dark mode: the block is a full-width line under the meet picker
   await sim(`/console/meets/${inv.meetId}/cancel`, { reason: 'QA tidy-up', notice: { send: false } }).catch(() => {})
   const soon = await call(pA, 'meetings', 'createBulkMeet', bm('QA team phone', Date.now() + 3 * DAY, 60, { allowCommonLink: false, team: [{ mhfId: 'MHF500007', site: 'prospect', canCohost: true }] }))
-  await pIS.setViewportSize({ width: 390, height: 844 }); await call(pIS, 'meetings', 'refreshMeets'); await go(pIS, P, `/events?view=1-many&meet=${soon?.meetId}`, 2200)
-  const ph = await pIS.evaluate(() => { const a = document.querySelector('[data-testid=bulk-view-meet]')?.getBoundingClientRect(); const b = document.querySelector('[data-testid=team-join]')?.getBoundingClientRect(); return a && b ? { below: b.top >= a.bottom - 2, wide: b.width >= window.innerWidth - 48, over: document.documentElement.scrollWidth > window.innerWidth + 1 } : null })
+  // a phone opens the website at phone size: reload after resizing (the sidebar starts collapsed only on a narrow load)
+  await pIS.setViewportSize({ width: 390, height: 844 }); await pIS.reload(); await sleep(1500); await call(pIS, 'meetings', 'refreshMeets'); await go(pIS, P, `/events?view=1-many&meet=${soon?.meetId}`, 2200)
+  const ph = await pIS.evaluate(() => { const a = document.querySelector('[data-testid=bulk-view-meet]')?.getBoundingClientRect(); const b = document.querySelector('[data-testid=team-join]')?.getBoundingClientRect(); return a && b ? { below: b.top >= a.bottom - 2, wide: b.width >= a.width - 4, /* as wide as the picker above it (the phone keeps a 56 px icon rail) */ over: document.documentElement.scrollWidth > window.innerWidth + 1 } : null })
   await shot(pIS, '1m_13_phone_light')
   await pIS.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark')); await sleep(300); await shot(pIS, '1m_13_phone_dark')
   await pIS.evaluate(() => document.documentElement.removeAttribute('data-theme'))
-  await pIS.setViewportSize({ width: 1440, height: 900 })
+  await pIS.setViewportSize({ width: 1440, height: 900 }); await pIS.reload(); await sleep(1500) // back to the desktop layout
   await sim(`/console/meets/${soon?.meetId}/cancel`, { reason: 'QA tidy-up', notice: { send: false } }).catch(() => {})
   check(results, '1M-13 phone: the Join button is full width under the picker', !!ph && ph.below && ph.wide && !ph.over, JSON.stringify(ph))
   // ---------------------------------------------------------------- People picker for 500+ employees (docs/ONE_MANY_MEET_TEAM.md, "People picker")
@@ -3001,11 +3007,11 @@ if (PHASE >= 2) {
     const t19 = { rows: await pA.locator('[data-testid^=team-row-]').count(), all: await txt('[data-testid=team-show-all]'), search: await pA.locator('[data-testid=team-search]').getAttribute('placeholder').catch(() => '') }
     await pA.locator('[data-testid=team-show-all]').click(); await sleep(200); const rowsAll = await pA.locator('[data-testid^=team-row-]').count()
     // at most 10 co-hosts (DECISION-1M-06): after 10, the 11th switch can't be turned on
-    for (let i = 0; i < 10; i++) await pA.locator('[data-testid^=team-cohost-]').nth(i).click()
+    for (let i = 0; i < 10; i++) await pA.locator('[data-testid^=team-cohost-MHF]').nth(i).click()
     await sleep(200)
     const off = (el) => { const b = el.matches('button') ? el : el.querySelector('button'); return !!(b?.disabled || b?.getAttribute('aria-disabled') === 'true' || el.closest('[data-disabled]')) }
-    const max19 = { line: await txt('[data-testid=team-cohost-max]'), eleventhOff: await pA.locator('[data-testid^=team-cohost-]').nth(10).evaluate(off) }
-    await pA.locator('[data-testid^=team-cohost-]').nth(10).click({ force: true }).catch(() => {}); await sleep(200)
+    const max19 = { line: await txt('[data-testid=team-cohost-max]'), eleventhOff: await pA.locator('[data-testid^=team-cohost-MHF]').nth(10).evaluate(off) }
+    await pA.locator('[data-testid^=team-cohost-MHF]').nth(10).click({ force: true }).catch(() => {}); await sleep(200)
     max19.after = await txt('[data-testid=team-count]'); t19.count = max19.after
     await pA.locator('[data-testid=team-show-all]').click(); await sleep(200) // back to the first 5
     await fourShots('1m_19_team_20', toTeam)
@@ -3015,7 +3021,7 @@ if (PHASE >= 2) {
     await api(I_ORIGIN, 'PUT', '/meet/directory', { employees: realI }, hdr('Admin', 'MHF500001'))
     await inPage(pA, async (db, S) => S('meetings').loadDirectory())
     check(results, '1M-19 1,000 employees: search and select-all under 100 ms, only visible rows drawn, smooth scrolling; 20 picked: 5 shown + Show all',
-      put19.data?.count >= 1000 && n19 >= 1000 && perf19.search < 100 && perf19.selectAll < 100 && /^\d+ employees$/.test(perf19.hits) && perf19.selected === `Selected (${n19})` && perf19.drawnMax < 80 && perf19.worst < 100 && perf19.height > 900 * 40 && /Person/.test(perf19.last)
+      put19.data?.count >= 1000 && n19 >= 1000 && perf19.search < 100 && perf19.selectAll < 100 && /^\d+ employees$/.test(perf19.hits) && perf19.selected === `Selected (${n19})` && perf19.drawnMax < 80 && perf19.worst < 100 && perf19.height > 900 * 40 && /MHF\d+/.test(perf19.last) /* a row is drawn at the very bottom (teams sort by name, so it may be a real one) */
       && max19.line === 'Up to 10 co-hosts. Turn one off to choose another.' && max19.eleventhOff && max19.after === '20 employees · 10 can co-host' && t19.rows === 5 && t19.all === 'Show all 20' && t19.search === 'Search the 20' && rowsAll === 20 && rowsQ === 11,
       `listed ${n19}; ${JSON.stringify(perf19)}; team ${JSON.stringify(t19)}; co-host limit ${JSON.stringify(max19)}; Show all → ${rowsAll}; search "Person1" → ${rowsQ}`)
 
