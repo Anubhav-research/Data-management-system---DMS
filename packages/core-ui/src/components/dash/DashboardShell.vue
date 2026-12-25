@@ -197,6 +197,12 @@ function jump(key) {
 }
 onMounted(() => { scroller.value?.addEventListener('scroll', spy, { passive: true }); spy() })
 onBeforeUnmount(() => scroller.value?.removeEventListener('scroll', spy))
+// the "Open in" menu is pinned to the screen: close it when the page scrolls or resizes, on Escape, or on a click
+// anywhere outside it (the sidebar and top bar too, not only the dashboard)
+function closeMenu() { if (menu.value.open) menu.value.open = false }
+function menuKey(e) { if (e.key === 'Escape') closeMenu() }
+onMounted(() => { scroller.value?.addEventListener('scroll', closeMenu, { passive: true }); window.addEventListener('resize', closeMenu); document.addEventListener('pointerdown', closeMenu); document.addEventListener('keydown', menuKey) })
+onBeforeUnmount(() => { scroller.value?.removeEventListener('scroll', closeMenu); window.removeEventListener('resize', closeMenu); document.removeEventListener('pointerdown', closeMenu); document.removeEventListener('keydown', menuKey) })
 watch(() => props.sections.length, () => nextTick(spy))
 function scopeTo(uid) { set({ scope: `user:${uid}` }); document.querySelector('[data-testid=dash-scroll]')?.scrollTo({ top: 0, behavior: 'smooth' }) }
 </script>
@@ -415,10 +421,10 @@ function scopeTo(uid) { set({ scope: `user:${uid}` }); document.querySelector('[
       </template>
     </Dialog>
 
-    <div v-if="menu.open" class="fixed z-50 w-64 rounded-xl border bg-surface-modal p-1.5 shadow-xl" :style="{ left: `${menu.x}px`, top: `${menu.y}px` }" data-testid="dash-drill-menu" @pointerdown.stop>
+    <div v-if="menu.open" class="dash-root dv-pop fixed z-50 w-64 p-1.5" :data-accent="accent" :style="{ left: `${menu.x}px`, top: `${menu.y}px` }" data-testid="dash-drill-menu" @pointerdown.stop>
       <div class="px-2 pb-1 pt-0.5 text-[11px] font-medium uppercase tracking-wide text-ink-gray-5">Open in</div>
       <template v-for="it in menu.items" :key="it.label">
-        <button v-if="it.to" type="button" data-testid="drill-item" class="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-sm text-ink-gray-8 hover:bg-surface-gray-2" @click="go(it.to); menu.open = false"><span class="flex min-w-0 items-center gap-2"><span class="size-2 shrink-0 rounded-full" :style="{ background: it.to.href ? 'var(--viz-i)' : 'var(--viz-accent)' }" /><span class="truncate">{{ it.label }}</span><span v-if="it.to.href" class="lucide-external-link size-3 shrink-0 text-ink-gray-5" /></span><span class="rounded-full bg-surface-gray-2 px-1.5 text-xs font-medium tabular-nums text-ink-gray-7">{{ it.count.toLocaleString('en-IN') }}</span></button>
+        <button v-if="it.to" type="button" data-testid="drill-item" class="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-sm text-ink-gray-8 hover:bg-surface-gray-2" @click="go(it.to); menu.open = false"><span class="flex min-w-0 items-center gap-2"><span class="size-2 shrink-0 rounded-full" :style="{ background: it.to.href ? (accent === 'i' ? 'var(--viz-p)' : 'var(--viz-i)') : 'var(--viz-accent)' }" /><span class="truncate">{{ it.label }}</span><span v-if="it.to.href" class="lucide-external-link size-3 shrink-0 text-ink-gray-5" /></span><span class="rounded-full bg-surface-gray-2 px-1.5 text-xs font-medium tabular-nums text-ink-gray-7">{{ it.count.toLocaleString('en-IN') }}</span></button>
         <div v-else data-testid="drill-item" class="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-sm text-ink-gray-5" :title="it.hint">{{ it.label }}<span class="tabular-nums">{{ it.count }}</span></div>
       </template>
     </div>
