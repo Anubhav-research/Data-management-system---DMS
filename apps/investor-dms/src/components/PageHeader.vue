@@ -18,6 +18,6 @@ const slots = useSlots()
         </span>
       </template>
     </nav>
-    <div class="flex shrink-0 items-center gap-2"><slot name="right" /><template v-if="tools"><span v-if="slots.right" class="mx-1 h-5 w-px bg-outline-gray-2" /><HeaderTools /></template></div>
+    <div class="flex shrink-0 items-center gap-2"><slot name="right" /><template v-if="tools"><span v-if="slots.right" class="mx-1 h-5 w-px bg-[color:var(--outline-gray-2)]" /><HeaderTools /></template></div>
   </header>
 </template>

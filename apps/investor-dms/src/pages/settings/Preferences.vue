@@ -38,8 +38,8 @@ const options = [
           </div>
           <div class="flex items-center justify-between border-t px-3 py-2 text-base text-ink-gray-8">
             {{ o.label }}
-            <span class="flex size-4 items-center justify-center rounded-full border" :class="theme === o.value ? 'border-ink-gray-9' : 'border-outline-gray-3'">
-              <span v-if="theme === o.value" class="size-2 rounded-full bg-ink-gray-9" />
+            <span class="flex size-4 items-center justify-center rounded-full border" :class="theme === o.value ? 'border-[color:var(--ink-gray-9)]' : 'border-outline-gray-3'">
+              <span v-if="theme === o.value" class="size-2 rounded-full bg-[color:var(--ink-gray-9)]" />
             </span>
           </div>
         </button>

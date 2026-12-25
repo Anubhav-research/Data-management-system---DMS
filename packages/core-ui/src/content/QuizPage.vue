@@ -117,7 +117,7 @@ const tile = (x) => (x.format === 'PDF' ? 'bg-surface-red-1 text-ink-red-6' : 'b
     <header class="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b bg-surface-base px-5">
       <nav class="text-lg font-medium text-ink-gray-9">Quiz</nav>
       <div class="flex items-center gap-2">
-        <template v-if="admin"><Button variant="solid" label="New Quiz" icon-left="lucide-plus" data-testid="new-quiz" @click="newQuiz" /><span class="mx-1 h-5 w-px bg-outline-gray-2" /></template>
+        <template v-if="admin"><Button variant="solid" label="New Quiz" icon-left="lucide-plus" data-testid="new-quiz" @click="newQuiz" /><span class="mx-1 h-5 w-px bg-[color:var(--outline-gray-2)]" /></template>
         <HeaderTools />
       </div>
     </header>

@@ -18,7 +18,7 @@ const TOOLS = computed(() => [
         class="relative flex size-8 items-center justify-center rounded-4 text-ink-gray-7 hover:bg-surface-gray-2"
         :class="route.path.startsWith(t.to) && 'bg-surface-gray-3 text-ink-gray-9'">
         <span :class="t.icon" class="size-[18px]" />
-        <span v-if="t.count" class="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-surface-red-7 px-1 text-[10px] font-semibold leading-none text-white ring-2 ring-surface-base" :data-testid="`${t.testid}-badge`">{{ t.count > 99 ? '99+' : t.count }}</span>
+        <span v-if="t.count" class="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-surface-red-7 px-1 text-[10px] font-semibold leading-none text-white ring-2 ring-[color:var(--surface-base)]" :data-testid="`${t.testid}-badge`">{{ t.count > 99 ? '99+' : t.count }}</span>
       </router-link>
     </Tooltip>
   </div>

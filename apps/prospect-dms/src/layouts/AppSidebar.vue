@@ -85,7 +85,7 @@ const userMenu = computed(() => [
     <FindClient :collapsed="collapsed" />
     <nav class="dms-scroll flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
       <template v-for="n in items" :key="n.key">
-        <div v-if="n.divider" class="!my-2 mx-2 h-px bg-outline-gray-2" />
+        <div v-if="n.divider" class="!my-2 mx-2 h-px bg-[color:var(--outline-gray-2)]" />
         <Tooltip :text="n.label" side="right" :disabled="!collapsed">
           <component :is="n.to ? 'router-link' : 'button'" :to="n.to"
             class="flex h-8 w-full items-center gap-2.5 rounded-4 px-2 text-base text-ink-gray-7 hover:bg-surface-alpha-gray-2"

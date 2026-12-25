@@ -24,7 +24,7 @@ function setBefore(r, v) { const n = Math.max(1, Math.floor(Number(v) || 1)); r.
   <div class="flex flex-col gap-2" data-testid="event-notifications">
     <div class="flex h-7 items-center truncate rounded border border-outline-gray-2 px-2 text-base" :class="summary ? 'text-ink-gray-8' : 'text-ink-gray-4'">{{ summary || 'No notifications' }}</div>
     <template v-for="(r, i) in rows" :key="i">
-      <div v-if="i" class="my-1 h-px bg-outline-gray-1" />
+      <div v-if="i" class="my-1 h-px bg-[color:var(--outline-gray-1)]" />
       <div class="flex items-center gap-2">
         <FormControl v-model="r.type" type="select" :options="TYPES" class="flex-1" />
         <Button variant="ghost" icon="lucide-x" :aria-label="`Remove notification ${i + 1}`" @click="remove(i)" />

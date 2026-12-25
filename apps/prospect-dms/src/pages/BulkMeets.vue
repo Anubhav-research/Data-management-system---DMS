@@ -41,7 +41,7 @@ const COLS = [['interested', 'Interested'], ['registered', 'Registered'], ['link
     </PageHeader>
     <p v-if="!manage" class="border-b border-outline-gray-1 bg-surface-gray-1 px-5 py-2 text-sm text-ink-gray-7" data-testid="meets-readonly">1-Many Meets are created in Prospect DMS. Here you see the investor side.</p>
     <nav class="flex gap-5 overflow-x-auto border-b border-outline-gray-1 px-5" role="tablist">
-      <button v-for="t in TABS" :key="t[0]" role="tab" :aria-selected="tab === t[0]" class="-mb-px whitespace-nowrap border-b-2 py-2.5 text-base" :class="tab === t[0] ? 'border-ink-gray-9 font-medium text-ink-gray-9' : 'border-transparent text-ink-gray-6 hover:text-ink-gray-8'" :data-testid="`meets-tab-${t[0]}`" @click="tab = t[0]">{{ t[1] }}</button>
+      <button v-for="t in TABS" :key="t[0]" role="tab" :aria-selected="tab === t[0]" class="-mb-px whitespace-nowrap border-b-2 py-2.5 text-base" :class="tab === t[0] ? 'border-[color:var(--ink-gray-9)] font-medium text-ink-gray-9' : 'border-transparent text-ink-gray-6 hover:text-ink-gray-8'" :data-testid="`meets-tab-${t[0]}`" @click="tab = t[0]">{{ t[1] }}</button>
     </nav>
     <div class="dms-scroll min-h-0 flex-1 overflow-auto px-5 py-4">
       <p v-if="failed" class="mb-3 flex items-center gap-2 rounded-4 bg-surface-amber-1 px-3 py-2 text-sm text-ink-amber-8" role="alert"><span class="min-w-0 flex-1">{{ failed }} Showing the meets as last read.</span><Button size="sm" label="Retry" @click="load" /></p>

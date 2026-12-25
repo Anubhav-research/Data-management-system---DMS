@@ -36,7 +36,7 @@ function onFrameLoad(e) {
         <span v-if="quizzes.admin" class="shrink-0 rounded-full bg-surface-gray-2 px-2.5 py-1 text-xs text-ink-gray-6">Preview · not counted</span>
         <span v-else-if="counted || quiz.mine" class="flex shrink-0 items-center gap-1 rounded-full bg-surface-green-1 px-2.5 py-1 text-xs font-medium text-ink-green-7" data-testid="player-counted"><span class="lucide-check size-3.5" />Attempted</span>
         <Tooltip v-if="quiz.format === 'PDF'" text="Download"><Button variant="ghost" icon="lucide-download" @click="download({ docId: quiz.docId, name: quiz.fileName || `${quiz.title}.pdf` })" /></Tooltip>
-        <span class="mx-1 h-5 w-px bg-outline-gray-2" />
+        <span class="mx-1 h-5 w-px bg-[color:var(--outline-gray-2)]" />
         <Tooltip text="Close (Esc)"><Button variant="ghost" icon="lucide-x" data-testid="player-close" @click="open = false" /></Tooltip>
       </div>
       <iframe v-if="quiz.format === 'HTML'" :src="fileUrl(quiz.docId)" class="min-h-0 w-full flex-1 border-0 bg-white" :title="quiz.title" data-testid="player-frame" @load="onFrameLoad" />

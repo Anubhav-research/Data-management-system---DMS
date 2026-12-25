@@ -302,7 +302,7 @@ const title = computed(() => (made.value ? 'Meet created' : editing.value ? 'Edi
           <button type="button" class="flex items-center gap-1.5" :class="d.step === s.n ? 'font-medium text-ink-gray-9' : 'text-ink-gray-6 hover:text-ink-gray-8'" :aria-current="d.step === s.n ? 'step' : undefined" :data-testid="`wizard-step-${s.n}`" @click="goTo(s.n)">
             <span class="flex size-5 items-center justify-center rounded-full text-xs" :class="d.step >= s.n ? 'bg-surface-gray-9 text-white' : 'bg-surface-gray-3 text-ink-gray-6'">{{ d.step > s.n ? '✓' : s.n }}</span>{{ s.label }}
           </button>
-          <span v-if="i < STEPS.length - 1" class="h-px w-8 bg-outline-gray-3" aria-hidden="true" />
+          <span v-if="i < STEPS.length - 1" class="h-px w-8 bg-[color:var(--outline-gray-3)]" aria-hidden="true" />
         </li>
       </ol>
 
@@ -408,7 +408,7 @@ const title = computed(() => (made.value ? 'Meet created' : editing.value ? 'Edi
                   </div>
                   <div v-if="usesIntro">
                     <label class="mb-1 block text-xs text-ink-gray-5" for="bm-email-intro">Opening paragraph</label>
-                    <textarea id="bm-email-intro" v-model="d.messages.email.intro" rows="3" class="block w-full resize-y rounded border border-[--surface-gray-2] bg-surface-gray-2 px-2 py-1.5 text-base text-ink-gray-9 focus:border-outline-gray-4 focus:bg-surface-white focus:ring-0" data-testid="bm-email-intro" @focus="focusField = 'intro'" />
+                    <textarea id="bm-email-intro" v-model="d.messages.email.intro" rows="3" class="block w-full resize-y rounded border border-[--surface-gray-2] bg-surface-gray-2 px-2 py-1.5 text-base text-ink-gray-9 focus:border-outline-gray-4 focus:bg-surface-base focus:ring-0" data-testid="bm-email-intro" @focus="focusField = 'intro'" />
                     <div class="mt-1 flex flex-wrap items-center gap-1 text-xs text-ink-gray-6">Insert:
                       <button v-for="v in [['topic', 'topic'], ['meet_date', 'date'], ['meet_time', 'time'], ['duration', 'duration'], ['hosted_by', 'hosted by']]" :key="v[0]" type="button" class="rounded-full bg-surface-gray-2 px-2 py-0.5 text-ink-gray-8 hover:bg-surface-gray-3" @mousedown.prevent @click="insertVar(v[0])">{{ v[1] }}</button>
                     </div>

@@ -35,7 +35,7 @@ async function copy() { const r = await copyDoc(props.doc); toast.success(copied
           <Tooltip v-if="!doc.local" :text="copied ? 'Copied. Paste it in a client\'s WhatsApp or email in the DMS' : 'Copy'"><Button variant="ghost" :icon="copied ? 'lucide-check' : 'lucide-copy'" :class="copied && 'text-ink-green-6'" data-testid="preview-copy" @click="copy" /></Tooltip>
           <Tooltip text="Download"><Button variant="ghost" icon="lucide-download" data-testid="preview-download" @click="doc.local ? save() : download(doc)" /></Tooltip>
           <Tooltip v-if="admin" text="Edit"><Button variant="ghost" icon="lucide-pencil" @click="emit('edit', doc)" /></Tooltip>
-          <span class="mx-1 h-5 w-px bg-outline-gray-2" />
+          <span class="mx-1 h-5 w-px bg-[color:var(--outline-gray-2)]" />
           <Tooltip text="Close (Esc)"><Button variant="ghost" icon="lucide-x" data-testid="preview-close" @click="open = false" /></Tooltip>
         </div>
       </div>
