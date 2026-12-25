@@ -276,16 +276,18 @@ check(results, 'BC-10 Pool / Junk leave every list; an owner change does not', !
 // BC-11: only Admin sends; email needs a template with an email; one scheduled broadcast per list
 const tpl = await inPage(pA, (db, S) => {
   const B = S('broadcasts')
-  const noMail = S('templates').saveTemplate({ name: 'qa_no_email', channel: 'wa', usedFor: ['broadcast'], parts: { wa: { body: 'Hello {client_name}, a short update.' } }, metaStatus: 'Approved', complianceApproved: true })
+  const noMail = S('templates').saveTemplate({ name: 'qa_no_email', label: 'QA no email', channel: 'wa', usedFor: ['broadcast'], parts: { wa: { body: 'Hello {client_name}, a short update.' } }, metaStatus: 'Approved', complianceApproved: true })
   return { ncd: B.pickableTemplates().find((t) => t.name === 'ncd_new_issue')?.id, noMail: noMail.id }
 })
-const s1 = await tryIn(pIS, (db, S, lid, tid, v) => S('broadcasts').sendBroadcast({ listId: lid, templateId: tid, values: v, channels: 'fallback', when: 'now' }), lists.direct, tpl.ncd, ncd)
+// A template is one channel (Template Library, 24 Dec 2026): a send with email names its email template, here the NCD
+// sample's email twin (`${id}-email`), as Send broadcast does. s2 leaves it out on purpose: no email template, no email.
+const s1 = await tryIn(pIS, (db, S, lid, tid, v) => S('broadcasts').sendBroadcast({ listId: lid, templateId: tid, emailTemplateId: `${tid}-email`, values: v, channels: 'fallback', when: 'now' }), lists.direct, tpl.ncd, ncd)
 const s2 = await tryIn(pA, (db, S, lid, tid) => S('broadcasts').sendBroadcast({ listId: lid, templateId: tid, values: {}, channels: 'both', when: 'now' }), lists.direct, tpl.noMail)
 const sent = await inPage(pA, async (db, S, lid, tid, v) => {
   const B = S('broadcasts'); const plan = B.sendPlan(lid, 'fallback').counts
-  B.sendTestToMe({ templateId: tid, values: v, channel: 'wa' }) // V3: a test of these values first
-  const r = B.sendBroadcast({ listId: lid, templateId: tid, values: v, channels: 'fallback', when: 'now' })
-  let again = 'allowed'; try { B.sendBroadcast({ listId: lid, templateId: tid, values: v, channels: 'fallback', when: 'now' }) } catch (e) { again = e.message }
+  B.sendTestToMe({ templateId: tid, emailTemplateId: `${tid}-email`, values: v, channel: 'wa' }) // V3: a test of these values first
+  const r = B.sendBroadcast({ listId: lid, templateId: tid, emailTemplateId: `${tid}-email`, values: v, channels: 'fallback', when: 'now' })
+  let again = 'allowed'; try { B.sendBroadcast({ listId: lid, templateId: tid, emailTemplateId: `${tid}-email`, values: v, channels: 'fallback', when: 'now' }) } catch (e) { again = e.message }
   Object.assign(B.requestById(r.id), { scheduledAt: Date.now() - 1, undoUntil: 0 }) // the 15 s to undo have passed
   await B.runJobs()
   const x = B.requestById(r.id); const msgs = B.messagesOf(r.id)
@@ -313,7 +315,7 @@ check(results, 'BC-13 report scoped to the viewer\'s clients', scope.is1 === 2 &
 // BC-14: the person with two numbers and an email picked gets three messages; a STOP reply is only a reply (no opt-out)
 const two = await inPage(pA, async (db, S, lid, cid, tid, v) => {
   const B = S('broadcasts')
-  const r = B.sendBroadcast({ listId: lid, templateId: tid, values: v, channels: 'both', when: 'now' })
+  const r = B.sendBroadcast({ listId: lid, templateId: tid, emailTemplateId: `${tid}-email`, values: v, channels: 'both', when: 'now' })
   Object.assign(B.requestById(r.id), { scheduledAt: Date.now() - 1, undoUntil: 0 }); await B.runJobs()
   const mine = B.messagesOf(r.id).filter((x) => x.clientId === cid)
   const row = B.reportRows(r.id, 'u_admin').find((x) => x.clientId === cid)
@@ -329,7 +331,7 @@ check(results, 'BC-14 a message to each picked number; STOP is only a reply', tw
 const del = await inPage(pA, (db, S, ex4, tid, v) => {
   const B = S('broadcasts'); const l = B.createList({ name: 'QA Temp', addMode: 'approval' }); B.addPeople(l.id, [{ clientId: ex4, memberKey: 'p' }])
   const d = new Date(Date.now() + 330 * 60000); const at = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 11, 0) - 330 * 60000
-  const r = B.sendBroadcast({ listId: l.id, templateId: tid, values: v, channels: 'fallback', when: 'at', scheduledAt: at })
+  const r = B.sendBroadcast({ listId: l.id, templateId: tid, emailTemplateId: `${tid}-email`, values: v, channels: 'fallback', when: 'at', scheduledAt: at })
   return { list: l.id, rid: r.id, status: r.status, at: r.scheduledAt === at }
 }, fx.ex[4], tpl.ncd, ncd)
 const delReq = await inPage(pIS, (db, S, lid, fam, k) => S('broadcasts').addPeople(lid, [{ clientId: fam, memberKey: k }]).request.id, del.list, fx.fam, fx.famKeys[0])
@@ -365,10 +367,10 @@ const v3 = await inPage(pA, (db, S, lid, tid) => {
   const B = S('broadcasts'); const out = {}
   const v = { issuer: 'QA Finance', coupon: '8.75', close_date: '2027-01-15' }
   const at = Date.now() + 2 * 86400000; const d = new Date(at + 330 * 60000); const at11 = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 11, 0) - 330 * 60000
-  const go = (vals) => { try { return B.sendBroadcast({ listId: lid, templateId: tid, values: vals, channels: 'fallback', when: 'at', scheduledAt: at11 }).id } catch (e) { return e.message } }
+  const go = (vals) => { try { return B.sendBroadcast({ listId: lid, templateId: tid, emailTemplateId: `${tid}-email`, values: vals, channels: 'fallback', when: 'at', scheduledAt: at11 }).id } catch (e) { return e.message } }
   out.before = go(v)
   out.tested0 = B.isTested(B.templateById(tid), v)
-  const x = B.sendTestToMe({ templateId: tid, values: v, channel: 'wa' })
+  const x = B.sendTestToMe({ templateId: tid, emailTemplateId: `${tid}-email`, values: v, channel: 'wa' })
   out.test = { to: x.to, body: x.body, inbox: B.myTests(3).some((y) => y.id === x.id) }
   out.changed = go({ ...v, coupon: '8.80' })
   const rid = go(v); out.after = rid
@@ -378,7 +380,7 @@ const v3 = await inPage(pA, (db, S, lid, tid) => {
 }, lists.second, tpl.ncd)
 const v3is = await tryIn(pIS, (db, S, tid) => S('broadcasts').sendTestToMe({ templateId: tid, values: { issuer: 'A', coupon: '9', close_date: '2027-01-01' }, channel: 'wa' }), tpl.ncd)
 check(results, 'BC-V3-02 a test before sending; new values need a new test', /Send yourself a test first/.test(v3.before) && !v3.tested0 && /James Wilson \(WhatsApp\)/.test(v3.test.to) && /QA Finance has opened a new NCD issue offering up to 8\.75% a year\. The issue closes on 15 Jan 2027/.test(v3.test.body) && v3.test.inbox
-    && /Send yourself a test first/.test(v3.changed) && /^BR-/.test(v3.after) && v3.stored.values.coupon === '8.75%' && v3.stored.values.close_date === '15 Jan 2027' && v3.stored.raw.close_date === '2027-01-15' && v3.stored.version >= 1 && !v3is.ok && /Only Admin/.test(v3is.error),
+    && /Send yourself a test first/.test(v3.changed) && /^BR-/.test(v3.after) && v3.stored.values.wa?.coupon === '8.75%' && v3.stored.values.wa?.close_date === '15 Jan 2027' && v3.stored.raw.wa?.close_date === '2027-01-15' && v3.stored.values.email?.coupon === '8.75%' /* values per channel since 24 Dec 2026 */ && v3.stored.version >= 1 && !v3is.ok && /Only Admin/.test(v3is.error),
   `untested: "${v3.before}"; test to ${v3.test.to}: "${v3.test.body.slice(0, 90)}…" (in the inbox ${v3.test.inbox}); coupon changed: "${v3.changed}"; tested: ${v3.after} stores ${JSON.stringify(v3.stored.values)} as typed ${JSON.stringify(v3.stored.raw)}; John: "${v3is.error}"`)
 
 // BC-V3-03: a big Send now needs the number typed (DECISION-BC-V3-03); Send now waits 15 s and Undo sends nothing
@@ -388,12 +390,12 @@ const big = await inPage(pA, async (db, S, tid) => {
   const l = B.createList({ name: 'QA Big' }); const add = B.addPeople(l.id, ids)
   const was = B.settings().confirmOver; B.saveSettings({ confirmOver: 20 }) // the QA data has fewer than 100 people to reach
   const v = { issuer: 'Big Finance', coupon: '9', close_date: '2027-02-01' }
-  B.sendTestToMe({ templateId: tid, values: v, channel: 'wa' })
+  B.sendTestToMe({ templateId: tid, emailTemplateId: `${tid}-email`, values: v, channel: 'wa' })
   const n = B.sendPlan(l.id, 'fallback').counts.ok
   if (n <= 20) { B.deleteList(l.id); B.saveSettings({ confirmOver: was }); return { n, added: add.added, dbg: 'too few people for a big send' } }
-  let noConfirm = ''; try { B.sendBroadcast({ listId: l.id, templateId: tid, values: v, channels: 'fallback', when: 'now' }) } catch (e) { noConfirm = e.message }
-  let wrong = ''; try { B.sendBroadcast({ listId: l.id, templateId: tid, values: v, channels: 'fallback', when: 'now', confirm: n - 1 }) } catch (e) { wrong = e.message }
-  const r = B.sendBroadcast({ listId: l.id, templateId: tid, values: v, channels: 'fallback', when: 'now', confirm: n })
+  let noConfirm = ''; try { B.sendBroadcast({ listId: l.id, templateId: tid, emailTemplateId: `${tid}-email`, values: v, channels: 'fallback', when: 'now' }) } catch (e) { noConfirm = e.message }
+  let wrong = ''; try { B.sendBroadcast({ listId: l.id, templateId: tid, emailTemplateId: `${tid}-email`, values: v, channels: 'fallback', when: 'now', confirm: n - 1 }) } catch (e) { wrong = e.message }
+  const r = B.sendBroadcast({ listId: l.id, templateId: tid, emailTemplateId: `${tid}-email`, values: v, channels: 'fallback', when: 'now', confirm: n })
   const wait = Math.round((r.scheduledAt - r.requestedAt) / 1000)
   const holdingNow = B.holdingBroadcasts().some((x) => x.id === r.id); const inScheduled = B.scheduledBroadcasts().some((x) => x.id === r.id)
   B.undoBroadcast(r.id)
@@ -401,6 +403,7 @@ const big = await inPage(pA, async (db, S, tid) => {
   await B.runJobs()
   const x = B.requestById(r.id)
   // a second one, let through: Undo after the 15 s is refused
+  B.sendTestToMe({ templateId: tid, emailTemplateId: '', values: v, channel: 'wa' }) // WhatsApp only: its own test (as Send broadcast does)
   const r2 = B.sendBroadcast({ listId: l.id, templateId: tid, values: v, channels: 'wa', when: 'now', confirm: B.sendPlan(l.id, 'wa').counts.ok })
   Object.assign(B.requestById(r2.id), { scheduledAt: Date.now() - 1, undoUntil: Date.now() - 1 })
   let late = ''; try { B.undoBroadcast(r2.id) } catch (e) { late = e.message }
@@ -420,13 +423,13 @@ check(results, 'BC-V3-01b test key: same as shown is the same test; another valu
 // BC-V3-04: drafts: Admin only, re-checked when opened; a draft keeps its template from being deleted; sending it removes it
 const dr = await inPage(pA, (db, S, lid) => {
   const B = S('broadcasts'); const out = {}
-  const L = S('templates'); const mk = (x, id) => L.saveTemplate({ ...(id ? { id } : { name: x.name, channel: 'wa' }), usedFor: ['broadcast'], parts: { wa: { body: x.body, category: x.waCategory || 'Marketing' } }, metaStatus: x.metaStatus || 'Approved', complianceApproved: true }, { createVars: true })
+  const L = S('templates'); const mk = (x, id) => L.saveTemplate({ ...(id ? { id } : { name: x.name, channel: 'wa' }), label: x.label || x.name || L.byId(id)?.label, usedFor: ['broadcast'], parts: { wa: { body: x.body, category: x.waCategory || 'Marketing' } }, metaStatus: x.metaStatus || 'Approved', complianceApproved: true }, { createVars: true })
   const t = mk({ name: 'qa_draft_tpl', body: 'Hello {client_name}, {news}.' })
   const d = B.saveDraft({ listId: lid, templateId: t.id, values: { news: 'half filled' }, channels: 'wa', when: 'now', step: 2 })
   out.listed = B.drafts().some((x) => x.id === d.id); out.status = d.status; out.step = d.step
   out.inSent = B.sentRequests().some((x) => x.id === d.id) || B.scheduledBroadcasts().some((x) => x.id === d.id)
   const d2 = B.saveDraft({ draftId: d.id, listId: lid, templateId: t.id, values: { news: 'all filled' }, channels: 'wa', when: 'now', step: 3 })
-  out.sameId = d2.id === d.id; out.raw = B.requestById(d.id).raw.news
+  out.sameId = d2.id === d.id; const raw = B.requestById(d.id).raw; out.raw = (raw.wa || raw).news // values per channel since 24 Dec 2026
   try { L.deleteTemplate(t.id); out.del = 'deleted' } catch (e) { out.del = e.message }
   mk({ body: t.parts.wa.body, metaStatus: 'Pending' }, t.id)
   out.problems = B.draftProblems(B.requestById(d.id))
@@ -447,7 +450,7 @@ check(results, 'BC-V3-04 drafts', dr.listed && dr.status === 'Draft' && dr.step 
 // BC-V3-05: template versions and usage; {advisor_name} and {advisor_phone} fill themselves
 const ver = await inPage(pA, async (db, S, lid) => {
   const B = S('broadcasts'); const out = {}
-  const L = S('templates'); const mk = (x, id) => L.saveTemplate({ ...(id ? { id } : { name: x.name, channel: 'wa' }), usedFor: ['broadcast'], parts: { wa: { body: x.body, category: 'Utility' } }, metaStatus: 'Approved', complianceApproved: true }, { createVars: true })
+  const L = S('templates'); const mk = (x, id) => L.saveTemplate({ ...(id ? { id } : { name: x.name, channel: 'wa' }), label: x.label || x.name || L.byId(id)?.label, usedFor: ['broadcast'], parts: { wa: { body: x.body, category: 'Utility' } }, metaStatus: 'Approved', complianceApproved: true }, { createVars: true })
   const t = mk({ name: 'qa_advisor', body: 'Hello {client_name}, your advisor {advisor_name} will call you about {call_topic}. Or call us on {advisor_phone}.' })
   out.v1 = [t.version, t.versions.length, !!t.versions[0].approvedBy, t.parts.wa.category]
   mk({ body: t.parts.wa.body.replace('will call you', 'will call you today') }, t.id)

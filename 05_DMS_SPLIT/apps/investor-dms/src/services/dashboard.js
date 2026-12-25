@@ -20,6 +20,7 @@ import * as R from '@mh/core-ui/dash/rules.js'
 import * as C from '@mh/core-ui/dash/cards.js'
 import { teamOf } from '@mh/core-ui/dash/admin.js'
 import { weekHeat } from '@mh/core-ui/dash/cards.js'
+import { outcomeText } from '@mh/core-ui/meet/labels.js'
 import { inrShort, fmtTalk } from '@mh/core-ui/format.js'
 import { adminOperations } from './dashboardAdmin'
 import { meetingTodo } from './meetings' // docs/MEETINGS_V3_REPORT.md
@@ -339,7 +340,7 @@ function glance(p, users) {
   const c = callsIn(p, users); const conn = c.filter(isConnected)
   const ended = [...[...CALL_OUTCOMES.Investor, ...Object.values(MEET_CALL_OUTCOMES)].map((o) => [o, ids(conn.filter((x) => x.subStatus === o))]), ['Not connected', ids(c.filter((x) => !isConnected(x)))]].filter(([, l]) => l.length).sort((a, b) => b[1].length - a[1].length)
   return [lengthCard(conn),
-    { key: 'outcomes', title: 'How calls ended', kind: 'bars', info: DEF.outcomes, empty: 'No calls in this period.', items: ended.map(([label, l], i) => ({ key: i, ...fig(label, l, dCalls, { drillLabel: `Calls: ${label}` }), note: `${Math.round((l.length / Math.max(1, c.length)) * 100)}%` })) }]
+    { key: 'outcomes', title: 'How calls ended', kind: 'bars', info: DEF.outcomes, empty: 'No calls in this period.', items: ended.map(([label, l], i) => ({ key: i, stored: label, ...fig(outcomeText(label), l, dCalls, { drillLabel: `Calls: ${outcomeText(label)}` }), note: `${Math.round((l.length / Math.max(1, c.length)) * 100)}%` })) }]
 }
 /**
  * "How long calls lasted": connected calls in the four steps of rules.js CALL_LENGTHS (the Call Logs shading), as a pie

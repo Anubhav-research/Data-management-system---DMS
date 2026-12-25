@@ -79,10 +79,11 @@ for (const site of SITES) {
     const rateOk = !/\bpp\b/.test(kpis) && pills.every((t) => /%$/.test(t))
     check(results, `DV-06 ${site.tag} honest changes`, !/999\+/.test(kpis) && !big.length && rateOk, `no 999+ ${!/999\+/.test(kpis)}; "×" shown ${big.length}; changes ${pills.join(' ') || 'none'}; connect rate change "${(rate.match(/[+−-][\d.]+%|No change|New/) || ['–'])[0]}"`)
   }
-  // ---- DV-08 no gauge, pie or donut anywhere on the dashboard
+  // ---- DV-08 no gauge, pie or donut anywhere on the dashboard, except the How long calls lasted pie the product
+  //      owner asked for (25 Dec 2026, docs/DECISIONS.md; checked by DB-10d)
   {
-    const n = await pg.evaluate(() => document.querySelectorAll('[data-testid=dash-scroll] circle[stroke-dasharray], [data-testid*=donut], [data-testid*=gauge]').length)
-    check(results, `DV-08 ${site.tag} no gauge or donut`, n === 0, `${n} found`)
+    const n = await pg.evaluate(() => [...document.querySelectorAll('[data-testid=dash-scroll] circle[stroke-dasharray], [data-testid*=donut], [data-testid*=gauge]')].filter((e) => !e.closest('[data-testid=dash-card-callLength]')).length)
+    check(results, `DV-08 ${site.tag} no gauge or donut (besides the call length pie)`, n === 0, `${n} found`)
   }
   // ---- DV-09 layout shift on load < 0.05
   {
@@ -123,13 +124,13 @@ for (const site of SITES) {
     const rank = await tl.evaluate(() => /\b(rank|top performer|#1)\b/i.test(document.querySelector('[data-testid=dash-scroll]').innerText))
     check(results, `DV-10 ${site.tag} team table`, names.length > 0 && names.join() === sorted.join() && !sortable && !rank, `${names.length} people A–Z ${names.join() === sorted.join()}; sortable headers ${sortable}; rank words ${rank}`)
   }
-  // ---- DV-13 role layouts: the same sections as before, in the same order
+  // ---- DV-13 role layouts: the same sections as before, in the same order (Meetings removed 25 Dec 2026, see DV-13b)
   {
     const order = async (page) => page.evaluate(() => [...document.querySelectorAll('[data-testid^=dash-section-]')].map((e) => e.dataset.testid.replace('dash-section-', '')).filter((k) => k !== 'notice'))
     const tlOrder = await order(tl)
     const isPg = await openAs(browser, site.base, ROLES.IS, problems, `${site.tag}-IS2`); await dash(isPg, site.base); const isOrder = await order(isPg); await isPg.context().close()
     const ad = await openAs(browser, site.base, ROLES.Admin, problems, `${site.tag}-Admin`); await dash(ad, site.base); const adOrder = await order(ad); await ad.context().close()
-    const IS = site.tag === 'P' ? ['overview', 'pipeline', 'meetings', 'clients', 'calling', 'messaging'] : ['overview', 'deals', 'meetings', 'book', 'calling']
+    const IS = site.tag === 'P' ? ['overview', 'pipeline', 'clients', 'calling', 'messaging'] : ['overview', 'deals', 'book', 'calling']
     const ok = isOrder.join() === IS.join() && tlOrder.join() === [...IS, 'team'].join() && adOrder.join() === [...IS, 'team', site.tag === 'P' ? 'sources' : 'ops'].join()
     check(results, `DV-13 ${site.tag} role layouts as before`, ok, `IS ${isOrder.join(' · ')}; TL ${tlOrder.join(' · ')}; Admin ${adOrder.join(' · ')}`)
   }

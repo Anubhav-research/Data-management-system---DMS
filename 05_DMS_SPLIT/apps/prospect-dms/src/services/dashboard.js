@@ -21,6 +21,7 @@ import { fmtTalk, inrShort } from '@mh/core-ui/format.js'
 import { teamOf } from '@mh/core-ui/dash/admin.js'
 import { investorFacts } from './dashboardInvestor'
 import { weekHeat } from '@mh/core-ui/dash/cards.js'
+import { outcomeText } from '@mh/core-ui/meet/labels.js'
 import { meetingTodo } from './meetings' // docs/MEETINGS_V3_REPORT.md
 
 // While the dashboard is worked out it reads the plain data (fast with thousands of records); see core-ui dash/data.js
@@ -340,8 +341,9 @@ function glance(p, users, X) {
   return [
     lengthCard(conn, I.lengths, (n, k, label) => X.drill(n, `callLength.${k}`, `Call Logs: ${label}`), DEF.callLength),
     { key: 'outcomes', title: 'How calls ended', kind: 'bars', info: DEF.outcomes, empty: 'No calls in this period.', tone: 'dark',
-      items: ended.map((x, i) => ({ key: i, label: x.label, value: x.p.length + x.i, listCount: x.p.length + x.i, note: `${Math.round(((x.p.length + x.i) / Math.max(1, calls)) * 100)}%`,
-        drill: [...here(x.p.length ? dCalls(x.p, `Calls: ${x.label}`) : []), ...X.drill(x.i, `outcomes.${x.label}`, 'Call Logs')] })) },
+      // the stored outcome ('Bulk meet') is shown as users read it ('1-Many Meet'); the link to Investor DMS keeps the stored one
+      items: ended.map((x, i) => ({ key: i, label: outcomeText(x.label), value: x.p.length + x.i, listCount: x.p.length + x.i, note: `${Math.round(((x.p.length + x.i) / Math.max(1, calls)) * 100)}%`,
+        drill: [...here(x.p.length ? dCalls(x.p, `Calls: ${outcomeText(x.label)}`) : []), ...X.drill(x.i, `outcomes.${x.label}`, 'Call Logs')] })) },
   ]
 }
 
