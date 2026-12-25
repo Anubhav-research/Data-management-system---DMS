@@ -69,7 +69,7 @@ const tipLeft = computed(() => (hover.value == null ? 0 : Math.min(width.value -
         <circle v-for="l in lines.filter((z) => z.values[hover] != null)" :key="`d${l.key}`" :cx="x(hover)" :cy="y(l.values[hover])" r="3.5" :fill="l.color" />
       </template>
     </svg>
-    <div v-if="hover != null" class="pointer-events-none absolute top-1 z-10 w-[200px] rounded-8 border bg-surface-modal px-2.5 py-2 text-xs shadow-lg" :style="{ left: `${tipLeft}px` }">
+    <div v-if="hover != null" class="pointer-events-none absolute top-1 z-10 w-[200px] dv-pop px-2.5 py-2 text-xs" :style="{ left: `${tipLeft}px` }">
       <div class="mb-1 font-medium text-ink-gray-9">{{ titles[hover] || labels[hover] }}</div>
       <div v-for="l in lines" :key="l.key" class="flex items-center gap-1.5 py-px">
         <span class="h-0.5 w-3 shrink-0 rounded-full" :style="{ background: l.color }" />

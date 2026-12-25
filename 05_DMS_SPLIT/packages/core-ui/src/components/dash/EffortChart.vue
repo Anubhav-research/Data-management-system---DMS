@@ -149,7 +149,7 @@ const tip = computed(() => (hover.value ? { left: Math.min(width.value - 210, Ma
             </g>
           </template>
         </svg>
-        <div v-if="hover" class="pointer-events-none absolute z-10 w-52 rounded-8 border bg-surface-modal px-3 py-2 text-xs shadow-lg" :style="{ left: `${tip.left}px`, top: `${tip.top}px` }">
+        <div v-if="hover" class="pointer-events-none absolute z-10 w-52 dv-pop px-3 py-2 text-xs" :style="{ left: `${tip.left}px`, top: `${tip.top}px` }">
           <div class="font-medium text-ink-gray-9">{{ hover.name || hover.label }}</div>
           <div class="text-ink-gray-5">{{ hover.code ? `${hover.code} · ${hover.team}` : `${hover.size} IS` }}</div>
           <div class="mt-1.5 flex justify-between"><span class="text-ink-gray-6">{{ card.x.label }}{{ hover.size ? ' per IS' : '' }}</span><b class="tabular-nums text-ink-gray-9">{{ hover.x }}</b></div>

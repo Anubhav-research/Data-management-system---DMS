@@ -67,7 +67,7 @@ const pct = (v) => (v == null ? '–' : `${Math.round(v)}%`)
           </template>
         </div>
         <!-- hover card -->
-        <div v-if="hover && card.cells[hover.r][hover.k]?.calls" class="pointer-events-none absolute z-10 w-44 rounded-xl border bg-surface-modal px-3 py-2 text-xs shadow-xl"
+        <div v-if="hover && card.cells[hover.r][hover.k]?.calls" class="pointer-events-none absolute z-10 w-44 dv-pop px-3 py-2 text-xs"
           :style="{ left: `clamp(0px, calc(2.5rem + ${((hover.k + 0.5) / card.cols.length) * 100}% - 88px), calc(100% - 176px))`, top: `${(hover.r + 1) * 35 + 22}px` }">
           <div class="mb-1 font-semibold text-ink-gray-9">{{ card.rows[hover.r] }} · {{ card.cols[hover.k].label }}</div>
           <div class="flex justify-between text-ink-gray-7"><span>Calls</span><b class="tabular-nums text-ink-gray-9">{{ card.cells[hover.r][hover.k].calls.toLocaleString('en-IN') }}</b></div>
