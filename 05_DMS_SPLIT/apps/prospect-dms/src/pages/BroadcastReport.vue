@@ -28,7 +28,7 @@ const visible = computed(() => !!r.value && sentRequests().some((x) => x.id === 
 const userOf = (id) => db.userById(id)
 const withId = (id) => (userOf(id) ? `${userOf(id).name} (${userOf(id).mhf_id})` : '-')
 
-const ver = computed(() => { const v = versionOf(templateById(r.value?.templateId), r.value?.templateVersion); return v ? `version ${v.v}${v.approvedBy ? `, approved by ${userOf(v.approvedBy)?.name || 'Admin'} on ${fmtDate(v.approvedAt)}` : ''}` : '' })
+const ver = computed(() => { const v = (r.value?.templateId ? versionOf(templateById(r.value.templateId), r.value.templateVersion) : versionOf(templateById(r.value?.emailTemplateId), r.value?.emailTemplateVersion)); return v ? `version ${v.v}${v.approvedBy ? `, approved by ${userOf(v.approvedBy)?.name || 'Admin'} on ${fmtDate(v.approvedAt)}` : ''}` : '' })
 const all = computed(() => (visible.value ? reportRows(props.id) : []))
 const n = computed(() => reportCounts(all.value))
 const everyone = computed(() => (visible.value ? new Set(messagesOf(props.id).map((x) => `${x.clientId}:${x.memberKey}`)).size : 0))
