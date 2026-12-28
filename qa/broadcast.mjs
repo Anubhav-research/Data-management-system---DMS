@@ -82,7 +82,7 @@ for (const [pg, base] of [[pA, P], [pPres, P], [pVP, P], [pTL, P], [pIS, P], [iA
   const N = (number, state = 'ok') => ({ number, state }); const E = (email, state = 'ok') => ({ email, state })
   const P1 = (k, o) => ({ clientId: k[0], memberKey: k.slice(2), primary: k.endsWith(':p'), familyIndex: k.endsWith(':p') ? 0 : 1, numbers: [], emails: [], ...o })
   const people = [
-    P1('A:m1', { numbers: [N('9800000001')], emails: [E('b@x.in')] }), // same number as A's primary
+    P1('A:m1', { numbers: [N('9800000002')], emails: [E('b@x.in')] }), // DMS never saves one number on two people
     P1('A:p', { numbers: [N('+91 98000 00001')], emails: [E('a@x.in')] }),
     P1('B:p', { emails: [E('c@x.in')] }), // email only
     P1('C:p', {}), // neither (their number and email were taken out of Data after they were added)
@@ -94,10 +94,10 @@ for (const [pg, base] of [[pA, P], [pPres, P], [pVP, P], [pTL, P], [pIS, P], [iA
   const fb = plan('fallback'); const both = plan('both'); const wa = plan('wa'); const em = plan('email')
   const cnt = R.countPlan(R.planRecipients(people, 'fallback'))
   const order = R.planRecipients(people, 'fallback').map((r) => `${r.clientId}:${r.memberKey}`).slice(0, 2).join()
-  check(results, 'BR-04 WhatsApp first, else email (fallback)', order === 'A:p,B:p' && fb['A:p'] === 'W' && fb['A:m1'] === 'E' && fb['B:p'] === 'E' && fb['C:p'] === '-unreachable' && fb['D:p'] === 'W' && fb['E:p'] === '-unreachable' && fb['F:p'] === '-duplicate'
-      && cnt.total === 7 && cnt.ok === 4 && cnt.wa === 2 && cnt.email === 2 && cnt.waMsgs === 3,
+  check(results, 'BR-04 WhatsApp first, else email (fallback)', order === 'A:p,B:p' && fb['A:p'] === 'W' && fb['A:m1'] === 'W' && fb['B:p'] === 'E' && fb['C:p'] === '-unreachable' && fb['D:p'] === 'W' && fb['E:p'] === '-unreachable' && fb['F:p'] === '-duplicate'
+      && cnt.total === 7 && cnt.ok === 4 && cnt.wa === 3 && cnt.email === 1 && cnt.waMsgs === 4,
     `primary first (${order}); ${JSON.stringify(fb)}; ${cnt.ok} of ${cnt.total} (WhatsApp ${cnt.wa} people / ${cnt.waMsgs} messages, email ${cnt.email})`)
-  check(results, 'BR-05 channel choices: both / WhatsApp only / email only', both['A:p'] === 'WE' && both['A:m1'] === 'E' && wa['A:m1'] === '-duplicate' && wa['B:p'] === '-no_wa' && em['A:p'] === 'E' && em['C:p'] === '-no_email' && em['F:p'] === '-duplicate',
+  check(results, 'BR-05 channel choices: both / WhatsApp only / email only', both['A:p'] === 'WE' && both['A:m1'] === 'WE' && wa['A:m1'] === 'W' && wa['B:p'] === '-no_wa' && em['A:p'] === 'E' && em['C:p'] === '-no_email' && em['F:p'] === '-duplicate',
     `both ${JSON.stringify(both)}; WhatsApp only ${JSON.stringify(wa)}; email only ${JSON.stringify(em)}`)
   const ep = [R.emailPlan('qa.bounce@x.in', 0, 0), R.emailPlan('qa.unsub@x.in', 0, 0), R.emailPlan('riya@x.in', 0, 0), R.emailPlan('riya@x.in', 0, 0, { fail: true })]
   const s9 = R.simPlan('9800000009', 0, 0)
