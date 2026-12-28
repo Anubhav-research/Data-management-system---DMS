@@ -60,29 +60,23 @@ const people = computed(() => (props.req.type === 'Broadcast list' ? addRequestP
 </script>
 <template>
   <div data-testid="rq-what" :data-kind="kind">
-    <!-- data change -->
+    <!-- data change: Field · Now · Proposed, as a plain table -->
     <template v-if="kind === 'Data change'">
-      <div class="mb-1 flex items-center gap-1.5 text-xs text-ink-gray-5">What changes
-        <span class="rounded-full bg-surface-blue-2 px-1.5 text-ink-blue-7">{{ updates.length }} {{ updates.length === 1 ? 'update' : 'updates' }}</span>
-        <span v-if="deletions.length" class="rounded-full bg-surface-red-2 px-1.5 text-ink-red-7">{{ deletions.length }} to delete</span>
-      </div>
-      <div class="space-y-2">
-        <div v-for="(c, i) in updates" :key="i" class="rounded-6 border border-outline-gray-2 p-3" data-testid="rq-change">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-sm font-medium text-ink-gray-8">{{ c.label }} <span class="font-normal text-ink-gray-5">· {{ c.memberName }} · {{ sectionLabel[c.section] }}</span></span>
-            <span class="rounded-full bg-surface-amber-2 px-1.5 py-px text-2xs font-medium text-ink-amber-8">{{ c.kind === 'add' ? 'New' : 'Changed' }}</span>
+      <h4 class="mb-3 flex items-center justify-between gap-2"><span class="text-base font-medium text-ink-gray-8">Changes <span class="font-normal text-ink-gray-5">· {{ updates.length }} {{ updates.length === 1 ? 'update' : 'updates' }}<template v-if="deletions.length">, {{ deletions.length }} to delete</template></span></span></h4>
+      <div class="overflow-hidden rounded-6 border text-sm">
+        <div class="grid grid-cols-[1.1fr_1fr_1fr] gap-3 border-b bg-surface-gray-1 px-3 py-1.5 text-xs text-ink-gray-5"><span>Field</span><span>Now</span><span>Proposed</span></div>
+        <div class="divide-y">
+          <div v-for="(c, i) in updates" :key="i" class="grid grid-cols-[1.1fr_1fr_1fr] items-center gap-3 px-3 py-2" data-testid="rq-change">
+            <div class="min-w-0"><div class="text-ink-gray-8">{{ c.label }}</div><div class="truncate text-xs text-ink-gray-5">{{ c.memberName }}<template v-if="c.kind === 'add'"> · new</template></div></div>
+            <div class="break-all text-ink-gray-6">{{ c.old || '—' }}</div>
+            <input v-if="mine" v-model="c.new" class="h-7 w-full min-w-0 rounded border border-transparent bg-surface-gray-2 px-2 text-sm text-ink-gray-9 hover:bg-surface-gray-3 focus:border-outline-gray-4 focus:bg-surface-base focus:outline-none focus:ring-2 focus:ring-outline-gray-3" :aria-label="`Proposed ${c.label}`" data-testid="rq-change-input" />
+            <div v-else class="break-all font-medium text-ink-gray-9">{{ c.new }}</div>
           </div>
-          <div class="mt-2 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-            <div><div class="text-xs text-ink-gray-5">Now</div><div class="mt-0.5 break-all rounded-4 bg-surface-gray-2 px-2 py-1.5 text-ink-gray-7">{{ c.old || '—' }}</div></div>
-            <div><div class="text-xs text-ink-gray-5">Proposed</div>
-              <input v-if="mine" v-model="c.new" class="mt-0.5 w-full rounded-4 border-outline-blue-3 bg-surface-blue-1 px-2 py-1 text-sm text-ink-gray-9" :aria-label="`Proposed ${c.label}`" data-testid="rq-change-input" />
-              <div v-else class="mt-0.5 break-all rounded-4 bg-surface-blue-1 px-2 py-1.5 text-ink-blue-8">{{ c.new }}</div>
-            </div>
+          <div v-for="(c, i) in deletions" :key="`d${i}`" class="grid grid-cols-[1.1fr_1fr_1fr] items-center gap-3 px-3 py-2" data-testid="rq-change-delete">
+            <div class="min-w-0"><div class="text-ink-gray-8">{{ c.label }}</div><div class="truncate text-xs text-ink-gray-5">{{ c.memberName }}</div></div>
+            <div class="break-all text-ink-gray-6 line-through">{{ c.old }}</div>
+            <div class="flex items-center gap-1 text-ink-red-7"><span class="lucide-trash-2 size-3.5" />Delete</div>
           </div>
-        </div>
-        <div v-for="(c, i) in deletions" :key="`d${i}`" class="flex items-center justify-between gap-2 rounded-6 border border-outline-red-2 bg-surface-red-1 p-3 text-sm" data-testid="rq-change-delete">
-          <div class="min-w-0"><div class="font-medium text-ink-gray-8">{{ c.label }} <span class="font-normal text-ink-gray-5">· {{ c.memberName }}</span></div><div class="break-all text-ink-red-7 line-through">{{ c.old }}</div></div>
-          <span class="shrink-0 rounded-full bg-surface-red-2 px-1.5 py-px text-2xs font-medium text-ink-red-7">Delete</span>
         </div>
       </div>
       <p v-if="mine" class="mt-2 text-xs text-ink-gray-5">You can edit a proposed value before approving. Your version goes to the next level.</p>
@@ -90,44 +84,44 @@ const people = computed(() => (props.req.type === 'Broadcast list' ? addRequestP
 
     <!-- New Prospect / a new group member -->
     <template v-else-if="kind === 'New Prospect' || kind === 'member-add'">
-      <div class="mb-1 flex items-center justify-between gap-2">
-        <span class="text-xs text-ink-gray-5">{{ kind === 'New Prospect' ? 'The new Prospect' : `New group member under ${req.subject}` }}<span v-if="edited" class="ml-1.5 rounded-full bg-surface-amber-2 px-1.5 text-ink-amber-8">edited by you</span></span>
+      <h4 class="mb-3 flex items-center justify-between gap-2">
+        <span class="text-base font-medium text-ink-gray-8">{{ kind === 'New Prospect' ? 'The new Prospect' : `New group member under ${req.subject}` }}<span v-if="edited" class="font-normal text-ink-gray-5"> · edited by you</span></span>
         <Button v-if="mine" size="sm" icon-left="lucide-pencil" label="Edit details" data-testid="rq-edit-details" @click="formOpen = true" />
-      </div>
-      <div class="rounded-6 border border-outline-gray-2 p-3 text-sm">
-        <dl class="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1">
-          <template v-for="[k, v] in facts" :key="k"><dt class="text-ink-gray-5">{{ k }}</dt><dd class="break-words text-ink-gray-9">{{ v }}</dd></template>
-          <dt class="text-ink-gray-5">Mobile</dt>
-          <dd class="text-ink-gray-9"><span v-for="c in person.contacts || []" :key="c.id" class="block tabular">{{ c.mobile }} <span class="text-ink-gray-5">· {{ c.type }}<template v-if="c.is_whatsapp"> · WhatsApp</template></span></span><span v-if="!(person.contacts || []).length">—</span></dd>
-          <dt class="text-ink-gray-5">Email</dt>
-          <dd class="break-all text-ink-gray-9"><span v-for="e in person.emails || []" :key="e.id" class="block">{{ e.email }}</span><span v-if="!(person.emails || []).length">—</span></dd>
-          <dt class="text-ink-gray-5">Address</dt>
-          <dd class="text-ink-gray-9"><span v-for="a in person.addresses || []" :key="a.id" class="block">{{ [a.address, a.city, a.state, a.pin].filter(Boolean).join(', ') }} <span class="text-ink-gray-5">· {{ a.type }}</span></span><span v-if="!(person.addresses || []).length">—</span></dd>
-        </dl>
-      </div>
+      </h4>
+      <dl class="grid grid-cols-[100px_1fr] gap-x-3 gap-y-2 text-sm">
+        <template v-for="[k, v] in facts" :key="k"><dt class="text-ink-gray-6">{{ k }}</dt><dd class="break-words text-ink-gray-8">{{ v }}</dd></template>
+        <dt class="text-ink-gray-6">Mobile</dt>
+        <dd class="text-ink-gray-8"><span v-for="c in person.contacts || []" :key="c.id" class="block tabular">{{ c.mobile }} <span class="text-ink-gray-5">· {{ c.type }}<template v-if="c.is_whatsapp"> · WhatsApp</template></span></span><span v-if="!(person.contacts || []).length">—</span></dd>
+        <dt class="text-ink-gray-6">Email</dt>
+        <dd class="break-all text-ink-gray-8"><span v-for="e in person.emails || []" :key="e.id" class="block">{{ e.email }}</span><span v-if="!(person.emails || []).length">—</span></dd>
+        <dt class="text-ink-gray-6">Address</dt>
+        <dd class="text-ink-gray-8"><span v-for="a in person.addresses || []" :key="a.id" class="block">{{ [a.address, a.city, a.state, a.pin].filter(Boolean).join(', ') }} <span class="text-ink-gray-5">· {{ a.type }}</span></span><span v-if="!(person.addresses || []).length">—</span></dd>
+      </dl>
       <PersonFormModal v-if="mine" v-model:open="formOpen" :mode="kind === 'New Prospect' ? 'prospect' : 'member'" :client-id="req.clientId" :request="{ ...raw, payload }" @edited="(p) => (edited = p)" />
     </template>
 
     <!-- group members leaving -->
     <template v-else-if="removal">
-      <div class="mb-1 text-xs text-ink-gray-5">{{ removal.heading }}</div>
-      <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 rounded-6 border border-outline-gray-2 p-3 text-sm">
-        <template v-for="[k, v] in removal.facts" :key="k"><dt class="text-ink-gray-5">{{ k }}</dt><dd class="text-ink-gray-9">{{ v }}</dd></template>
+      <h4 class="mb-3 flex items-center justify-between gap-2"><span class="text-base font-medium text-ink-gray-8">{{ removal.heading }}</span></h4>
+      <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
+        <template v-for="[k, v] in removal.facts" :key="k"><dt class="text-ink-gray-6">{{ k }}</dt><dd class="text-ink-gray-8">{{ v }}</dd></template>
       </dl>
     </template>
 
     <!-- broadcast list -->
     <template v-else-if="kind === 'Broadcast list'">
-      <div class="mb-1 text-xs text-ink-gray-5">People ({{ people.length }})</div>
-      <ul class="divide-y divide-outline-gray-1 rounded-6 border border-outline-gray-2" data-testid="rq-people">
+      <h4 class="mb-3 flex items-center justify-between gap-2"><span class="text-base font-medium text-ink-gray-8">People <span class="font-normal text-ink-gray-5">· {{ people.length }}</span></span></h4>
+      <ul class="divide-y rounded-6 border text-sm" data-testid="rq-people">
         <li v-for="p in people" :key="`${p.clientId}:${p.memberKey}`" class="px-3 py-2">
-          <span class="block truncate text-ink-gray-9">{{ p.name }} <span class="text-ink-gray-5">· {{ p.relation }}</span></span>
-          <span class="block truncate text-sm text-ink-gray-5"><span class="tabular">{{ p.clientCode }}</span> · {{ p.ownerName }}</span>
-          <span class="mt-1 flex flex-wrap gap-1">
-            <span v-for="x in p.numbers" :key="x.number" class="flex items-center gap-1 rounded-full bg-surface-gray-2 px-2 py-0.5 text-xs tabular text-ink-gray-7"><span class="icon-whatsapp size-3" />{{ maskPhoneX(x.number) }}</span>
-            <span v-for="x in p.emails" :key="x.email" class="flex items-center gap-1 rounded-full bg-surface-gray-2 px-2 py-0.5 text-xs text-ink-gray-7"><span class="lucide-mail size-3" />{{ maskEmail(x.email) }}</span>
-          </span>
-          <span v-if="p.skipped" class="block text-xs text-ink-amber-8">Not added: {{ p.skipped }}</span>
+          <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+            <span class="truncate text-ink-gray-8">{{ p.name }} <span class="text-ink-gray-5">· {{ p.relation }}</span></span>
+            <span class="text-xs text-ink-gray-5"><span class="tabular">{{ p.clientCode }}</span> · {{ p.ownerName }}</span>
+          </div>
+          <div class="mt-0.5 flex flex-wrap gap-x-3 text-xs text-ink-gray-6">
+            <span v-for="x in p.numbers" :key="x.number" class="flex items-center gap-1 tabular"><span class="icon-whatsapp size-3" />{{ maskPhoneX(x.number) }}</span>
+            <span v-for="x in p.emails" :key="x.email" class="flex items-center gap-1"><span class="lucide-mail size-3" />{{ maskEmail(x.email) }}</span>
+          </div>
+          <div v-if="p.skipped" class="text-xs text-ink-amber-8">Not added: {{ p.skipped }}</div>
         </li>
       </ul>
     </template>
