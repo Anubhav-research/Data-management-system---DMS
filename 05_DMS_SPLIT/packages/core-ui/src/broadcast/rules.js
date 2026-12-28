@@ -45,7 +45,9 @@ export const usesEmail = (mode) => mode !== 'wa'
 export const usesWa = (mode) => mode !== 'email'
 
 /** Why one WhatsApp number or one email of a person is not used. */
-export const WA_NOTES = { wrong: 'Wrong number', failed: 'Not on WhatsApp (failed before)', duplicate: 'Same number as another person' }
+// No "same number as another person": DMS never saves one number on two people, and import skips a number already on
+// file (product owner, 28 Dec 2026). An email can be shared (one family inbox), so it is still sent only once.
+export const WA_NOTES = { wrong: 'Wrong number', failed: 'Not on WhatsApp (failed before)' }
 export const EMAIL_NOTES = { bounced: 'Bounced before', duplicate: 'Same email as another person' }
 
 /**
@@ -56,7 +58,7 @@ export const REASONS = [
   { key: 'unreachable', label: 'No WhatsApp or email' },
   { key: 'no_wa', label: 'No WhatsApp (WhatsApp-only broadcast)' },
   { key: 'no_email', label: 'No email (email-only broadcast)' },
-  { key: 'duplicate', label: 'Number or email already included' },
+  { key: 'duplicate', label: 'Email already included' },
 ]
 export const reasonLabel = (key) => REASONS.find((r) => r.key === key)?.label || key
 export const FAILED_BEFORE_COUNT = 2 // DECISION-BC-01 (default, confirm): after 2 "Not on WhatsApp" failures in a row
@@ -66,23 +68,23 @@ export const FAILED_BEFORE_COUNT = 2 // DECISION-BC-01 (default, confirm): after
  * were added, one of each by default, and gets the broadcast on every one of them that can be used).
  * `people`: [{ numbers: [{ number, state }], emails: [{ email, state }], primary, familyIndex, addedAt }]; state is 'ok' or
  * a key of WA_NOTES / EMAIL_NOTES. People are taken primary first, then in family order, then in the order they were
- * added; a number or an email already used is not used again (per channel). With "fallback", someone none of whose
+ * added; an email already used is not used again (numbers are never shared in DMS). With "fallback", someone none of whose
  * numbers can be used gets the email instead (DECISION-BC-V2-03, default, confirm).
  * Each row gets numbers / emails with a note each ('' when used), waTo, emailTo, viaWa, viaEmail and reason (null: they get one).
  */
 export function planRecipients(people, mode = 'fallback') {
   const order = [...people].sort((a, b) => (a.primary === b.primary ? 0 : a.primary ? -1 : 1) || (a.familyIndex ?? 0) - (b.familyIndex ?? 0) || (a.addedAt ?? 0) - (b.addedAt ?? 0))
-  const seenN = new Set(); const seenE = new Set()
+  const seenE = new Set()
   return order.map((p) => {
     const numbers = (p.numbers || []).map((x) => ({ ...x, note: x.state === 'ok' ? '' : x.state }))
     const emails = (p.emails || []).map((x) => ({ ...x, note: x.state === 'ok' ? '' : x.state }))
     const waTo = []; const emailTo = []
-    if (usesWa(mode)) for (const x of numbers) if (!x.note) { const n = normNumber(x.number); if (seenN.has(n)) x.note = 'duplicate'; else { seenN.add(n); waTo.push(x.number) } }
+    if (usesWa(mode)) for (const x of numbers) if (!x.note) waTo.push(x.number)
     const wantEmail = mode === 'email' || mode === 'both' || (mode === 'fallback' && !waTo.length)
     if (wantEmail) for (const x of emails) if (!x.note) { const e = normEmail(x.email); if (seenE.has(e)) x.note = 'duplicate'; else { seenE.add(e); emailTo.push(x.email) } }
     let reason = null
     if (!waTo.length && !emailTo.length) {
-      const dup = (usesWa(mode) && numbers.some((x) => x.note === 'duplicate')) || (usesEmail(mode) && emails.some((x) => x.note === 'duplicate'))
+      const dup = usesEmail(mode) && emails.some((x) => x.note === 'duplicate')
       reason = dup ? 'duplicate' : mode === 'wa' ? 'no_wa' : mode === 'email' ? 'no_email' : 'unreachable'
     }
     return { ...p, numbers, emails, waTo, emailTo, viaWa: waTo.length > 0, viaEmail: emailTo.length > 0, reason }

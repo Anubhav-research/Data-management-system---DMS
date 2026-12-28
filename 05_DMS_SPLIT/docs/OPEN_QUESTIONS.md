@@ -162,7 +162,7 @@ Code markers read `DECISION-BC-V2-xx (default, confirm)`. DECISION-BC-05, BC-06,
 |---|---|---|---|
 | DECISION-BC-V2-01 | How a new list takes people | **Directly**, unless Admin picks With approval when making it | With approval by default |
 | DECISION-BC-V2-02 | Default channel when sending | WhatsApp, and email to people without WhatsApp | WhatsApp only; both to everyone |
-| DECISION-BC-V2-03 | A WhatsApp number that can't be used (wrong number, failed twice, or the same number as another person in the broadcast) | The person gets the email instead, when the channel is "WhatsApp, and email to people without WhatsApp" | Leave them out |
+| DECISION-BC-V2-03 | A WhatsApp number that can't be used (wrong number, or failed twice; DMS never saves one number on two people, 28 Dec 2026) | The person gets the email instead, when the channel is "WhatsApp, and email to people without WhatsApp" | Leave them out |
 | DECISION-BC-V2-04 | Email address that bounced | Left out after **one** bounced broadcast email, until the address is changed | After 2 bounces |
 | DECISION-BC-V2-05 | Who is told when a broadcast is sent | Admin (who sent it) and each IS whose clients got it. TL, VP and President are not told; they see it in the Sent tab | Seniors told too |
 | DECISION-BC-V2-06 | Reason when rejecting a request to add people | Settled: required (product owner, 21 Dec 2026; every request type since 28 Dec 2026) | – |
