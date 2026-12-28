@@ -219,7 +219,7 @@ const climb = []
 for (const pg of [pTL, pVP, pPres]) climb.push(await inPage(pg, (db, S, rid) => { const r = S('broadcasts').approveAdd(rid, 'OK'); return `${r.status}:${r.approverId}` }, req1.id))
 const midNote = await inPage(pVP, (db, S, rid) => db.notifications.filter((n) => n.to === 'u_vp' && n.code === 'N-BC-ADD-REQ' && n.link?.query?.request === rid).length, req1.id)
 const done1 = await inPage(pA, (db, S, rid, lid) => { const B = S('broadcasts'); const r = B.approveAdd(rid); return { status: r.status, added: r.result.added, by: B.activeMembers(lid).map((x) => x.approvedBy), steps: r.chain.map((s) => s.state).join() } }, req1.id, lists.approval)
-const okNote = await inPage(pIS, (db, S, lid) => db.notifications.filter((n) => n.to === 'u_is1' && n.code === 'N-BC-ADD-OK' && n.link?.path === `/broadcasts/list/${lid}`).length, lists.approval)
+const okNote = await inPage(pIS, (db, S, rid) => db.notifications.filter((n) => n.to === 'u_is1' && n.code === 'N-BC-ADD-OK' && n.link?.path === '/requests' && n.link?.query?.request === rid).length, req1.id)
 check(results, 'BC-06 one level at a time, the last adds them', !notTurn.ok && /not waiting for you/.test(notTurn.error) && climb.join() === 'Pending:u_vp,Pending:u_pres,Pending:u_admin' && midNote === 1 && done1.status === 'Approved' && done1.added === 2 && done1.by.join() === 'u_admin,u_admin' && done1.steps === 'Approved,Approved,Approved,Approved' && okNote === 1,
   `VP before David: "${notTurn.error}"; after David, Emma, Robert: ${climb.join(' → ')}; Emma told ${midNote}; Admin: ${done1.status}, ${done1.added} added (approved by ${done1.by.join(', ')}); John told ${okNote}`)
 
@@ -249,10 +249,12 @@ const remind = await inPage(pA, (db, S, rid) => {
   const n = (to) => db.notifications.filter((x) => x.to === to && x.code === 'N-BC-WAIT' && x.link?.query?.request === rid).length
   return { tl: n('u_tl1'), vp: n('u_vp'), reminded: Object.keys(r.reminded || {}).sort().join() }
 }, req3)
-const cancelTL = await tryIn(pTL, (db, S, rid) => S('broadcasts').cancelAdd(rid), req3)
-const cancel = await inPage(pIS, (db, S, rid) => S('broadcasts').cancelAdd(rid).status, req3)
-check(results, 'BC-08 reminders at 2 and 3 days; only the asker (or Admin) cancels', remind.tl === 2 && remind.vp === 1 && remind.reminded === 'd2,d3' && !cancelTL.ok && /Only the person who asked/.test(cancelTL.error) && cancel === 'Cancelled',
-  `David reminded ${remind.tl}×, his senior ${remind.vp}× (${remind.reminded}); David cancelling: "${cancelTL.error}"; John: ${cancel}`)
+const cancelTL = await tryIn(pTL, (db, S, rid) => S('broadcasts').recallAdd(rid), req3)
+const cancelA = await tryIn(pA, (db, S, rid) => S('broadcasts').recallAdd(rid), req3)
+const cancel = await inPage(pIS, (db, S, rid) => S('broadcasts').recallAdd(rid, 'QA: wrong list').status, req3)
+const recallNote = await inPage(pTL, (db, S, rid) => db.notifications.filter((n) => n.to === 'u_tl1' && n.code === 'N-BC-ADD-RECALL' && n.link?.query?.request === rid).length, req3)
+check(results, 'BC-08 reminders at 2 and 3 days; only the asker recalls', remind.tl === 2 && remind.vp === 1 && remind.reminded === 'd2,d3' && !cancelTL.ok && /Only the person who asked/.test(cancelTL.error) && !cancelA.ok && cancel === 'Recalled' && recallNote === 1,
+  `David reminded ${remind.tl}×, his senior ${remind.vp}× (${remind.reminded}); David recalling: "${cancelTL.error}"; Admin: "${cancelA.error}"; John: ${cancel}; David told ${recallNote}`)
 const adminAdd = await inPage(pA, (db, S, lid, cid) => { const r = S('broadcasts').addPeople(lid, [{ clientId: cid, memberKey: 'p' }]); return [r.added, r.pending] }, lists.approval, fx.ex[3])
 check(results, 'BC-09 Admin adds directly to an approval list', adminAdd.join() === '1,0', `Admin: added ${adminAdd[0]}, waiting ${adminAdd[1]}`)
 
@@ -514,7 +516,7 @@ check(results, 'BC-16 Investor DMS keeps its own lists', inv.names.includes('QA 
 }
 const uiReq = await inPage(pIS, (db, S, lid) => S('broadcasts').addRequestsFor('mine').find((r) => r.listId === lid && r.status === 'Pending')?.id, lists.approval)
 
-// BC-UI-03: the Requests tab and the drawer, up the chain to Admin's "Approve and add"
+// BC-UI-03: the Requests page and its drawer, up the chain to Admin (docs/REQUESTS.md)
 {
   // the list page: no request banner, no filter chips and no link to the request (22 Dec 2026); a waiting row says who
   // has it and can't be ticked; John (IS) gets no client owner picker
@@ -535,51 +537,51 @@ const uiReq = await inPage(pIS, (db, S, lid) => S('broadcasts').addRequestsFor('
   check(results, 'BC-UI-03a no banner, filters or request links; waiting rows say who has them; search by mobile', strip === 0 && chipN === 0 && waitRows === 2 && withTL.length === 2 && withTL.every((x) => /^With David/.test(x)) && links === 0 && ticks === 0
       && isLinks === 0 && isOwner === 0 && found.length === 1 && found[0].includes(fx.uiNames[0]),
     `banner ${strip}, chips ${chipN}; David: waiting rows ${waitRows} (${withTL.join(', ')}), request links ${links}, checkboxes on them ${ticks}; John: links ${isLinks}, owner picker ${isOwner}; search "10041" → ${found.length} row (${(found[0] || '').split('\n')[0]})`)
-  await go(pTL, P, '/broadcasts?tab=requests', 1500)
-  const rows = await pTL.getByTestId('bc-req-table').locator('tbody tr').count()
-  const headTL = (await pTL.getByTestId('bc-req-table').locator('thead').innerText().catch(() => '')).replace(/\s+/g, ' ')
+  await go(pTL, P, '/requests', 1500)
+  const rows = await pTL.getByTestId('rq-table').locator('tbody tr').count()
+  const headTL = (await pTL.getByTestId('rq-table').locator('thead').innerText().catch(() => '')).replace(/\s+/g, ' ')
   await shot(pTL, 'ui_requests_tl')
   const steps = []; let vpNotes = []
   for (const [pg, who] of [[pTL, 'tl'], [pVP, 'vp'], [pPres, 'pres'], [pA, 'admin']]) {
     await sync(pg)
-    await go(pg, P, `/broadcasts?tab=requests&request=${uiReq}`, 1500)
-    const label = await pg.getByTestId('bc-drawer-approve').innerText().catch(() => 'none')
-    const chain = await pg.getByTestId('bc-drawer-chain').locator('li').evaluateAll((li) => li.map((x) => x.dataset.state)).catch(() => [])
-    if (who === 'tl') { await pg.getByTestId('bc-drawer-people').waitFor({ timeout: 5000 }).catch(() => {}); await shot(pg, 'ui_drawer_tl'); await pg.locator('[data-testid=bc-drawer-comment] textarea, textarea[data-testid=bc-drawer-comment]').first().fill('QA: David checked these three') }
-    if (who === 'vp') { vpNotes = (await pg.getByTestId('bc-drawer-note').allInnerTexts()).map((x) => x.trim()); await shot(pg, 'ui_drawer_vp_sees_comment') }
-    await tap(pg, 'bc-drawer-approve'); await sleep(900)
+    await go(pg, P, `/requests?request=${uiReq}`, 1500)
+    const label = await pg.getByTestId('rq-drawer-approve').innerText().catch(() => 'none')
+    const chain = await pg.getByTestId('rq-drawer-chain').locator('li').evaluateAll((li) => li.map((x) => x.dataset.state)).catch(() => [])
+    if (who === 'tl') { await pg.getByTestId('rq-people').waitFor({ timeout: 5000 }).catch(() => {}); await shot(pg, 'ui_drawer_tl'); await pg.locator('[data-testid=rq-drawer-comment] textarea, textarea[data-testid=rq-drawer-comment]').first().fill('QA: David checked these three') }
+    if (who === 'vp') { vpNotes = (await pg.getByTestId('rq-step-comment').allInnerTexts()).map((x) => x.trim()); await shot(pg, 'ui_drawer_vp_sees_comment') }
+    await tap(pg, 'rq-drawer-approve'); await sleep(900)
     steps.push(`${who}:${label.trim()}:${chain.join('/')}`)
   }
   const after = await inPage(pA, (db, S, rid, lid, ids) => { const B = S('broadcasts'); return { status: B.addRequestById(rid).status, n: B.activeMembers(lid).filter((x) => ids.includes(x.clientId)).length } }, uiReq, lists.approval, fx.ui)
-  await sync(pIS); await go(pIS, P, '/broadcasts?tab=requests', 1500)
-  const views = await pIS.locator('[data-testid^=bc-req-view-]').evaluateAll((b) => b.map((x) => x.dataset.testid.replace('bc-req-view-', '')))
-  // a work queue: the approved request has left John's "My requests"
-  const mineText = await pIS.getByTestId('bc-req-table').innerText().catch(() => '')
-  const mineLeft = !(await pIS.getByTestId('bc-req-table').locator('tbody tr').filter({ hasText: 'QA Approval' }).count())
-  await go(pA, P, '/broadcasts?tab=requests', 1500)
-  const adminViews = await pA.locator('[data-testid^=bc-req-view-]').evaluateAll((b) => b.map((x) => x.dataset.testid.replace('bc-req-view-', ''))).catch(() => [])
-  check(results, 'BC-UI-03 drawer: approve up the chain; the last level adds', rows >= 1 && steps[0].startsWith('tl:Approve:') && steps[3].startsWith('admin:Approve and add:') && after.status === 'Approved' && after.n === 2 && views.includes('mine') && !adminViews.includes('mine'),
+  await sync(pIS); await go(pIS, P, '/requests', 1500)
+  const views = await pIS.locator('[data-testid^=rq-view-]').evaluateAll((b) => b.map((x) => x.dataset.testid.replace('rq-view-', '')))
+  // My requests keeps the decided ones, with their status (docs/REQUESTS.md §4; was a work queue until 28 Dec 2026)
+  const mineText = await pIS.getByTestId('rq-table').innerText().catch(() => '')
+  const mineKept = (await pIS.getByTestId('rq-table').locator('tbody tr').filter({ hasText: 'QA Approval' }).filter({ hasText: 'Approved' }).count()) > 0
+  await go(pA, P, '/requests', 1500)
+  const adminViews = await pA.locator('[data-testid^=rq-view-]').evaluateAll((b) => b.map((x) => x.dataset.testid.replace('rq-view-', ''))).catch(() => [])
+  check(results, 'BC-UI-03 drawer: approve up the chain; the last level adds', rows >= 1 && steps[0].startsWith('tl:Approve:') && steps[3].startsWith('admin:Approve:') && after.status === 'Approved' && after.n === 2 && views.join() === 'mine' && !adminViews.includes('mine'),
     `David's queue ${rows}; ${steps.join(' | ')}; ${after.status}, ${after.n} added; John's views ${views.join(', ')}; Admin's ${adminViews.join(', ')}`)
-check(results, 'BC-UI-03b a comment goes up; a queue of waiting requests only', vpNotes.some((x) => x.includes('QA: David checked these three')) && /Waiting/.test(headTL) && !/Status/.test(headTL) && adminViews.join() === 'approve' && mineLeft,
-  `Emma sees ${JSON.stringify(vpNotes)}; David's columns "${headTL.trim()}"; Admin's views ${adminViews.join(', ')}; approved request gone from John's list ${mineLeft} ("${mineText.replace(/\s+/g, ' ').slice(0, 80)}")`)
+check(results, 'BC-UI-03b a comment goes up; Waiting for me has no Status; My requests keeps decided ones', vpNotes.some((x) => x.includes('QA: David checked these three')) && /Waiting/.test(headTL) && !/Status/.test(headTL) && adminViews.join() === 'waiting,decided,stuck' && mineKept,
+  `Emma sees ${JSON.stringify(vpNotes)}; David's columns "${headTL.trim()}"; Admin's views ${adminViews.join(', ')}; approved request in John's My requests ${mineKept} ("${mineText.replace(/\s+/g, ' ').slice(0, 80)}")`)
 
 // BC-UI-03c: Reject opens a dialog that asks why (needed); John is told why; it leaves the queues
 {
   const rid = await inPage(pIS, (db, S, lid, cid) => S('broadcasts').addPeople(lid, [{ clientId: cid, memberKey: 'p' }]).request?.id || null, lists.approval, fx.ex[2])
-  await sync(pTL); await go(pTL, P, `/broadcasts?tab=requests&request=${rid}`, 1500)
-  await tap(pTL, 'bc-drawer-reject'); await sleep(500)
-  const dlg = await pTL.getByTestId('bc-reject-dialog').isVisible().catch(() => false)
-  const offEmpty = await pTL.getByTestId('bc-drawer-confirm').isDisabled().catch(() => false)
+  await sync(pTL); await go(pTL, P, `/requests?request=${rid}`, 1500)
+  await tap(pTL, 'rq-drawer-reject'); await sleep(500)
+  const dlg = await pTL.getByTestId('rq-dialog').isVisible().catch(() => false)
+  const offEmpty = await pTL.getByTestId('rq-dialog-confirm').isDisabled().catch(() => false)
   const refused = await tryIn(pTL, (db, S, x) => S('broadcasts').rejectAdd(x, '  '), rid)
   // the dialog sits above the drawer: typing into it works (Playwright refuses a covered field)
-  const typed = await pTL.locator('[data-testid=bc-reject-dialog] textarea').first().fill('QA: not in the 30% slab', { timeout: 4000 }).then(() => true).catch(() => false)
-  const onFilled = await pTL.getByTestId('bc-drawer-confirm').isEnabled().catch(() => false)
+  const typed = await pTL.locator('[data-testid=rq-dialog] textarea').first().fill('QA: not in the 30% slab', { timeout: 4000 }).then(() => true).catch(() => false)
+  const onFilled = await pTL.getByTestId('rq-dialog-confirm').isEnabled().catch(() => false)
   await shot(pTL, 'ui_reject_dialog')
-  await pTL.getByTestId('bc-drawer-confirm').click().catch(() => {}); await sleep(900)
+  await pTL.getByTestId('rq-dialog-confirm').click().catch(() => {}); await sleep(900)
   const st = await inPage(pTL, (db, S, x) => S('broadcasts').addRequestById(x)?.status, rid)
   const told = await inPage(pIS, (db, S, x) => db.notifications.find((n) => n.to === 'u_is1' && n.code === 'N-BC-ADD-NO' && n.link?.query?.request === x)?.text || '', rid)
-  await go(pTL, P, '/broadcasts?tab=requests&view=approve', 1300)
-  const tlLeft = await inPage(pTL, (db, S, x) => !S('broadcasts').addRequestsFor('approve').some((r) => r.id === x), rid)
+  await go(pTL, P, '/requests', 1300)
+  const tlLeft = await inPage(pTL, (db, S, x) => !S('requests').waitingForMe().some((r) => r.id === x), rid)
   check(results, 'BC-UI-03c reject asks why in a dialog', !!rid && dlg && offEmpty && !refused.ok && /Say why/.test(refused.error) && typed && onFilled && st === 'Rejected' && /David Miller rejected adding 1 person .*QA: not in the 30% slab/.test(told) && tlLeft,
     `request ${rid}; dialog ${dlg}; Reject off while empty ${offEmpty}; blank reason: "${refused.error}"; typed ${typed}; on ${onFilled}; ${st}; John told "${told}"; gone from David's queue ${tlLeft}`)
 }
@@ -994,7 +996,7 @@ for (const theme of ['dark', 'light']) {
       && Object.values(L).some((x) => x.mode === 'approval') && demo.pending >= 3 && demo.rejected >= 1 && demo.scheduled === 1 && demo.c && demo.c[0] > 0 && demo.c[1] > 0
       && iDemo.list === 1 && iDemo.c && iDemo.c[0] > 0 && iDemo.c[1] > 0 && iDemo.mixed === 0,
     `lists ${Object.entries(L).map(([n, x]) => `${n} ${x.people} (${x.mode}, ${x.copies} copy)`).join('; ')}; add requests: ${demo.pending} waiting, ${demo.approved} approved, ${demo.rejected} rejected; scheduled ${demo.scheduled}; RBI report WhatsApp/email/failed ${demo.c?.join('/')}; Investor SIP ${iDemo.c?.join('/')}; run twice: ${/already there/.test(out2) ? 'stops' : out2.slice(0, 80)}${/FAILED/.test(out1 + out3) ? ` · ${(out1 + out3).slice((out1 + out3).indexOf('FAILED'), (out1 + out3).indexOf('FAILED') + 700).replace(/\s+/g, ' ')}` : ''}`)
-  await go(pA, P, '/broadcasts?tab=requests', 1500); await shot(pA, 'demo_requests')
+  await go(pA, P, '/requests', 1500); await shot(pA, 'demo_requests')
   await go(pA, P, '/broadcasts', 1200); await shot(pA, 'demo_lists')
   await go(pA, P, '/broadcasts?tab=sent', 1200); await shot(pA, 'demo_sent')
 }

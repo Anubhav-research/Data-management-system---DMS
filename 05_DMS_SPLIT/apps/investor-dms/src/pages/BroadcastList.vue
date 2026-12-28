@@ -4,7 +4,7 @@
 // only with no broadcast scheduled; a soft delete, logged).
 // People: only the viewer's clients (IS: own; seniors: their team; Admin: all), found by name, Client ID or mobile
 // number; TL and above also by client owner (22 Dec 2026: no filter chips, no request banner and no link to the request:
-// requests are in Broadcasts → Requests). Each row shows the WhatsApp numbers and emails the person gets broadcasts on
+// requests are on the Requests page, docs/REQUESTS.md). Each row shows the WhatsApp numbers and emails the person gets broadcasts on
 // (masked, picked when they were added) and why one can't be used; people waiting for approval say so and who has the
 // request; once it is approved they are an ordinary row, once rejected they are gone. A client who leaves (Pool, Junk,
 // Unassigned, an investor now) is taken out of every list by itself.

@@ -21,7 +21,7 @@ export const {
   listById, visibleLists, canSeeList, canAddToList, canManageList, canCreateList, canSend, activeMembers, liveMembers,
   createList, editList, renameList, describeList, setAddMode, duplicateList, deleteList,
   addPeople, removeMembers, removeFamily, canRemoveRow, changeMemberTo, memberChoices, listRows, listSummary, familyLists, familyChoices, previewAdd, canAddFromRecord, needsApproval, firstApprover,
-  addRequestById, addRequestsFor, addRequestPeople, approveAdd, rejectAdd, cancelAdd, isMyAddTurn, currentStep, waitingForMe,
+  addRequestById, addRequestsFor, addRequestPeople, approveAdd, rejectAdd, recallAdd, moveOnAdd, isMyAddTurn, currentStep, waitingForMe,
   templates, templateById, pickableTemplates, pickable, hasEmail, pairOf, joinedOf, valuesProblem, displayValues, testKey, contextFor,
   requestById, scheduledOf, sendPlan, sendBroadcast, cancelBroadcast, dailyUse, scheduledBroadcasts,
   undoBroadcast, holdingBroadcasts, saveDraft, drafts, deleteDraft, draftProblems, sendTestToMe, myTests, isTested, templateUsage, versionOf,

@@ -2,7 +2,7 @@
 // Table used by every list (DMS_01 §6). Checkbox column when selectable (Admin bulk, BULK-001),
 // footer with page sizes 20/50/100 and "x of y" count. Cells can be customised with #cell-<key> slots.
 import { computed, ref, watch } from 'vue'
-import { Checkbox, Button, Dropdown } from 'frappe-ui'
+import { Checkbox, Button, Dropdown, Tooltip } from 'frappe-ui'
 
 const props = defineProps({
   columns: { type: Array, required: true }, // [{ key, label, width?, class?, align? }]
@@ -10,6 +10,7 @@ const props = defineProps({
   rowKey: { type: String, default: 'id' },
   selectable: Boolean,
   canSelect: { type: Function, default: null }, // which rows get a checkbox (default: every row)
+  unpickableHint: { type: String, default: '' }, // rows that can't be ticked show a greyed box with this tip (Requests: "Open to review …")
   pageSizes: { type: Array, default: () => [20, 50, 100] },
   totalLabel: String, // override footer text e.g. "Total rows: 15240"
   emptyText: { type: String, default: 'No records found' },
@@ -59,6 +60,7 @@ const to = computed(() => Math.min(page.value * pageSize.value, props.rows.lengt
           <tr v-for="row in visible" :key="row[rowKey]" class="group cursor-pointer hover:bg-surface-gray-1" :class="rowClass?.(row)" @click="emit('row-click', row)">
             <td v-if="selectable" class="border-b px-3 py-2.5" @click.stop>
               <Checkbox v-if="pickable(row)" :model-value="selection.includes(row[rowKey])" @update:model-value="toggle(row[rowKey])" />
+              <Tooltip v-else-if="unpickableHint" :text="unpickableHint"><span class="block size-4 cursor-not-allowed rounded-[4px] border border-outline-gray-2 bg-surface-gray-2" :aria-label="unpickableHint" data-testid="row-unpickable" /></Tooltip>
             </td>
             <td v-for="c in columns" :key="c.key" class="border-b align-middle text-ink-gray-8" :class="[dense ? 'px-1.5 py-2 first:pl-4' : 'px-3 py-2.5', c.class, c.align === 'right' && 'text-right']">
               <slot :name="`cell-${c.key}`" :row="row" :value="row[c.key]">{{ row[c.key] ?? '-' }}</slot>

@@ -12,7 +12,6 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     ActivityTab: typeof import('./src/components/record/ActivityTab.vue')['default']
-    AddRequestDrawer: typeof import('./src/components/broadcast/AddRequestDrawer.vue')['default']
     AddToListDialog: typeof import('./src/components/broadcast/AddToListDialog.vue')['default']
     AdvisorPicker: typeof import('./src/components/modals/AdvisorPicker.vue')['default']
     ApprovalBar: typeof import('./src/components/record/ApprovalBar.vue')['default']
@@ -71,8 +70,8 @@ declare module 'vue' {
     RegisterDialog: typeof import('./src/components/meetings/RegisterDialog.vue')['default']
     RelativeWhen: typeof import('./src/components/meetings/RelativeWhen.vue')['default']
     RemoveMemberWizard: typeof import('./src/components/record/RemoveMemberWizard.vue')['default']
-    RequestsTab: typeof import('./src/components/broadcast/RequestsTab.vue')['default']
-    ReviewChangesDrawer: typeof import('./src/components/record/ReviewChangesDrawer.vue')['default']
+    RequestDrawer: typeof import('./src/components/requests/RequestDrawer.vue')['default']
+    RequestWhat: typeof import('./src/components/requests/RequestWhat.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     ScheduleEditor: typeof import('./src/components/meetings/ScheduleEditor.vue')['default']

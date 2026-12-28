@@ -1,5 +1,5 @@
 // Investor DMS dashboard, version 3 (product owner, 27 Nov 2026). Only this website's own data. The same frame as
-// Prospect DMS (picker, compare, requests, period). What each reader asks:
+// Prospect DMS (picker, compare, Items to approve, period). What each reader asks:
 //   IS                   - "how are my deals and calls going, what is planned, what do I do today"
 //   TL / VP / President  - the same for their team, who to coach (effort vs results), every person, teams compared
 //   Admin                - everyone, plus the Unassigned Investors queue
@@ -11,9 +11,10 @@
 import { useDb } from '@/stores/db'
 import { perRun, byPerson, plainStore } from '@mh/core-ui/dash/data.js'
 import { visibleUserIds, isAdmin, isSupervisor, downline } from './access'
-import { myPendingApprovals, approve, reject } from './approvals'
+import { waitingForMe } from './requests'
+import * as RQ from '@mh/core-ui/requests/index.js'
 import { STAGE_ROUTE, LIMITS, CALL_OUTCOMES, AUM_BANDS, MEET_CALL_OUTCOMES } from '@/data/masters'
-import { remDays, addMonths, clientName, fullName } from './lifecycle'
+import { remDays, addMonths } from './lifecycle'
 import { investmentSignals } from './investorSignals'
 import { DEF } from '@/data/dashboardDefinitions'
 import * as R from '@mh/core-ui/dash/rules.js'
@@ -145,43 +146,22 @@ function buckets(p) {
 }
 const inB = (b, t) => t >= b.from && t < b.to
 
-// ---------------------------------------------------------------- requests (top bar; same as Prospect DMS)
-const person = (u) => (u ? { name: u.name, code: u.mhf_id || '' } : { name: '—', code: '' })
-const dayLabel = (t) => (t ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '')
-function whatChanges(x, c) {
-  if (x.category === 'Group Member' && x.payload?.op === 'add') return [`Add ${fullName(x.payload.member)}${x.payload.member?.relationship ? ` as ${x.payload.member.relationship}` : ''}`]
-  if (x.category === 'Group Member') return [`Remove ${(x.payload?.memberKeys || []).map((k) => fullName(c?.members.find((m) => m.key === k) || {})).filter(Boolean).join(', ') || 'members'} from the group`]
-  return (x.changes || []).map((ch) => {
-    const who = ch.memberName && c && ch.memberName !== clientName(c) ? `${ch.memberName} · ` : ''
-    if (ch.kind === 'add') return `${who}${ch.label}: add ${ch.new}`
-    if (ch.kind === 'delete') return `${who}${ch.label}: remove ${ch.old}`
-    return `${who}${ch.label}: ${ch.old || '(empty)'} → ${ch.new || '(empty)'}`
-  })
-}
-function requests() {
-  const s = db(); const now = Date.now()
+// ---------------------------------------------------------------- Items to approve (docs/REQUESTS.md §2, §3)
+// A small card at the top for whoever decides requests (TL and above): how many wait for this person and the 3 oldest
+// (type, what, who asked, how long it has waited at their level). No decisions here: a row opens the request in the
+// Requests page with its drawer open, View all opens the page. Requests below the reader's level never count here.
+function itemsToApprove() {
   if (!(isSupervisor() || isAdmin())) return null
-  const byId = new Map()
-  const row = (x) => {
-    byId.set(x.id, x)
-    const c = x.clientId && s.clientById(x.clientId)
-    return {
-      id: x.id, label: c ? clientName(c) : x.category, type: (x.categories || [x.category]).join(', '), lines: whatChanges(x, c),
-      by: { ...person(s.userById(x.requestedBy)), on: dayLabel(x.requestedOn) },
-      approved: (x.chain || []).filter((st) => st.state === 'Approved' || st.state === 'Skipped').map((st) => ({ ...person(s.userById(st.userId)), on: dayLabel(st.at), skipped: st.state === 'Skipped', edited: !!st.edited })),
-      days: Math.floor((now - R.reachedCurrentLevelAt(x)) / DAY), tone: R.approvalTone(x),
-      to: { path: `/record/${x.clientId}`, query: { tab: 'data', approval: x.id } },
-    }
+  const list = waitingForMe() // oldest first, only what reached this person
+  const u = (id) => db().userById(id)
+  return {
+    count: list.length,
+    oldest: list.slice(0, 3).map((r) => ({
+      id: r.id, type: r.type, title: r.title, by: { name: u(r.askedBy)?.name || '—', code: u(r.askedBy)?.mhf_id || '' },
+      days: RQ.waitingDays(r), tone: RQ.waitingTone(r), to: { path: '/requests', query: { request: r.id } },
+    })),
+    to: { path: '/requests' },
   }
-  const waiting = myPendingApprovals().map(row).sort((a, b) => b.days - a.days)
-  function decide(id, action) {
-    const x = byId.get(id)
-    try {
-      if (action === 'approve') { approve(x); return { ok: true, message: x.status === 'Approved' ? 'Approved – change applied' : 'Approved – sent to the next level' } }
-      reject(x); return { ok: true, message: 'Rejected – the requester is told' }
-    } catch (e) { return { ok: false, message: e.message } }
-  }
-  return { waiting, decide }
 }
 
 // ---------------------------------------------------------------- overview: headline cards + trend + to-do
@@ -524,5 +504,5 @@ function build(f) {
   // two or more teams (or people) chosen: their comparison at the bottom (the page scrolls to it)
   const sel = parseScope(f.scope)
   if (sel.list.length > 1 && tl) sections.push(compareSection(p, sel))
-  return { sections, caption: prev.caption, period: p, requests: requests(), insights: highlights(p, prev, users) }
+  return { sections, caption: prev.caption, period: p, approvals: itemsToApprove(), insights: highlights(p, prev, users) }
 }

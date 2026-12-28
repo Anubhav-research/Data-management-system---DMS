@@ -165,7 +165,7 @@ Code markers read `DECISION-BC-V2-xx (default, confirm)`. DECISION-BC-05, BC-06,
 | DECISION-BC-V2-03 | A WhatsApp number that can't be used (wrong number, failed twice, or the same number as another person in the broadcast) | The person gets the email instead, when the channel is "WhatsApp, and email to people without WhatsApp" | Leave them out |
 | DECISION-BC-V2-04 | Email address that bounced | Left out after **one** bounced broadcast email, until the address is changed | After 2 bounces |
 | DECISION-BC-V2-05 | Who is told when a broadcast is sent | Admin (who sent it) and each IS whose clients got it. TL, VP and President are not told; they see it in the Sent tab | Seniors told too |
-| DECISION-BC-V2-06 | Reason when rejecting a request to add people | Optional | Required |
+| DECISION-BC-V2-06 | Reason when rejecting a request to add people | Settled: required (product owner, 21 Dec 2026; every request type since 28 Dec 2026) | – |
 | DECISION-BC-V2-07 | Making a list from the "Add to broadcast list" dialog | Admin can, and chooses Directly / With approval there | Only from the Broadcasts page |
 | DECISION-BC-V2-09 | A person who opted out (STOP or Unsubscribe) wants broadcasts again | Not possible in DMS for now: nobody changes it by hand. To confirm: let the person opt back in by replying START, or let Admin clear it | START reply; Admin clears it |
 | DECISION-BC-V2-08 | A list changed from With approval to Directly | Requests already waiting carry on up the chain | Approve them at once |
@@ -209,3 +209,11 @@ Code markers read `DECISION-BC-V2-xx (default, confirm)`. DECISION-BC-05, BC-06,
 | DECISION-ST-13 | Family tags: how many on one family | One per person (product owner, 25 Dec 2026: "for 1 group at most 1 tag"): a tag put on replaces that person's other one; others' tags are separate, as tags are personal. Old data keeps the last one put on. The Tags filter drops "All of these" | One per family for everyone (a TL's tag would replace the IS's, which the IS can't see) |
 | DECISION-DASH-DOJ | Dashboard "Since joining": whose date of joining | The people in view: one person's own; a team or everyone, the earliest of them. No date known: the last 365 days. Charted by month, no comparison | Always the signed-in person's own date; or no option when the date is missing |
 | DECISION-TV-12 | 1-Many Meet messages: values of the variables DMS fills | Every variable a message's template uses has a field beside the template showing DMS's value; a value typed there replaces it for that message and channel only. Per-person and send-time ones (client name, own link, when, meeting ID, passcode) stay DMS's | Fields only for the typed variables (before 25 Dec 2026); or the same in Broadcast and the 1-1 link form too |
+
+## 23. Requests: defaults to confirm (`docs/REQUESTS.md`, 28 Dec 2026)
+
+| ID | Question | Default used | Alternative |
+|---|---|---|---|
+| DECISION-RQ-01 | How far back **Decided by me** goes | The last 90 days (`DECIDED_DAYS` in `packages/core-ui/src/requests/index.js`) | 30 days; 1 year; everything |
+| DECISION-RQ-02 | Dashboard figures about requests below the viewer | None. The **Items to approve** card counts only Waiting for me; the Admin "Approvals stuck" and "Pending by level / category" cards were already removed (27 Nov 2026) | A count of the team's pending requests for seniors |
+| DECISION-RQ-03 | How Admin handles a request stuck at someone else's level | Admin sees it only under **Stuck**, after it has waited **more than 3 days** at one level, and can **Move to next level** with a reason (never past the top level). The approver it moves past is told (`STUCK_DAYS`) | 2 days; Admin reassigns it to a named person; Admin sees every request at once |

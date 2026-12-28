@@ -2,13 +2,14 @@
 // One form, three uses (same Figma layout):
 //  mode 'prospect'  - Create Prospect (Fig 12052; PL-001; X02 CREATE_PROSPECT_FORM) -> Send for Approval
 //  mode 'member'    - Add Group Member (Fig 30148; D03 §20) -> Send for Approval (adds Relationship with Primary*)
-//  review=request   - approver view (Fig 12221 / 30305): approval flow footer + Reject / Approve; fields editable.
+//  request=…        - the approver edits the details before approving (docs/REQUESTS.md §2): "Use these details" hands
+//                     the edited version back to the request drawer, where the decision is made.
 import { ref, computed, watch } from 'vue'
 import { Dialog, Button, FormControl, Checkbox, toast } from 'frappe-ui'
 import PersonSelect from '@mh/core-ui/components/PersonSelect.vue'
 import { useDb } from '@/stores/db'
 import { GENDERS, CONTACT_TYPES, ADDRESS_TYPES, RELATIONSHIPS } from '@/data/masters'
-import { submitRequest, approve, reject, isMyTurn } from '@/services/approvals'
+import { submitRequest } from '@/services/approvals'
 import { assertRoom, plCount } from '@/services/lifecycle'
 import { visibleUserIds } from '@/services/access'
 import { newFamilyId } from '@/services/family'
@@ -16,7 +17,7 @@ import { assertCreatable } from '@/services/numberCheck'
 
 const props = defineProps({ mode: { type: String, default: 'prospect' }, clientId: String, request: Object })
 const open = defineModel('open', { default: false })
-const emit = defineEmits(['done'])
+const emit = defineEmits(['done', 'edited'])
 const db = useDb()
 const uid = () => 'r' + Math.random().toString(36).slice(2, 8)
 
@@ -37,11 +38,10 @@ watch(open, (v) => {
   } else f.value = blank()
 })
 const reviewing = computed(() => !!props.request)
-const canDecide = computed(() => props.request && props.request.status === 'Pending' && isMyTurn(props.request))
 // VP and President create Prospects for their own (personal) book only (product owner, 06 Nov 2026)
 const personalOnly = computed(() => ['VP', 'President'].includes(db.me?.role))
 const assignees = computed(() => db.users.filter((u) => u.active && u.role !== 'Admin' && (personalOnly.value ? u.id === db.sessionUserId : db.me.role === 'Admin' || visibleUserIds().includes(u.id))))
-const title = computed(() => (props.mode === 'member' ? 'Add Group Member' : 'Create Prospect'))
+const title = computed(() => (reviewing.value ? (props.mode === 'member' ? 'Edit the new group member' : 'Edit the new Prospect') : props.mode === 'member' ? 'Add Group Member' : 'Create Prospect'))
 
 function validate() {
   const e = {}
@@ -89,17 +89,12 @@ async function send() {
     open.value = false; emit('done')
   } catch (e) { toast.error(e.message) }
 }
-function doApprove() {
+/** The edited details go back to the request drawer; nothing is decided here. */
+function useEdits() {
   if (!validate()) return
-  try {
-    const payload = props.mode === 'member' ? { ...props.request.payload, member: { ...person(), relationship: f.value.relationship } } : { client: { ...props.request.payload.client, members: [person()], assignedTo: f.value.assignedTo } }
-    approve(props.request, null, payload)
-    toast.success(props.request.status === 'Approved' ? 'Approved – change applied' : 'Approved – sent to the next level')
-    open.value = false; emit('done')
-  } catch (e) { toast.error(e.message) }
+  const payload = props.mode === 'member' ? { ...props.request.payload, member: { ...person(), relationship: f.value.relationship } } : { client: { ...props.request.payload.client, members: [person()], assignedTo: f.value.assignedTo } }
+  emit('edited', payload); open.value = false
 }
-function doReject() { try { reject(props.request); toast.success('Request rejected'); open.value = false; emit('done') } catch (e) { toast.error(e.message) } }
-const stateCls = { Approved: 'bg-surface-green-2 text-ink-green-7 border-outline-green-3', Pending: 'bg-surface-amber-2 text-ink-amber-7 border-outline-amber-3', Waiting: 'bg-surface-gray-2 text-ink-gray-6', Skipped: 'bg-surface-gray-2 text-ink-gray-5', Rejected: 'bg-surface-red-2 text-ink-red-7' }
 const addRow = (k, row, max) => { if (!max || f.value[k].length < max) f.value[k].push({ id: uid(), ...row }) }
 </script>
 <template>
@@ -155,20 +150,11 @@ const addRow = (k, row, max) => { if (!max || f.value[k].length < max) f.value[k
     </div>
     <template #actions>
       <div class="flex items-center gap-3">
-        <div v-if="reviewing" class="flex flex-1 flex-wrap items-center gap-1.5 text-xs">
-          <span class="font-medium uppercase tracking-wide text-ink-gray-5">Approval flow:</span>
-          <template v-for="(s, i) in request.chain" :key="i">
-            <span v-if="i" class="lucide-chevron-right size-3 text-ink-gray-4" />
-            <span class="rounded-full border px-2 py-0.5" :class="stateCls[s.state]">{{ db.userById(s.userId)?.name }} · {{ s.state === 'Approved' ? 'DONE' : s.state }}</span>
-          </template>
-        </div>
+        <p v-if="reviewing" class="flex-1 text-sm text-ink-gray-6">Your version goes to the next level when you approve.</p>
         <div class="ml-auto flex gap-2">
           <template v-if="reviewing">
-            <template v-if="canDecide">
-              <Button theme="red" variant="subtle" label="Reject" @click="doReject" />
-              <Button variant="solid" label="Approve" @click="doApprove" />
-            </template>
-            <span v-else class="text-sm text-ink-gray-5">{{ request.status === 'Pending' ? 'Waiting for another approver' : request.status }}</span>
+            <Button label="Cancel" @click="open = false" />
+            <Button variant="solid" label="Use these details" data-testid="rq-use-edits" @click="useEdits" />
           </template>
           <Button v-else variant="solid" label="Send for Approval" :loading="checking" @click="send" />
         </div>

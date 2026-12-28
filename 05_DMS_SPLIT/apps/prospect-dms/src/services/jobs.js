@@ -13,6 +13,7 @@ import { fullName, runClocks, familyReminders } from './lifecycle'
 import { workableMembers, normalize } from './family'
 import { refreshMeets, pullMeetingData, publishDirectory, runBulkJobs, runLiveNudges } from './meetings'
 import { runJobs as runBroadcastJobs } from './broadcasts'
+import { runRequestJobs } from './requests'
 
 const db = () => useDb()
 const running = {}
@@ -57,6 +58,7 @@ export function startBackgroundJobs() {
   every('bulkSchedule', 60000, runBulkJobs, 8000) // each meet's reminders and automatic client messages, then the counts (docs/MEETINGS_V3_REPORT.md)
   every('liveNudge', 60000, runLiveNudges, 10000) // a running meet: tell each IS who has not joined, 10 minutes in (9 Dec 2026)
   every('broadcasts', 3000, runBroadcastJobs, 7000) // broadcasts: send what is due (in the send window), move message statuses, replies, waiting requests
+  every('requests', 60000, runRequestJobs, 11000) // approval requests: reminders at 2 and 3 days at one level (docs/REQUESTS.md)
   every('meetPulls', 60000, pullMeetingData, 9000) // attendance and recordings after meetings; the missing-recording reminder (§6, §8)
 }
 

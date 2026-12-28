@@ -76,8 +76,8 @@ for (const [site, base] of SITES) {
   } catch (e) { log('  drill menu failed:', e.message.split('\n')[0]) }
   await relock(page)
   try {
-    await page.click('[data-testid=dash-requests-btn]'); await page.waitForTimeout(800); await shot(page, `${site}-state-requests`, false)
-  } catch (e) { log('  requests failed:', e.message.split('\n')[0]) }
+    await page.locator('[data-testid=dash-approvals]').scrollIntoViewIfNeeded(); await page.waitForTimeout(400); await shot(page, `${site}-state-approvals`, false)
+  } catch (e) { log('  items to approve failed:', e.message.split('\n')[0]) }
   await page.context().close()
 }
 await browser.close()

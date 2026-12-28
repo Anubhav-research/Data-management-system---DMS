@@ -1,7 +1,7 @@
 <script setup>
 // The dashboard header (prompt §4.1, §4.2). Greeting and one useful sentence built from the top two "Needs attention"
 // items (its numbers open their lists); on the right the period pill (actual dates + preset, a menu), the person picker
-// (slot `scope`, TL and above), the bell with what waits for this person's decision, and + New. Under it, plain
+// (slot `scope`, TL and above) and + New (what waits for a decision: the Items to approve card under it). Under it, plain
 // underline tabs. Sticky; when the page scrolls it collapses to one 56 px line (`compact`).
 import { ref } from 'vue'
 import { Dropdown } from 'frappe-ui'
@@ -10,13 +10,12 @@ const props = defineProps({
   name: String,
   sentence: { type: Array, default: () => [] }, // [{ t } | { n, drill, label }]; empty = all caught up
   period: { type: Object, required: true }, // { text: '1–7 Dec', preset: 'MTD', ranges: [{ key, short, label }], current }
-  requests: { type: Number, default: null }, // TL and above; null hides the count
   notifications: { type: Number, default: 0 },
   newItems: { type: Array, default: () => [] }, // [{ label, icon, key }]
   tabs: { type: Array, default: () => [] }, tab: String,
   compact: Boolean, now: { type: Number, default: () => Date.now() },
 })
-const emit = defineEmits(['open', 'range', 'custom', 'tab', 'new', 'bell'])
+const emit = defineEmits(['open', 'range', 'custom', 'tab', 'new'])
 const filtersOpen = ref(false) // phones: the controls fold behind one Filters button
 const periodOptions = () => props.period.ranges.map((r) => ({ label: `${r.short ? `${r.short} · ` : ''}${r.label}`, icon: r.key === props.period.current ? 'check' : undefined, onClick: () => (r.key === 'Custom' ? emit('custom') : emit('range', r.key)) }))
 const newOptions = () => props.newItems.map((x) => ({ label: x.label, icon: x.icon, onClick: () => emit('new', x.key) }))
@@ -45,12 +44,6 @@ const newOptions = () => props.newItems.map((x) => ({ label: x.label, icon: x.ic
       </Dropdown>
       </slot>
       <slot name="scope" />
-      <slot name="bell">
-      <button type="button" class="dv-focus relative flex size-8 items-center justify-center rounded-lg border" style="background: var(--dv-card); border-color: var(--dv-border)" :aria-label="requests ? `Notifications · ${requests} requests waiting for you` : 'Notifications'" data-testid="dash-bell" @click="emit('bell')">
-        <span class="lucide-bell size-4 dv-ink-2" />
-        <span v-if="requests" class="absolute -right-1.5 -top-1.5 min-w-[18px] rounded-full px-1 text-center text-[11px] font-semibold leading-[18px] text-white dv-num" style="background: var(--dv-red)" data-testid="dash-requests-count">{{ requests }}</span>
-      </button>
-      </slot>
       <Dropdown v-if="newItems.length" :options="newOptions()" placement="right">
         <button type="button" class="dv-focus inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium" style="background: var(--dv-ink); color: var(--dv-card)" data-testid="dash-new">
           <span class="lucide-plus size-4" aria-hidden="true" />New<span class="lucide-chevron-down size-3.5 opacity-70" aria-hidden="true" />
