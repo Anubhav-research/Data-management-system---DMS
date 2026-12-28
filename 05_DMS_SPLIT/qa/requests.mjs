@@ -65,8 +65,6 @@ const decideAs = (pg, rid, action, opts = {}) => inPage(pg, (db, S, x, act, o) =
 // ================================================================ RQ-01 visibility: the screenshot case
 const r1 = await submit(pIS, nameChange(fx.single[0], 'QAChanged'))
 const vp0 = await viewsOf(pVP, r1); const tl0 = await viewsOf(pTL, r1); const a0 = await viewsOf(pA, r1)
-await go(pVP, P, '/dashboard', 2500)
-const vpCard0 = await pVP.getByTestId('dash-approvals').innerText().catch(() => '')
 await go(pVP, P, `/requests?request=${r1}`, 1500)
 const vpDrawer0 = await pVP.getByTestId('rq-drawer-none').count()
 await shot(pVP, 'vp_before_tl')
@@ -85,11 +83,11 @@ const decidedNow = (await pVP.getByTestId('rq-table').locator('tbody tr', { hasT
 await shot(pVP, 'decided_by_me')
 const isChain = await inPage(pIS, (db, S, x) => { const R = S('requests'); return { mine: R.myRequests().some((r) => r.id === x), chain: R.byId(x).chain.map((s) => `${s.role}:${s.state}`) } }, r1)
 check(results, 'RQ-01 a request reaches the VP only after the TL: no view, count, card or drawer before',
-  tl0.waiting.includes(r1) && seesNowhere(vp0, r1) && !vpCard0.includes('Name change') && vpDrawer0 === 1 && !a0.waiting.includes(r1) && !a0.stuck.includes(r1)
+  tl0.waiting.includes(r1) && seesNowhere(vp0, r1) && vpDrawer0 === 1 && !a0.waiting.includes(r1) && !a0.stuck.includes(r1)
     && tlOk.ok && /sent to Emma Clark \(VP\)/.test(tlOk.message) && vp1.waiting.includes(r1) && vp1.count === vp0.count + 1 && vpRow === 1
     && /Approved – sent to Robert Brown \(President\)/.test(vpToast) && vp2.decided.includes(r1) && /Approved by you · now with Robert Brown \(President\)/.test(decidedNow)
     && isChain.mine && isChain.chain.join() === 'TL:Approved,VP:Approved,President:Pending,Admin:Next',
-  `before: TL ${tl0.waiting.includes(r1)}, VP nowhere ${seesNowhere(vp0, r1)} (card "${vpCard0.replace(/\s+/g, ' ').slice(0, 60)}", drawer says not reached ${vpDrawer0}), Admin ${a0.waiting.includes(r1)}; TL: "${tlOk.message}"; VP after: waiting ${vp1.waiting.includes(r1)} (count ${vp0.count} → ${vp1.count}, row ${vpRow}); VP: "${vpToast}"; Decided by me "${decidedNow.slice(0, 120)}"; John sees ${isChain.chain.join(' → ')}`)
+  `before: TL ${tl0.waiting.includes(r1)}, VP nowhere ${seesNowhere(vp0, r1)} (drawer says not reached ${vpDrawer0}), Admin ${a0.waiting.includes(r1)}; TL: "${tlOk.message}"; VP after: waiting ${vp1.waiting.includes(r1)} (count ${vp0.count} → ${vp1.count}, row ${vpRow}); VP: "${vpToast}"; Decided by me "${decidedNow.slice(0, 120)}"; John sees ${isChain.chain.join(' → ')}`)
 
 // ================================================================ RQ-02 Admin: only on reaching Admin, except Stuck after 3 days; Move to next level
 const a1 = await viewsOf(pA, r1)
@@ -247,22 +245,17 @@ const rem = await inPage(pA, (db, S) => {
 })
 check(results, 'RQ-09 reminders at 2 and 3 days for data changes too', rem.tl === 2 && rem.vp === 1 && rem.reminded === 'd2,d3', `David ${rem.tl}×, his senior ${rem.vp}× (${rem.reminded})`)
 
-// ================================================================ RQ-10 the badge and the Dashboard card
+// ================================================================ RQ-10 the badge; no requests on the Dashboard
 await go(pTL, P, '/prospects', 1500)
 const tlCount = (await viewsOf(pTL)).count
 const badge = Number((await pTL.getByTestId('tool-requests-badge').innerText().catch(() => '0')).trim())
 await shot(pTL, 'topbar_badge')
 await go(pTL, P, '/dashboard', 2500)
-const cardCount = Number((await pTL.getByTestId('dash-approvals-count').innerText().catch(() => '0')).trim())
-const cardRows = await pTL.getByTestId('dash-approval').count()
-const cardButtons = await pTL.getByTestId('dash-approvals').getByRole('button', { name: /^(Approve|Reject)/ }).count()
-await shot(pTL, 'dashboard_card')
-await pTL.getByTestId('dash-approval').first().click(); await sleep(1200)
-const cardOpens = /\/requests\?request=/.test(decodeURIComponent(pTL.url())) && (await pTL.getByTestId('rq-drawer').count()) === 1
+const card = await pTL.getByTestId('dash-approvals').count() // product owner, 28 Dec 2026: no requests card on the Dashboard
 const isIcon = await (async () => { await go(pIS, P, '/prospects', 1200); return pIS.getByTestId('tool-requests').count() })()
-check(results, 'RQ-10 the badge equals Waiting for me; the card shows the count and the 3 oldest, no decisions',
-  badge === tlCount && cardCount === tlCount && cardRows === Math.min(3, tlCount) && cardButtons === 0 && cardOpens && isIcon === 1,
-  `waiting ${tlCount}; badge ${badge}; card ${cardCount}, rows ${cardRows}, decision buttons ${cardButtons}; a row opens its drawer ${cardOpens}; IS has the icon ${isIcon}`)
+check(results, 'RQ-10 the badge equals Waiting for me; the Dashboard has no requests card',
+  badge === tlCount && card === 0 && isIcon === 1,
+  `waiting ${tlCount}; badge ${badge}; Dashboard requests card ${card}; IS has the icon ${isIcon}`)
 
 // ================================================================ RQ-11 what is gone, and the old links
 await go(pTL, P, '/broadcasts', 1500)

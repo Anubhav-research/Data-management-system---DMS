@@ -21,10 +21,6 @@ const props = defineProps({
   showScope: Boolean,
   caption: String, // e.g. "vs previous 30 days"
   name: String,
-  // Items to approve (docs/REQUESTS.md §3), only for people who decide: { count, oldest: [{ id, type, title, by: { name,
-  // code }, days, tone, to }], to }. A request reaches a person only after every level below approved it; nothing is
-  // decided here - a row opens the request on the Requests page.
-  approvals: { type: Object, default: null },
   // design review 27 Nov 2026: the website's accent ('p' Prospect blue, 'i' Investor aqua) and the highlights - a few
   // sentences the services write from the numbers ({ key, icon, tone: good | warn | bad | info, title, text, drill })
   accent: { type: String, default: 'p' },
@@ -304,26 +300,6 @@ function scopeTo(uid) { set({ scope: `user:${uid}` }); document.querySelector('[
     </DashHeader>
 
     <div class="mx-auto max-w-[1440px] space-y-6 px-6 pb-12 pt-6">
-      <!-- Items to approve (docs/REQUESTS.md §3): the count waiting for me and the 3 oldest; a row opens it in Requests -->
-      <section v-if="approvals" class="dash-enter rounded-xl border px-4 py-3" style="background: var(--dv-card); border-color: var(--dv-border)" data-testid="dash-approvals">
-        <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <span class="lucide-inbox size-4 dv-muted" aria-hidden="true" />
-          <h2 class="text-[15px] font-semibold dv-ink">Items to approve</h2>
-          <span v-if="approvals.count" class="min-w-[20px] rounded-full px-1.5 text-center text-[11px] font-semibold leading-5 text-white dv-num" style="background: var(--dv-red)" data-testid="dash-approvals-count">{{ approvals.count }}</span>
-          <span v-else class="text-[13px] dv-muted" data-testid="dash-approvals-none">Nothing waiting for you</span>
-          <button v-if="approvals.count" type="button" class="dv-focus ml-auto inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[13px] font-medium dv-ink-2 hover:bg-[var(--dv-line)]" data-testid="dash-approvals-all" @click="go(approvals.to)">View all<span class="lucide-chevron-right size-3.5" aria-hidden="true" /></button>
-        </div>
-        <ul v-if="approvals.oldest.length" class="mt-2 divide-y" style="border-color: var(--dv-border)" data-testid="dash-approvals-list">
-          <li v-for="x in approvals.oldest" :key="x.id">
-            <button type="button" class="dv-focus flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-1 py-2 text-left hover:bg-[var(--dv-line)] sm:flex-nowrap" data-testid="dash-approval" @click="go(x.to)">
-              <span class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium" style="background: var(--dv-line); color: var(--dv-muted)">{{ x.type }}</span>
-              <span class="min-w-0 flex-1 text-[13px] font-medium dv-ink">{{ x.title }}</span>
-              <span class="shrink-0 text-xs dv-muted">{{ x.by.name }} <span class="dv-num">{{ x.by.code }}</span></span>
-              <span class="shrink-0 rounded-full px-2 py-0.5 text-xs dv-num" :style="x.tone === 'red' ? 'background: var(--dv-red-wash); color: var(--dv-red)' : x.tone === 'amber' ? 'background: var(--dv-amber-wash); color: var(--dv-amber)' : 'background: var(--dv-line); color: var(--dv-muted)'" :data-tone="x.tone || ''">Waiting {{ x.days === 0 ? 'since today' : `${x.days} ${x.days === 1 ? 'day' : 'days'}` }}</span>
-            </button>
-          </li>
-        </ul>
-      </section>
       <section v-for="s in sections" :key="s.key" class="dash-enter scroll-mt-32" :data-testid="`dash-section-${s.key}`">
         <div v-if="s.title" class="mb-3.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
           <h2 class="text-[15px] font-semibold dv-ink">{{ s.title }}</h2>

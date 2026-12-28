@@ -75,9 +75,6 @@ for (const [site, base] of SITES) {
     if (opened) await shot(page, `${site}-state-drillmenu`, false); else log('  no drill menu found')
   } catch (e) { log('  drill menu failed:', e.message.split('\n')[0]) }
   await relock(page)
-  try {
-    await page.locator('[data-testid=dash-approvals]').scrollIntoViewIfNeeded(); await page.waitForTimeout(400); await shot(page, `${site}-state-approvals`, false)
-  } catch (e) { log('  items to approve failed:', e.message.split('\n')[0]) }
   await page.context().close()
 }
 await browser.close()

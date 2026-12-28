@@ -215,5 +215,5 @@ Code markers read `DECISION-BC-V2-xx (default, confirm)`. DECISION-BC-05, BC-06,
 | ID | Question | Default used | Alternative |
 |---|---|---|---|
 | DECISION-RQ-01 | How far back **Decided by me** goes | The last 90 days (`DECIDED_DAYS` in `packages/core-ui/src/requests/index.js`) | 30 days; 1 year; everything |
-| DECISION-RQ-02 | Dashboard figures about requests below the viewer | None. The **Items to approve** card counts only Waiting for me; the Admin "Approvals stuck" and "Pending by level / category" cards were already removed (27 Nov 2026) | A count of the team's pending requests for seniors |
+| DECISION-RQ-02 | Dashboard figures about requests | Settled: none (product owner, 28 Dec 2026). No requests card; the top-bar icon counts Waiting for me. The Admin "Approvals stuck" and "Pending by level / category" cards were already removed (27 Nov 2026) | – |
 | DECISION-RQ-03 | How Admin handles a request stuck at someone else's level | Admin sees it only under **Stuck**, after it has waited **more than 3 days** at one level, and can **Move to next level** with a reason (never past the top level). The approver it moves past is told (`STUCK_DAYS`) | 2 days; Admin reassigns it to a named person; Admin sees every request at once |

@@ -5,14 +5,12 @@
 // own dashboard with its own data only.
 // Readers: IS - "how am I doing, what do I do today", in both websites; TL / VP / President - the same for their team,
 // who to coach, every person, teams compared; Admin - everyone, plus Sources and what was lost.
-// Layout: Items to approve (TL and above) · headline cards (a click shows that number's trend) with Today's to-do · Pipeline (first
+// Layout: headline cards (a click shows that number's trend) with Today's to-do · Pipeline (first
 // call to deal) · Clients now · Calling · Messaging · Team (TL+) · Sources (Admin) · Compare (2+ ticked).
 // Not shown (product owner): money invested and AUM - they belong to the Transaction Platform.
 import { useDb } from '@/stores/db'
 import { perRun, byPerson, plainStore } from '@mh/core-ui/dash/data.js'
 import { visibleUserIds, isAdmin, isSupervisor, downline } from './access'
-import { waitingForMe } from './requests'
-import * as RQ from '@mh/core-ui/requests/index.js'
 import { STAGE_ROUTE, LIMITS, PRODUCT_INTEREST, CALL_OUTCOMES, MEET_CALL_OUTCOMES } from '@/data/masters'
 import { windowOpen, replyOpen } from './calls'
 import { DEF } from '@/data/dashboardDefinitions'
@@ -199,24 +197,6 @@ function byBucket(bs, list, at = (x) => x.at) {
   const out = new Map(bs.map((b) => [b, []]))
   for (const x of list) { const t = at(x); const b = bs.find((y) => t >= y.from && t < y.to); if (b) out.get(b).push(x) }
   return (b) => out.get(b) || []
-}
-
-// ---------------------------------------------------------------- Items to approve (docs/REQUESTS.md §2, §3)
-// A small card at the top for whoever decides requests (TL and above): how many wait for this person and the 3 oldest
-// (type, what, who asked, how long it has waited at their level). No decisions here: a row opens the request in the
-// Requests page with its drawer open, View all opens the page. Requests below the reader's level never count here.
-function itemsToApprove() {
-  if (!(isSupervisor() || isAdmin())) return null
-  const list = waitingForMe() // oldest first, only what reached this person
-  const u = (id) => db().userById(id)
-  return {
-    count: list.length,
-    oldest: list.slice(0, 3).map((r) => ({
-      id: r.id, type: r.type, title: r.title, by: { name: u(r.askedBy)?.name || '—', code: u(r.askedBy)?.mhf_id || '' },
-      days: RQ.waitingDays(r), tone: RQ.waitingTone(r), to: { path: '/requests', query: { request: r.id } },
-    })),
-    to: { path: '/requests' },
-  }
 }
 
 // ---------------------------------------------------------------- the two websites together
@@ -752,5 +732,5 @@ function build(f, inv) {
   // two or more teams (or people) chosen: their comparison at the bottom (the page scrolls to it)
   const sel = parseScope(f.scope)
   if (sel.list.length > 1 && tl) sections.push(compareSection(p, sel, X))
-  return { sections, caption: prev.caption, period: p, approvals: itemsToApprove(), insights: highlights(p, prev, users, X) }
+  return { sections, caption: prev.caption, period: p, insights: highlights(p, prev, users, X) }
 }

@@ -1,7 +1,7 @@
 <script setup>
 // The dashboard header (prompt §4.1, §4.2). Greeting and one useful sentence built from the top two "Needs attention"
 // items (its numbers open their lists); on the right the period pill (actual dates + preset, a menu), the person picker
-// (slot `scope`, TL and above) and + New (what waits for a decision: the Items to approve card under it). Under it, plain
+// (slot `scope`, TL and above) and + New (what waits for a decision is on the Requests page, top-bar icon). Under it, plain
 // underline tabs. Sticky; when the page scrolls it collapses to one 56 px line (`compact`).
 import { ref } from 'vue'
 import { Dropdown } from 'frappe-ui'
