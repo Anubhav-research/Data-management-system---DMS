@@ -290,6 +290,12 @@ await go(iTL, I, `/requests?request=${iReq}`, 1300)
 const iKind = await iTL.getByTestId('rq-what').getAttribute('data-kind').catch(() => '')
 check(results, 'RQ-12 Investor DMS: the same Requests page and drawer', !!iReq && iRow >= 1 && iKind === 'Data change', `request ${iReq}; rows ${iRow}; drawer ${iKind}`)
 
+// ================================================================ RQ-14 the view tabs switch on a click (also right after a filter)
+await go(pVP, P, '/requests?view=decided&status=Pending', 1500)
+const tabsSeen = []
+for (const k of ['mine', 'waiting', 'decided']) { await pVP.getByTestId(`rq-view-${k}`).click(); await sleep(700); tabsSeen.push(`${k}:${await pVP.getByTestId(`rq-view-${k}`).getAttribute('aria-selected')}`) }
+check(results, 'RQ-14 the view tabs switch on a click', tabsSeen.every((x) => x.endsWith(':true')), tabsSeen.join(', '))
+
 // ================================================================ screenshots: computer and phone, light and dark; nothing cut off at 1366
 const cut = []
 for (const [pg, who] of [[pTL, 'tl'], [pA, 'admin'], [pIS, 'is']]) {

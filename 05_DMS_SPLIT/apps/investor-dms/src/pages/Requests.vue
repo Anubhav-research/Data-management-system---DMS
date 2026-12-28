@@ -22,13 +22,21 @@ import DataTable from '@/components/DataTable.vue'
 import RequestDrawer from '@/components/requests/RequestDrawer.vue'
 
 const db = useDb(); const route = useRoute(); const router = useRouter()
+// One way to change the address: changes made in the same moment (a view click also clears the Status filter, whose
+// watcher writes the address too) build on each other instead of the second undoing the first with the old address.
+let pendingQuery = null
+function setQuery(patch) {
+  const q = { ...(pendingQuery || route.query), ...patch }
+  pendingQuery = q
+  router.replace({ query: q }).finally(() => { if (pendingQuery === q) pendingQuery = null })
+}
 const VIEWS = computed(() => viewsFor(db.me?.role))
 const view = computed({
   get: () => (VIEWS.value.some((v) => v.key === route.query.view) ? route.query.view : VIEWS.value[0]?.key || 'mine'),
   set: (v) => {
     selection.value = []
     L.quickValues.value = { ...L.quickValues.value, status: undefined } // Status is a filter of the history views only
-    router.replace({ query: { ...route.query, view: v === VIEWS.value[0]?.key ? undefined : v, request: undefined, status: undefined } })
+    setQuery({ view: v === VIEWS.value[0]?.key ? undefined : v, request: undefined, status: undefined })
   },
 })
 const counts = computed(() => Object.fromEntries(VIEWS.value.map((v) => [v.key, listOf(v.key).length])))
@@ -73,7 +81,7 @@ const list = (v) => (v ? String(v).split(',').filter(Boolean) : undefined)
 L.quickValues.value = { type: list(route.query.type), waiting: route.query.waiting || undefined, askedBy: list(route.query.by), status: route.query.status || undefined }
 watch(L.quickValues, (q) => {
   const j = (v) => (Array.isArray(v) && v.length ? v.join(',') : undefined)
-  router.replace({ query: { ...route.query, type: j(q.type), waiting: q.waiting || undefined, by: j(q.askedBy), status: q.status || undefined } })
+  setQuery({ type: j(q.type), waiting: q.waiting || undefined, by: j(q.askedBy), status: q.status || undefined })
 }, { deep: true })
 const LABEL = { type: 'Type', waiting: 'Waiting', askedBy: 'Asked by', askedOn: 'Asked on', status: 'Status' }
 const chips = computed(() => Object.entries(L.quickValues.value).filter(([, v]) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length)).map(([k, v]) => {
@@ -98,9 +106,9 @@ const empty = computed(() => (chips.value.length || L.search.value ? 'No request
 const hint = computed(() => (view.value === 'waiting' && !chips.value.length ? 'A request shows here when it reaches your level.' : ''))
 
 // the drawer follows ?request= (notifications and the Dashboard open it)
-const drawer = computed({ get: () => !!route.query.request, set: (v) => { if (!v) router.replace({ query: { ...route.query, request: undefined } }) } })
-const openReq = (row) => router.replace({ query: { ...route.query, request: row.id } })
-const goTo = (id) => router.replace({ query: { ...route.query, request: id } })
+const drawer = computed({ get: () => !!route.query.request, set: (v) => { if (!v) setQuery({ request: undefined }) } })
+const openReq = (row) => setQuery({ request: row.id })
+const goTo = (id) => setQuery({ request: id })
 
 // bulk: broadcast list requests only (§6.3); each one checked and logged on its own
 const selection = ref([])
