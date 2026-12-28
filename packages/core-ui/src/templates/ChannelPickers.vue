@@ -29,6 +29,7 @@ defineProps({
   showErrors: Boolean,
   usage: { type: Function, default: null },
   emailNone: { type: String, default: '' }, // the email is optional: this choice sends none (e.g. "No email")
+  waNone: { type: String, default: '' }, // the WhatsApp is optional: this choice sends none (e.g. "No WhatsApp")
   every: Boolean,
   context: { type: Object, default: () => ({}) },
   dense: Boolean,
@@ -48,7 +49,7 @@ const COLS = [
     <section v-for="c in COLS.filter((x) => channels.includes(x.ch))" :key="c.ch" class="min-w-0" :class="dense ? 'space-y-2' : 'space-y-3 rounded-8 border border-outline-gray-2 p-3'" :aria-label="c.label" :data-testid="`${testid}-col-${c.ch}`">
       <h3 v-if="!dense || heads" class="flex items-center gap-1.5 font-semibold text-ink-gray-8" :class="dense ? 'text-xs' : 'text-sm'"><span :class="c.icon" />{{ c.label }}</h3>
       <h3 v-else class="flex items-center gap-1.5 text-xs font-semibold text-ink-gray-8 md:hidden"><span :class="c.icon" />{{ c.label }}</h3>
-      <TemplatePicker v-if="c.ch === 'wa'" v-model="wa" :by="by" :templates="waTemplates" :usage="usage" :label="dense ? '' : 'Template'" :dense="dense" :placeholder="c.place" :testid="`${testid}-wa`" :empty="c.empty" />
+      <TemplatePicker v-if="c.ch === 'wa'" v-model="wa" :by="by" :templates="waTemplates" :usage="usage" :label="dense ? '' : 'Template'" :dense="dense" :placeholder="c.place" :none-label="waNone" :testid="`${testid}-wa`" :empty="c.empty" />
       <TemplatePicker v-else v-model="email" :by="by" :templates="emailTemplates" :usage="usage" :label="dense ? '' : 'Template'" :dense="dense" :placeholder="c.place" :none-label="emailNone" :testid="`${testid}-email`" :empty="c.empty" />
       <slot :name="`${c.ch}-head`" />
       <TemplateFields v-if="c.ch === 'wa' && waFields" v-model="waValues" :template="waFields.t" :vars="waFields.vars" :id-prefix="`${idPrefix}wa-`" :hide-auto="hideAuto" :show-errors="showErrors" :every="every" :context="context" :dense="dense" />

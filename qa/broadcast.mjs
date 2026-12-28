@@ -329,6 +329,24 @@ const two = await inPage(pA, async (db, S, lid, cid, tid, v) => {
 check(results, 'BC-14 a message to each picked number; STOP is only a reply', two.wa.join() === '9876510051,9876510052' && two.email.join() === 'qa.pick2@example.com' && two.rowWa === 2 && two.rowEm === 1 && !two.flag && two.next === null && two.stop === 0 && two.reply,
   `WhatsApp to ${two.wa.join(', ')}; email to ${two.email.join()}; report row: ${two.rowWa} WhatsApp, ${two.rowEm} email; after "STOP": opted out ${two.flag}, next broadcast reason ${two.next}, STOP notes ${two.stop}, reply note ${two.reply}`)
 
+// BC-14b: Email only with no WhatsApp template ("No WhatsApp (email only)", 28 Dec 2026): emails go, no WhatsApp; with neither
+// template, or a WhatsApp channel without a WhatsApp template, it is refused
+const emOnly = await inPage(pA, async (db, S, lid, tid, v) => {
+  const B = S('broadcasts'); const em = `${tid}-email`
+  const err = (x) => { try { B.sendBroadcast(x); return 'allowed' } catch (e) { return e.message } }
+  const none = err({ listId: lid, templateId: '', emailTemplateId: '', values: v, channels: 'email', when: 'now' })
+  const waMode = err({ listId: lid, templateId: '', emailTemplateId: em, values: v, channels: 'fallback', when: 'now' })
+  let waTest = ''; try { B.sendTestToMe({ templateId: '', emailTemplateId: em, values: v, channel: 'wa' }) } catch (e) { waTest = e.message }
+  B.sendTestToMe({ templateId: '', emailTemplateId: em, values: v, channel: 'email' })
+  const r = B.sendBroadcast({ listId: lid, templateId: '', emailTemplateId: em, values: v, channels: 'email', when: 'now' })
+  Object.assign(B.requestById(r.id), { scheduledAt: Date.now() - 1, undoUntil: 0 }); await B.runJobs()
+  const msgs = B.messagesOf(r.id)
+  return { none, waMode, waTest, status: B.requestById(r.id).status, name: r.templateName, wa: msgs.filter((m) => m.channel === 'wa').length, email: msgs.filter((m) => m.channel === 'email').length }
+}, lists.second, tpl.ncd, ncd)
+check(results, 'BC-14b Email only without a WhatsApp template', /WhatsApp or an email template/.test(emOnly.none) && /choose Email only/.test(emOnly.waMode) && /send the test by email/.test(emOnly.waTest)
+  && emOnly.status === 'Sent' && emOnly.wa === 0 && emOnly.email > 0 && !!emOnly.name,
+  `neither: "${emOnly.none}"; WhatsApp channel: "${emOnly.waMode}"; WhatsApp test: "${emOnly.waTest}"; sent ${emOnly.status}: WhatsApp ${emOnly.wa}, email ${emOnly.email}, shown as "${emOnly.name}"`)
+
 // BC-15: deleting a list: not while a broadcast is scheduled; waiting add requests are cancelled and the asker told
 const del = await inPage(pA, (db, S, ex4, tid, v) => {
   const B = S('broadcasts'); const l = B.createList({ name: 'QA Temp', addMode: 'approval' }); B.addPeople(l.id, [{ clientId: ex4, memberKey: 'p' }])

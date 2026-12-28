@@ -21,7 +21,7 @@
 // (d.templates, the website's templates service); every message is filled by renderTemplate, and stores the template, its
 // version and the values typed.
 import {
-  bcSettingsOf, ADD_MODES, addModeOf, channelModeOf, usesEmail, planRecipients, countPlan, normNumber, normEmail, FAILED_BEFORE_COUNT,
+  bcSettingsOf, ADD_MODES, addModeOf, channelModeOf, usesEmail, usesWa, planRecipients, countPlan, normNumber, normEmail, FAILED_BEFORE_COUNT,
   EMAIL_FOOTER, inWindow, nextWindowStart, windowText, simPlan, emailPlan,
   waitingDays, HOUR, DAY, REASONS, UNDO_SECONDS,
 } from './rules.js'
@@ -522,7 +522,8 @@ export function createBroadcasts(d) {
 
   // ---------------------------------------------------------------- templates (§8.1; V2: WhatsApp and email)
   // A template is one channel (product owner, 24 Dec 2026): a broadcast has a WhatsApp template (templateId) and, to send
-  // email too, an email template (emailTemplateId). A broadcast saved before then used one template with both: its email
+  // email too, an email template (emailTemplateId). Either may be left out (28 Dec 2026): no email = WhatsApp only, no
+  // WhatsApp = Email only; at least one is needed. A broadcast saved before then used one template with both: its email
   // is that template's email twin (id-email).
   const lib = d.templates
   /** The library's templates made for Broadcast (Settings → Templates). */
@@ -569,12 +570,13 @@ export function createBroadcasts(d) {
   // ---------------------------------------------------------------- V3 §3: a test to the Admin before sending
   const tests = () => db().broadcastTests || (db().broadcastTests = [])
   /** A test of these templates + values (as shown) was sent before (by any Admin of this website). x: a pair or ids. */
-  const isTested = (x, raw) => { const p = x?.wa !== undefined || x?.email !== undefined ? x : pairOf(x); return !!p.wa && tests().some((y) => y.key === testKey(p, raw)) }
+  const isTested = (x, raw) => { const p = x?.wa !== undefined || x?.email !== undefined ? x : pairOf(x); return !!(p.wa || p.email) && tests().some((y) => y.key === testKey(p, raw)) }
   /** The filled message, only to the signed-in Admin (the simulator's test inbox), never to a client. */
   function sendTestToMe({ templateId, emailTemplateId = '', values = {}, channel = 'wa' }) {
     if (!canSend()) fail('Only Admin sends broadcasts.')
     const p = pairOf({ templateId, emailTemplateId })
-    if (!pickable(p.wa, 'wa')) fail('Pick an approved WhatsApp template.')
+    if (!p.wa && !p.email) fail('Pick a WhatsApp or an email template.')
+    if ((channel === 'wa' || p.wa) && !pickable(p.wa, 'wa')) fail(channel === 'wa' && !p.wa ? 'No WhatsApp template picked: send the test by email.' : 'Pick an approved WhatsApp template.')
     if (channel === 'email' && !pickable(p.email, 'email')) fail('Pick an email template first.')
     const t = channel === 'email' ? p.email : p.wa
     const vp = valuesProblem(p, values); if (vp) fail(vp)
@@ -599,9 +601,11 @@ export function createBroadcasts(d) {
     if (!canSend()) fail('Only Admin sends broadcasts.')
     const l = listById(listId); if (!canSeeList(l)) fail('This list was not found.')
     const p = pairOf({ templateId, emailTemplateId }); const t = p.wa
-    if (!pickable(t, 'wa')) fail('Pick an approved WhatsApp template.')
+    if (!templateId && !emailTemplateId) fail('Pick a WhatsApp or an email template.')
+    if (templateId && !pickable(t, 'wa')) fail('Pick an approved WhatsApp template.')
     if (emailTemplateId && !pickable(p.email, 'email')) fail('Pick an approved email template.')
     const mode = channelModeOf(channels).key
+    if (usesWa(mode) && !t) fail('Pick a WhatsApp template, or choose Email only.')
     if (usesEmail(mode) && !p.email) fail('Pick an email template, or choose WhatsApp only.')
     const em = usesEmail(mode) ? p.email : null
     const vp = valuesProblem({ wa: t, email: em }, values); if (vp) fail(vp)
@@ -613,7 +617,7 @@ export function createBroadcasts(d) {
     const plan = sendPlan(l.id, mode)
     if (!plan.counts.ok) fail('Nobody in this list can receive it on these channels.')
     if (plan.counts.ok > s.maxList) fail(`A broadcast can go to at most ${s.maxList} people. This one would go to ${plan.counts.ok}.`)
-    if (!isTested({ wa: t, email: p.email }, values)) fail('Send yourself a test first.') // DECISION-BC-V3-01 (default, confirm)
+    if (!isTested({ wa: t || null, email: p.email }, values)) fail('Send yourself a test first.') // DECISION-BC-V3-01 (default, confirm)
     if (when !== 'at' && plan.counts.ok > s.confirmOver && Number(confirm) !== plan.counts.ok) fail(`Type ${plan.counts.ok} to confirm sending to ${plan.counts.ok} people now.`)
     return { l, t, em, mode, plan }
   }
@@ -627,7 +631,8 @@ export function createBroadcasts(d) {
     const at = now()
     // values: as they read in the message (what is sent); raw: as typed (to edit a draft or a scheduled one)
     const r = {
-      id: id('BR'), listId: l.id, listName: l.name, templateId: t.id, templateName: t.name, templateVersion: t.version || 1,
+      // an Email only broadcast has no WhatsApp template: it shows under its email template's name
+      id: id('BR'), listId: l.id, listName: l.name, templateId: t?.id || '', templateName: t?.name || em?.name || '', templateVersion: t ? t.version || 1 : null,
       emailTemplateId: em?.id || '', emailTemplateName: em?.name || '', emailTemplateVersion: em ? em.version || 1 : null,
       values: displayValues({ wa: t, email: em }, input.values || {}), raw: JSON.parse(JSON.stringify(split(input.values || {}))), channels: mode,
       requestedBy: meId(), requestedAt: at, when: later ? 'at' : 'now', scheduledAt: later ? input.scheduledAt : at + UNDO_SECONDS * 1000, undoUntil: later ? null : at + UNDO_SECONDS * 1000,
@@ -656,7 +661,7 @@ export function createBroadcasts(d) {
     const old = input.draftId ? requestById(input.draftId) : null
     if (old && old.status !== 'Draft') fail('This draft was already sent or deleted.')
     const r = old || { id: id('BR'), status: 'Draft', requestedBy: meId(), requestedAt: now(), actions: [{ by: meId(), what: 'Draft saved', at: now() }] }
-    Object.assign(r, { listId: l?.id || input.listId || '', listName: l?.name || '', templateId: t?.id || '', templateName: t?.name || '', emailTemplateId: em?.id || '', emailTemplateName: em?.name || '', raw: JSON.parse(JSON.stringify(split(input.values || {}))), values: t ? displayValues({ wa: t, email: em }, input.values || {}) : {},
+    Object.assign(r, { listId: l?.id || input.listId || '', listName: l?.name || '', templateId: t?.id || '', templateName: t?.name || em?.name || '', emailTemplateId: em?.id || '', emailTemplateName: em?.name || '', raw: JSON.parse(JSON.stringify(split(input.values || {}))), values: t || em ? displayValues({ wa: t, email: em }, input.values || {}) : {},
       channels: channelModeOf(input.channels).key, when: input.when === 'at' ? 'at' : 'now', scheduledAt: input.when === 'at' ? input.scheduledAt || null : null, step: input.step || 1, updatedAt: now(), updatedBy: meId() })
     if (!old) db().broadcastRequests.push(r)
     return r
@@ -748,7 +753,7 @@ export function createBroadcasts(d) {
     const byOwner = new Map()
     for (const p of rows.filter((x) => !x.reason)) {
       const o = byOwner.get(p.owner) || { people: 0, wa: 0, email: 0 }; o.people++
-      for (const number of p.waTo) { sendWa(r, t, { ...p, number }, t0, seq++); nWa++; o.wa++ }
+      if (t) for (const number of p.waTo) { sendWa(r, t, { ...p, number }, t0, seq++); nWa++; o.wa++ }
       if (useEmail) for (const email of p.emailTo) { sendMail(r, em, { ...p, email }, t0, seq++); nEmail++; o.email++ }
       byOwner.set(p.owner, o)
     }
