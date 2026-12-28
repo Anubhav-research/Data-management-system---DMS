@@ -843,6 +843,28 @@ serve({
       return out
     })],
     ['POST', /^\/console\/meets\/([\w-]+)\/end$/, consoleAct(async (req, m) => endMeet(meetById(m[1]), await readBody(req)))],
+    // demo (npm run demo:meetings): the employees who joined a meet that has already ended, with what Zoom reported for each.
+    // b.members: [{ mhfId, site, name, email, canCohost, sessions: [[joinMin, leaveMin | null], …] (minutes from the actual start;
+    // [] = didn't join), role: 'cohost' | 'attendee' }]; b.addedAt, b.addedBy: when and by whom the team was chosen.
+    // The website's Team screens refuse changes to an ended meet's team; this console route is for demo data only.
+    ['POST', /^\/console\/meets\/([\w-]+)\/team-demo$/, consoleAct(async (req, m) => {
+      const x = meetById(m[1]); const b = await readBody(req)
+      if (x.status !== 'ended' || !Number.isFinite(x.actualStart)) throw fail('BAD_REQUEST', 'End the meet first.')
+      const addedAt = Number.isFinite(b.addedAt) ? b.addedAt : x.start - 3 * 86400000; const by = str(b.addedBy || 'James Wilson (MHF500001)', 120)
+      const list = (Array.isArray(b.members) ? b.members : []).filter((y) => y && y.mhfId).slice(0, 50)
+      x.team = teamOf(x).filter((t) => !list.some((y) => str(y.mhfId, 20) === t.mhfId))
+      for (const y of list) {
+        const mhfId = str(y.mhfId, 20); const canCohost = !!y.canCohost
+        const manual = (Array.isArray(y.sessions) ? y.sessions : []).map(([j, l]) => ({ join: Math.round(x.actualStart + j * MIN), leave: Math.min(x.actualEnd, l == null ? x.actualEnd : Math.round(x.actualStart + l * MIN)) })).filter((s) => s.leave > s.join)
+        const role = manual.length ? (y.role === 'cohost' ? 'cohost' : 'attendee') : null
+        x.team.push({ mhfId, site: y.site === 'investor' ? 'investor' : 'prospect', name: str(y.name, 80), email: String(y.email || '').trim().toLowerCase().slice(0, 120), canCohost,
+          state: 'active', error: null, registrantId: nextId('TR'), joinUrl: null, isAlternativeHost: canCohost, addedAt, addedBy: by, removedAt: null,
+          intents: manual.length ? [{ joinedAs: role === 'cohost' ? 'cohost' : 'employee', at: manual[0].join - MIN }] : [], manual, role, becameCohostAt: role === 'cohost' ? manual[0].join : null })
+        ;(x.teamHistory = x.teamHistory || []).push({ at: addedAt, by, text: `Added: ${str(y.name, 80) || mhfId} (${mhfId})${canCohost ? ', can co-host' : ''}` })
+      }
+      x.updatedAt = Date.now()
+      return { team: x.team.length }
+    })],
     // change a meet's time / cancel it as if Admin had (for demos and QA); b.notice = { send, channels }
     ['POST', /^\/console\/meets\/([\w-]+)\/time$/, consoleAct(async (req, m) => {
       const b = await readBody(req); const x = meetById(m[1])

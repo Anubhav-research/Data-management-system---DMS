@@ -5,6 +5,8 @@
 //          the link not sent · link sent (sent / delivered / read) · link failed · shared-email conflict · no email (blocked)
 //   Bulk Meet events for the past meet (everyone on their own email, no common link): Zoom attended (Full, Partial, Brief, late, left early) ·
 //          marked present by the IS · absent · followed up / not
+//   the past meet's team: 2 TLs and 4 IS (Prospect DMS), 2 from Investor DMS: co-hosts, late, left early, dropped and came back,
+//          didn't join. Run without --again on an older demo, it adds only this team to the ended meet.
 //   1-1 meetings: upcoming with a clash for the TL · held with a recording and client time · client didn't join · no recording
 //          (Upload shown) · Admin asked from the TL (pending)
 //   in-person meetings: upcoming · past without recording · past with audio · past with video
@@ -52,6 +54,29 @@ const meet = (site, method, p, body, role = 'Admin') => http(SIM + p, { method, 
 const getState = async (site) => http(`${SITES[site].api}/api/state`, { key: SITES[site].key })
 const putState = (site, version, state) => http(`${SITES[site].api}/api/state`, { method: 'PUT', key: SITES[site].key, body: { version, state, savedBy: 'demo:meetings' } })
 
+/** The employees who joined the past meet (docs/ONE_MANY_MEET_TEAM.md): both TLs and the four IS of the demo, and two other
+ *  employees from Investor DMS. Co-hosts on time, one late, one left early, one dropped and came back, one didn't join. Minutes from the
+ *  actual start; null = stayed to the end. */
+function pastTeam(ps, is) {
+  const act = (s) => s.users.filter((u) => u.active !== false && u.mhf_id)
+  const lead = (u) => (u.mhf_id === 'MHF500007' ? 0 : 1)
+  const byTL = new Map()
+  for (const u of act(ps).filter((x) => x.role === 'IS').sort((a, b) => lead(a) - lead(b) || a.name.localeCompare(b.name))) { if (!byTL.has(u.reportsTo)) byTL.set(u.reportsTo, []); byTL.get(u.reportsTo).push(u) }
+  const teams = [...byTL.entries()].slice(0, 2)
+  const tls = teams.map(([id]) => act(ps).find((u) => u.id === id)).filter(Boolean)
+  const iss = teams.flatMap(([, l]) => l.slice(0, 2))
+  const taken = new Set([...tls, ...iss].map((u) => u.mhf_id)) // one MHF ID once on the team: the demo's two websites share their employees
+  const order = ['TL', 'IS', 'VP', 'President']
+  const inv = act(is).filter((u) => order.includes(u.role) && !taken.has(u.mhf_id)).sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role) || a.name.localeCompare(b.name)).slice(0, 2)
+  const plans = [
+    ...tls.map((u, i) => [u, 'prospect', true, i ? [[6, null]] : [[0, null]]]), // co-hosts: one on time, one 6 minutes late
+    ...iss.map((u, i) => [u, 'prospect', false, [[[0, null]], [[0, 34]], [[0, 15], [17, null]], []][i]]), // on time · left early · dropped and came back · didn't join
+    ...inv.map((u, i) => [u, 'investor', !i, i ? [[9, 52]] : [[0, null]]]), // co-host on time · 9 minutes late and left early
+  ]
+  return plans.map(([u, site, canCohost, sessions]) => ({ mhfId: u.mhf_id, site, name: u.name, email: u.email || workEmail(u.name), canCohost, sessions, role: canCohost ? 'cohost' : 'attendee' }))
+}
+const seedPastTeam = (meetId, ps, is, start) => http(`${SIM}/console/meets/${meetId}/team-demo`, { method: 'POST', body: { members: pastTeam(ps, is), addedAt: start - 6 * DAY, addedBy: 'James Wilson (MHF500001)' } })
+
 // ---------------------------------------------------------------- 0. both websites' data
 const st = {}
 for (const site of Object.keys(SITES)) {
@@ -61,7 +86,16 @@ for (const site of Object.keys(SITES)) {
 }
 const isDemo = (id) => /-D\d/.test(String(id || ''))
 if (st.prospect.s.meetingsDemo || st.investor.s.meetingsDemo) {
-  if (!AGAIN) { console.log('The meetings demo is already there. Use  npm run demo:meetings -- --again  for a fresh one.'); process.exit(0) }
+  if (!AGAIN) {
+    // a demo made before the team existed: give its ended meet the employees who joined, and change nothing else
+    const sim = await http(`${SIM}/console/state`)
+    const pm = sim.meets.find((m) => (st.prospect.s.meetingsDemoMeets || []).includes(m.meetId) && m.topic === 'Tax Planning 2026' && m.status === 'ended')
+    if (pm && !(pm.team || []).some((t) => t.state !== 'removed')) {
+      const r = await seedPastTeam(pm.meetId, st.prospect.s, st.investor.s, pm.start)
+      console.log(`Added ${r.team} employees to the team of ${pm.meetId} ${pm.topic}, with their attendance. Reload both websites.`)
+    } else console.log('The meetings demo is already there. Use  npm run demo:meetings -- --again  for a fresh one.')
+    process.exit(0)
+  }
   for (const site of Object.keys(SITES)) {
     const s = st[site].s
     for (const k of ['events', 'meetInvites', 'wa', 'emails', 'calls', 'meetingRecordings', 'deals', 'notifications']) if (s[k]) s[k] = s[k].filter((x) => !isDemo(x.id))
@@ -196,6 +230,7 @@ for (const site of Object.keys(SITES)) {
 const commonPeople = Object.values(st).flatMap((x) => x.pastRows).filter((x) => x.inv.linkType === 'common')
 const unmatched = commonPeople.slice(0, 4).map((x, i) => ({ displayName: `${x.p.first_name} ${String(x.p.last_name || 'X')[0]}`, minutes: [41, 27, 52, 9][i] }))
 await http(`${SIM}/console/meets/${byKey.past.meetId}/end`, { method: 'POST', body: { unmatched: [...unmatched, { displayName: 'Guest 4821', minutes: 12 }], recording: true, instant: true } }) // a meet from the past: its attendance and recording are ready (V4 timing)
+await seedPastTeam(byKey.past.meetId, st.prospect.s, st.investor.s, byKey.past.start)
 await meet('prospect', 'POST', `/meet/bulk/${byKey.gone.meetId}/cancel`, { reason: 'The speaker is unavailable; a new date follows.', notice: { send: false } })
 
 for (const site of Object.keys(SITES)) {
