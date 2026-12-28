@@ -7,7 +7,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { Dropdown, Tooltip, Badge, dialog, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { NAV } from '@/services/access'
-import { waitingForMe } from '@/services/broadcasts'
 import { openSettings } from '@/composables/settings'
 import { unreadCount } from '@/services/notify'
 import { generateWarnings } from '@/services/lifecycle'
@@ -40,7 +39,7 @@ watch(() => quizzes.value.items, (items) => {
     notify(me.id, 'QUIZ', `New quiz: ${q.title}. It takes about 3 minutes.`, { path: '/quiz', query: { play: q.id } })
   }
 })
-const badge = (n) => (n.key === 'notifications' ? unread.value : n.key === 'circulars' ? unreadCirculars.value : n.key === 'broadcasts' ? waitingForMe() : 0)
+const badge = (n) => (n.key === 'notifications' ? unread.value : n.key === 'circulars' ? unreadCirculars.value : 0) // broadcast requests: the Requests icon at the top right
 
 function switchTo(u) {
   db.login(u.id); generateWarnings(u.id)

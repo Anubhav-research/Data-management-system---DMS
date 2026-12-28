@@ -20,7 +20,7 @@ export function addedToast(r, router, extra = {}) {
   const skipped = [r.already ? `${r.already} already in it` : '', r.waiting ? `${r.waiting} already waiting for approval` : ''].filter(Boolean).join(', ')
   toast.success([head, skipped ? `(${skipped})` : '', notes].filter(Boolean).join(' '), {
     duration: nU || r.pending ? 10000 : 5000,
-    action: r.pending ? { label: 'View request', onClick: () => router.push({ path: '/broadcasts', query: { tab: 'requests', view: 'mine', request: r.request.id } }) } : { label: 'View list', onClick: () => router.push(`/broadcasts/list/${r.list.id}`) },
+    action: r.pending ? { label: 'View request', onClick: () => router.push({ path: '/requests', query: { view: 'mine', request: r.request.id } }) } : { label: 'View list', onClick: () => router.push(`/broadcasts/list/${r.list.id}`) },
     ...extra,
   })
 }

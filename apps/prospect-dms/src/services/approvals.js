@@ -18,6 +18,26 @@ export function currentStep(req) { return req.chain.find((s) => s.state === 'Pen
 export function isMyTurn(req) { return currentStep(req)?.userId === db().sessionUserId }
 export function myPendingApprovals() { return db().approvals.filter((a) => a.status === 'Pending' && isMyTurn(a)) }
 
+const DAY = 86400000
+const nameRole = (id) => { const u = db().userById(id); return u ? `${u.name} (${u.role})` : 'Someone' }
+/** Every notification about a request opens it on the Requests page, with its drawer open (docs/REQUESTS.md). */
+const reqLink = (req) => ({ path: '/requests', query: { request: req.id } })
+/** A short name for the request, as the Requests list shows it ("Mobile change · Sameer Bhat"). */
+function reqTitle(req) {
+  const c = req.clientId ? db().clientById(req.clientId) : null
+  if (req.category === 'New Prospect') return `New Prospect · ${fullName(req.payload?.client?.members?.[0] || {})}`
+  if (req.category === 'Group Member' && req.payload?.op === 'add') return `Add ${fullName(req.payload.member)} to ${clientName(c)}'s group`
+  if (req.category === 'Group Member') return `Remove group members from ${clientName(c)}'s group`
+  const cats = req.categories || [req.category]
+  return `${cats.join(', ')} change · ${req.changes?.[0]?.memberName || clientName(c)}`
+}
+/** Time the request reached its current level (the level below acted then). */
+function reachedAt(req) {
+  const i = req.chain.findIndex((s) => s.state === 'Pending'); if (i < 0) return req.requestedOn
+  for (let j = i - 1; j >= 0; j--) if (req.chain[j].at) return req.chain[j].at
+  return req.requestedOn
+}
+
 /** Advance to the next present approver; absent approvers are skipped (APP-007). Top approver absent -> waits. */
 function activateNext(req) {
   const idx = req.chain.findIndex((s) => s.state === 'Waiting')
@@ -27,6 +47,7 @@ function activateNext(req) {
     const isTop = i === req.chain.length - 1
     if (u?.availability === 'Absent' && !isTop) { s.state = 'Skipped'; s.at = now(); continue }
     s.state = 'Pending'
+    req.reminded = {} // the 2- and 3-day reminders start again at each level
     notifyApprover(req, s.userId)
     return true
   }
@@ -36,8 +57,8 @@ function activateNext(req) {
 function notifyApprover(req, userId) {
   const c = db().clientById(req.clientId)
   const adv = uname(req.requestedBy)
-  const link = { path: req.category === 'New Prospect' ? '/prospects' : `/record/${req.clientId}`, query: { tab: 'data', approval: req.id } }
-  if (req.category === 'New Prospect') return notify(userId, 'N-21', `${adv} added a new Prospect entry. Review before it goes live.`, { path: '/prospects', query: { review: req.id } })
+  const link = reqLink(req)
+  if (req.category === 'New Prospect') return notify(userId, 'N-21', `${adv} added a new Prospect entry. Review before it goes live.`, link)
   if (req.category === 'Group Member' && req.payload?.op === 'add') return notify(userId, 'N-22', `${adv} added a new Group Member (${fullName(req.payload.member)}) under ${clientName(c)}. Review before it goes live.`, link)
   if (req.category === 'Group Member') return notify(userId, 'GM-REMOVE', `${adv} requested to remove ${req.payload.memberKeys.length} group member(s) from ${clientName(c)}'s group. Review before it goes live.`, link)
   const memberName = req.changes?.[0]?.memberName || clientName(c)
@@ -64,40 +85,111 @@ export function submitRequest({ clientId = null, category, categories, changes =
   return req
 }
 
-/** Approve at the current level, optionally carrying the approver's edits forward (D03 §23.6). */
-export function approve(req, editedChanges = null, editedPayload = null) {
+/**
+ * Approve at the current level, optionally carrying the approver's edits forward (D03 §23.6) and a comment
+ * (optional, the levels above and the person who asked see it; docs/REQUESTS.md §5).
+ */
+export function approve(req, editedChanges = null, editedPayload = null, comment = '') {
   const step = currentStep(req)
   if (!step || step.userId !== db().sessionUserId) throw new RuleError('This request is not pending your approval.')
-  if (editedChanges) { req.changes = editedChanges; step.edited = true }
-  if (editedPayload) { req.payload = editedPayload; step.edited = true }
-  step.state = 'Approved'; step.at = now()
-  req.history.push({ userId: step.userId, action: 'Approved', at: now(), edited: step.edited })
-  if (!activateNext(req)) {
-    applyRequest(req) // may throw RuleError (e.g. 1500 at final approval) -> nothing applied
+  const before = { changes: req.changes, payload: req.payload }
+  if (editedChanges) req.changes = editedChanges
+  if (editedPayload) req.payload = editedPayload
+  // the last level applies the change first: a rule that stops it (e.g. 1500 at final approval) leaves the request as it was
+  const last = !req.chain.slice(req.chain.indexOf(step) + 1).some((s) => s.state === 'Waiting')
+  if (last) { try { applyRequest(req) } catch (e) { Object.assign(req, before); throw e } }
+  if (editedChanges || editedPayload) step.edited = true
+  const note = String(comment || '').trim()
+  step.state = 'Approved'; step.at = now(); if (note) step.comment = note
+  req.history.push({ userId: step.userId, action: 'Approved', at: now(), edited: step.edited, ...(note ? { comment: note } : {}) })
+  if (last || !activateNext(req)) {
     req.status = 'Approved'
     const c = req.clientId ? db().clientById(req.clientId) : null
     const memberName = req.changes?.[0]?.memberName || (c ? clientName(c) : fullName(req.payload?.client?.members?.[0] || {}))
-    notify(req.requestedBy, 'N-26', `Your requested change to ${memberName}'s record was approved.`, c ? { path: `/record/${c.id}` } : { path: '/prospects' })
+    notify(req.requestedBy, 'N-26', `Your requested change to ${memberName}'s record was approved.${note ? ` "${note}"` : ''}`, reqLink(req))
     if (c) db().addActivity(c.id, 'approval', `${req.categories.join(', ')} change approved by ${uname(step.userId)}`)
-  }
+  } else if (req.clientId) db().addActivity(req.clientId, 'approval', `${req.categories.join(', ')} change approved by ${uname(step.userId)} at their level, sent to ${nameRole(currentStep(req)?.userId)}`)
 }
 
-export function reject(req) {
+/** Reject at the current level. A reason is needed (product owner, 28 Dec 2026, every type); the person who asked sees it. */
+export function reject(req, reason = '') {
   const step = currentStep(req)
   if (!step || step.userId !== db().sessionUserId) throw new RuleError('This request is not pending your approval.')
-  step.state = 'Rejected'; step.at = now(); req.status = 'Rejected'
-  req.history.push({ userId: step.userId, action: 'Rejected', at: now() })
+  const why = String(reason || '').trim()
+  if (!why) throw new RuleError('Say why you are rejecting it.')
+  step.state = 'Rejected'; step.at = now(); step.comment = why; req.status = 'Rejected'
+  req.history.push({ userId: step.userId, action: 'Rejected', at: now(), comment: why })
   const u = db().userById(step.userId)
   const c = req.clientId ? db().clientById(req.clientId) : null
-  if (req.category === 'Group Member' && req.payload?.op === 'add') notify(req.requestedBy, 'N-25', `Your request to add ${fullName(req.payload.member)} as a Group Member under ${clientName(c)} was rejected by ${u.name} (${u.mhf_id}).`, { path: `/record/${c.id}` })
-  else if (req.category === 'Group Member') notify(req.requestedBy, 'GM-REJ', `Your request to remove group members from ${clientName(c)}'s group was rejected by ${u.name} (${u.mhf_id}).`, { path: `/record/${c.id}` })
+  if (req.category === 'Group Member' && req.payload?.op === 'add') notify(req.requestedBy, 'N-25', `Your request to add ${fullName(req.payload.member)} as a Group Member under ${clientName(c)} was rejected by ${u.name} (${u.mhf_id}): ${why}`, reqLink(req))
+  else if (req.category === 'Group Member') notify(req.requestedBy, 'GM-REJ', `Your request to remove group members from ${clientName(c)}'s group was rejected by ${u.name} (${u.mhf_id}): ${why}`, reqLink(req))
   else {
     const memberName = req.changes?.[0]?.memberName || (c ? clientName(c) : fullName(req.payload?.client?.members?.[0] || {}))
-    notify(req.requestedBy, 'N-24', `Your requested change to ${memberName}'s record was rejected by ${u.name} (${u.mhf_id}).`, c ? { path: `/record/${c.id}` } : null)
+    notify(req.requestedBy, 'N-24', `Your requested change to ${memberName}'s record was rejected by ${u.name} (${u.mhf_id}): ${why}`, reqLink(req))
   }
-  // remove rows that were only pending additions
+  dropPendingRows(req)
+  if (c) db().addActivity(c.id, 'approval', `${req.categories.join(', ')} change rejected by ${u.name}: ${why}`)
+}
+
+/** Rows that were only pending additions go when the request ends without approval. */
+function dropPendingRows(req) {
+  const c = req.clientId ? db().clientById(req.clientId) : null
   if (c) for (const m of c.members) { m.contacts = m.contacts.filter((x) => !(x.pendingAdd && x.reqId === req.id)); m.emails = m.emails.filter((x) => !(x.pendingAdd && x.reqId === req.id)) }
-  if (c) db().addActivity(c.id, 'approval', `${req.categories.join(', ')} change rejected by ${u.name}`)
+}
+
+/**
+ * Recall (docs/REQUESTS.md §6): the person who asked takes it back while it is pending, with an optional reason.
+ * The lock on the field is released (the request is no longer pending), pending rows go, the approver whose turn it
+ * was is told, and a new request can be made.
+ */
+export function recall(req, reason = '') {
+  if (!req || req.status !== 'Pending') throw new RuleError('This request is no longer waiting.')
+  if (req.requestedBy !== db().sessionUserId) throw new RuleError('Only the person who asked can recall it.')
+  const why = String(reason || '').trim()
+  const step = currentStep(req)
+  req.status = 'Recalled'
+  for (const s of req.chain) if (s.state === 'Waiting') s.state = '—'
+  req.history.push({ userId: req.requestedBy, action: 'Recalled', at: now(), ...(why ? { comment: why } : {}) })
+  if (step) notify(step.userId, 'APR-RECALL', `${uname(req.requestedBy)} recalled "${reqTitle(req)}".${why ? ` "${why}"` : ''}`, reqLink(req))
+  dropPendingRows(req)
+  if (req.clientId) db().addActivity(req.clientId, 'approval', `recalled the ${req.categories.join(', ')} change request${why ? `: ${why}` : ''}`)
+}
+
+/**
+ * Move to next level (Admin, DECISION-RQ-03): a request waiting more than 3 days at one level goes to the next,
+ * with a reason that is logged ("Moved on by James Wilson (Admin): TL on leave"); the approver it moves past is told.
+ */
+export function moveOn(req, reason = '') {
+  if (!req || req.status !== 'Pending') throw new RuleError('This request is no longer waiting.')
+  if (db().me?.role !== 'Admin') throw new RuleError('Only Admin can move a request on.')
+  const why = String(reason || '').trim(); if (!why) throw new RuleError('Say why you are moving it on.')
+  const step = currentStep(req); if (!step) throw new RuleError('This request is not waiting with anyone.')
+  if (req.chain.indexOf(step) === req.chain.length - 1) throw new RuleError('This is the last level. There is no next level.')
+  if (step.userId === db().sessionUserId) throw new RuleError('It is waiting for you: approve or reject it.')
+  if (Date.now() - reachedAt(req) <= 3 * DAY) throw new RuleError('Only a request waiting more than 3 days can be moved on.')
+  Object.assign(step, { state: 'Skipped', at: now(), movedBy: db().sessionUserId, comment: why })
+  req.history.push({ userId: db().sessionUserId, action: 'Moved on', at: now(), comment: why })
+  notify(step.userId, 'APR-MOVEON', `${uname(db().sessionUserId)} (Admin) moved "${reqTitle(req)}" on to the next level: ${why}`, reqLink(req))
+  if (req.clientId) db().addActivity(req.clientId, 'approval', `${req.categories.join(', ')} change moved on from ${uname(step.userId)} by ${uname(db().sessionUserId)} (Admin): ${why}`)
+  activateNext(req)
+}
+
+/** Reminders (docs/REQUESTS.md, every type since 28 Dec 2026): after 2 days at one level the approver; after 3 days the
+ *  approver and their senior. Written only when a reminder goes. */
+const remindersDue = (req, t) => { const d = (t - reachedAt(req)) / DAY; return (d >= 2 && !req.reminded?.d2) || (d >= 3 && !req.reminded?.d3) }
+export const approvalRemindersDue = (t = Date.now()) => db().approvals.some((a) => a.status === 'Pending' && currentStep(a) && remindersDue(a, t))
+export function remindApprovers(t = Date.now()) {
+  let n = 0
+  for (const req of db().approvals.filter((a) => a.status === 'Pending')) {
+    const step = currentStep(req); if (!step || !remindersDue(req, t)) continue
+    const d = (t - reachedAt(req)) / DAY
+    if (d >= 2 && !req.reminded?.d2) { req.reminded = { ...req.reminded, d2: t }; n++; notify(step.userId, 'APR-WAIT', `${uname(req.requestedBy)}'s request "${reqTitle(req)}" has waited 2 days for you.`, reqLink(req)) }
+    if (d >= 3 && !req.reminded?.d3) {
+      req.reminded = { ...req.reminded, d3: t }; n++
+      notify([step.userId, db().userById(step.userId)?.reportsTo], 'APR-WAIT', `${uname(req.requestedBy)}'s request "${reqTitle(req)}" has waited 3 days for ${uname(step.userId)}.`, reqLink(req))
+    }
+  }
+  return n
 }
 
 function applyRequest(req) {

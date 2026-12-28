@@ -28,6 +28,7 @@ import TagDots from '@mh/core-ui/components/TagDots.vue'
 import { myTagIndex, tagsOf, isTagSection } from '@/services/tags'
 import { tagFilterMatch } from '@mh/core-ui/clients/tags.js'
 import PersonFormModal from '@/components/modals/PersonFormModal.vue'
+import RequestDrawer from '@/components/requests/RequestDrawer.vue'
 import AdvisorPicker from '@/components/modals/AdvisorPicker.vue'
 import AddToListDialog from '@/components/broadcast/AddToListDialog.vue'
 import { useBroadcastAdd } from '@/composables/useBroadcastAdd'
@@ -112,11 +113,12 @@ const remClass = (d) => (d <= 7 ? 'text-ink-red-6 font-semibold' : d <= 30 ? 'te
 const canCreate = computed(() => false) // records arrive only by the handover, the migration or a platform investment (split prompt §7.2.1)
 const createOpen = ref(false)
 // Approver: pending New Prospect requests (N-21 opens review mode)
+// New Prospect requests waiting for me: Review opens the request drawer (docs/REQUESTS.md), as on the Requests page.
+// The person who asked follows their own requests in Requests → My requests (the strip that listed them here is gone).
 const reviewReq = ref(null); const reviewOpen = ref(false)
 const pendingNew = computed(() => (props.stage === 'Prospect' ? myPendingApprovals().filter((a) => a.category === 'New Prospect') : []))
-function openReview(req) { reviewReq.value = req; reviewOpen.value = true }
+function openReview(req) { reviewReq.value = req.id; reviewOpen.value = true }
 onMounted(() => { if (route.query.review) { const r = db.approvals.find((a) => a.id === route.query.review); if (r) openReview(r) } })
-const myRequests = computed(() => db.approvals.filter((a) => a.category === 'New Prospect' && a.requestedBy === db.sessionUserId && a.status === 'Pending'))
 // the approval banners close with × (10 Dec 2026): hidden for this session until a new request comes in
 const hiddenBanners = ref((() => { try { return JSON.parse(sessionStorage.getItem('dms-banners-hidden') || '{}') } catch { return {} } })())
 const bannerKey = (list) => list.map((r) => r.id).sort().join(',')
@@ -160,11 +162,6 @@ const bulkMenu = computed(() => [
       <span class="lucide-badge-check size-4" />{{ pendingNew.length }} new Prospect request(s) pending your approval:
       <Button v-for="r in pendingNew" :key="r.id" size="sm" :label="`Review ${r.payload.client.members[0].first_name}`" @click="openReview(r)" />
       <button type="button" class="ml-auto rounded p-1 hover:bg-surface-amber-2" aria-label="Close" title="Not now" data-testid="banner-close" @click="hideBanner('pending', pendingNew)"><span class="lucide-x block size-4" /></button>
-    </div>
-    <div v-if="bannerShown('mine', myRequests)" class="flex flex-wrap items-center gap-2 border-b bg-surface-gray-1 px-5 py-1.5 text-sm text-ink-gray-6">
-      <span class="lucide-hourglass size-3.5" />Your Prospect requests awaiting approval:
-      <button v-for="r in myRequests" :key="r.id" class="underline" @click="openReview(r)">{{ r.payload.client.members[0].first_name }}</button>
-      <button type="button" class="ml-auto rounded p-1 hover:bg-surface-gray-3" aria-label="Close" title="Not now" @click="hideBanner('mine', myRequests)"><span class="lucide-x block size-3.5" /></button>
     </div>
     <ListToolbar v-model:search="search" v-model:quick-values="quickValues" v-model:advanced="advanced" v-model:sort="sort"
       placeholder="Search Name or Mobile" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="refresh">
@@ -214,7 +211,7 @@ const bulkMenu = computed(() => [
     </DataTable>
     <AddToListDialog v-model:open="bc.open.value" :client-ids="bc.ids.value" @added="bc.added" />
     <PersonFormModal v-model:open="createOpen" mode="prospect" />
-    <PersonFormModal v-if="reviewReq" v-model:open="reviewOpen" mode="prospect" :request="reviewReq" />
+    <RequestDrawer v-if="reviewReq" v-model:open="reviewOpen" :request-id="reviewReq" place="list" />
     <AdvisorPicker v-model:open="pickOpen" :count="selection.length" title="Assign to" @pick="bulkReassign" />
     <JunkDialog v-model:open="junkOpen" :count="selection.length" @confirm="doJunk" />
   </div>

@@ -225,7 +225,7 @@ export function createBroadcasts(d) {
     l.deletedAt = now(); l.deletedBy = meId(); log(l, 'Deleted the list')
     for (const r of db().broadcastAddRequests.filter((x) => x.listId === l.id && x.status === 'Pending')) {
       closeAdd(r, 'Cancelled', 'The list was deleted')
-      d.notify(r.requestedBy, 'N-BC-ADD-NO', `The broadcast list "${l.name}" was deleted, so your request to add ${plural(r.people.length, 'person', 'people')} was cancelled.`, { path: '/broadcasts', query: { tab: 'requests', request: r.id } })
+      d.notify(r.requestedBy, 'N-BC-ADD-NO', `The broadcast list "${l.name}" was deleted, so your request to add ${plural(r.people.length, 'person', 'people')} was cancelled.`, addLink(r))
     }
     return l
   }
@@ -316,7 +316,8 @@ export function createBroadcasts(d) {
   const canApprove = (uid) => { const u = user(uid); return !!u && u.active !== false && u.availability !== 'Absent' }
   const addRequestById = (rid) => db().broadcastAddRequests.find((r) => r.id === rid) || null
   const currentStep = (r) => r?.chain?.find((s) => s.state === 'Pending') || null
-  const addLink = (r) => ({ path: '/broadcasts', query: { tab: 'requests', request: r.id } })
+  // every notification about a request opens it on the Requests page (docs/REQUESTS.md; Broadcasts has no Requests tab now)
+  const addLink = (r) => ({ path: '/requests', query: { request: r.id } })
   /** The next level that can decide: away people are skipped, the top one never (as Data, APP-007). Notifies them. */
   function activateNextAdd(r, t = now()) {
     const idx = r.chain.findIndex((s) => s.state === 'Waiting'); if (idx < 0) return false
@@ -341,6 +342,8 @@ export function createBroadcasts(d) {
     log(l, `${nameOf(me)} asked to add ${plural(add.length, 'person', 'people')}`)
     return r
   }
+  /** Every step of a request shows in the Activity of each family in it (docs/REQUESTS.md §5). */
+  function logOnClients(r, text) { for (const cid of new Set(r.people.map((p) => p.clientId))) if (db().clientById(cid)) db().addActivity(cid, 'data', text) }
   const isMyAddTurn = (r, uid = meId()) => !!r && r.status === 'Pending' && currentStep(r)?.userId === uid
   function closeAdd(r, status, comment = '') {
     r.status = status; r.approverId = null; r.closedAt = now()
@@ -353,7 +356,7 @@ export function createBroadcasts(d) {
     const step = currentStep(r); const t = now()
     Object.assign(step, { state: 'Approved', at: t, comment: String(comment || '').trim() })
     r.actions.push({ by: meId(), what: 'Approved', at: t, comment: step.comment })
-    if (activateNextAdd(r, t)) return r
+    if (activateNextAdd(r, t)) { logOnClients(r, `the request to add to the broadcast list "${r.listName}" was approved by ${nameOf(meId())}, sent to ${nameOf(r.approverId)}`); return r }
     const l = listById(r.listId)
     if (!l || l.deletedAt) { closeAdd(r, 'Cancelled', 'The list was deleted'); return r }
     const inList = new Set(activeMembers(l.id).map(keyOf)); let added = 0; const skipped = []
@@ -368,7 +371,7 @@ export function createBroadcasts(d) {
     r.status = 'Approved'; r.approverId = null; r.closedAt = t; r.result = { added, skipped }
     log(l, `Added ${plural(added, 'person', 'people')} (asked by ${nameOf(r.requestedBy)}, approved)`)
     // the person who asked is told; the request then leaves the Requests lists (a work queue, 21 Dec 2026)
-    d.notify(r.requestedBy, 'N-BC-ADD-OK', `${nameOf(meId())} approved: ${plural(added, 'person', 'people')} added to the broadcast list "${l.name}"${skipped.length ? ` (${skipped.length} no longer could be)` : ''}.${step.comment ? ` "${step.comment}"` : ''}`, { path: `/broadcasts/list/${l.id}` })
+    d.notify(r.requestedBy, 'N-BC-ADD-OK', `${nameOf(meId())} approved: ${plural(added, 'person', 'people')} added to the broadcast list "${l.name}"${skipped.length ? ` (${skipped.length} no longer could be)` : ''}.${step.comment ? ` "${step.comment}"` : ''}`, addLink(r))
     return r
   }
   /** Reject at my level with a reason (product owner, 21 Dec 2026: the Reject dialog asks why; was optional, DECISION-BC-V2-06). */
@@ -378,13 +381,40 @@ export function createBroadcasts(d) {
     if (!c) fail('Say why you are rejecting it.')
     Object.assign(currentStep(r), { state: 'Rejected', at: now(), comment: c })
     closeAdd(r, 'Rejected', c)
+    logOnClients(r, `the request to add to the broadcast list "${r.listName}" was rejected by ${nameOf(meId())}: ${c}`)
     d.notify(r.requestedBy, 'N-BC-ADD-NO', `${nameOf(meId())} rejected adding ${plural(r.people.length, 'person', 'people')} to the broadcast list "${r.listName}"${c ? `: ${c}` : '.'}`, addLink(r))
     return r
   }
-  function cancelAdd(rid) {
+  /** Recall (docs/REQUESTS.md §6): the person who asked takes it back while it is pending, with an optional reason.
+   *  Nobody is added; the approver whose turn it was is told; they can ask again. "Cancelled" is kept for the DMS's own
+   *  cancellations (the list was deleted). */
+  function recallAdd(rid, reason = '') {
     const r = addRequestById(rid); if (!r || r.status !== 'Pending') fail('This request is no longer waiting.')
-    if (r.requestedBy !== meId() && !amAdmin()) fail('Only the person who asked can cancel it.')
-    closeAdd(r, 'Cancelled')
+    if (r.requestedBy !== meId()) fail('Only the person who asked can recall it.')
+    const was = r.approverId
+    closeAdd(r, 'Recalled', String(reason || '').trim())
+    const why = String(reason || '').trim()
+    if (was) d.notify(was, 'N-BC-ADD-RECALL', `${nameOf(r.requestedBy)} recalled "Add ${plural(r.people.length, 'person', 'people')} to ${r.listName}".${why ? ` "${why}"` : ''}`, addLink(r))
+    const l = listById(r.listId); if (l) log(l, `${nameOf(r.requestedBy)} recalled a request to add ${plural(r.people.length, 'person', 'people')}`)
+    logOnClients(r, `recalled the request to add to the broadcast list "${r.listName}"`)
+    return r
+  }
+  /** Move to next level (Admin, DECISION-RQ-03): a request waiting more than 3 days at one level goes to the next one,
+   *  with a reason that is logged; the approver it moves past is told. Never past the top level. */
+  function moveOnAdd(rid, reason = '') {
+    const r = addRequestById(rid); if (!r || r.status !== 'Pending') fail('This request is no longer waiting.')
+    if (!amAdmin()) fail('Only Admin can move a request on.')
+    const why = String(reason || '').trim(); if (!why) fail('Say why you are moving it on.')
+    const step = currentStep(r); if (!step) fail('This request is not waiting with anyone.')
+    if (r.chain.indexOf(step) === r.chain.length - 1) fail('This is the last level. There is no next level.')
+    if (step.userId === meId()) fail('It is waiting for you: approve or reject it.')
+    if (now() - (r.reachedAt || r.requestedAt) <= 3 * 86400000) fail('Only a request waiting more than 3 days can be moved on.')
+    const t = now()
+    Object.assign(step, { state: 'Skipped', at: t, movedBy: meId(), comment: why })
+    r.actions.push({ by: meId(), what: 'Moved on', at: t, comment: why })
+    logOnClients(r, `the request to add to the broadcast list "${r.listName}" was moved on from ${nameOf(step.userId)} by ${nameOf(meId())} (Admin): ${why}`)
+    d.notify(step.userId, 'N-BC-ADD-MOVED', `${nameOf(meId())} (Admin) moved "Add ${plural(r.people.length, 'person', 'people')} to ${r.listName}" on to the next level: ${why}`, addLink(r))
+    activateNextAdd(r, t)
     return r
   }
   /** Requests: waiting for me (my level now); mine; my team's (Admin: all). Every status: the Requests tab lists only the
@@ -908,7 +938,7 @@ export function createBroadcasts(d) {
     listById, visibleLists, canSeeList, canAddToList, canManageList, canCreateList, canSend, activeMembers, liveMembers,
     createList, editList, renameList, describeList, setAddMode, duplicateList, deleteList,
     addPeople, removeMembers, removeFamily, canRemoveRow, changeMemberTo, memberChoices, listRows, listSummary, familyLists, familyChoices, previewAdd, canAddFromRecord, needsApproval, firstApprover,
-    addRequestById, addRequestsFor, addRequestPeople, approveAdd, rejectAdd, cancelAdd, isMyAddTurn, currentStep, waitingForMe,
+    addRequestById, addRequestsFor, addRequestPeople, approveAdd, rejectAdd, recallAdd, moveOnAdd, isMyAddTurn, currentStep, waitingForMe,
     templates, templateById, pickableTemplates, pickable, hasEmail, pairOf, valuesProblem, displayValues, testKey, contextFor,
     requestById, scheduledOf, sendPlan, sendBroadcast, cancelBroadcast, dailyUse, scheduledBroadcasts,
     undoBroadcast, holdingBroadcasts, saveDraft, drafts, deleteDraft, draftProblems, sendTestToMe, myTests, isTested, templateUsage, versionOf,

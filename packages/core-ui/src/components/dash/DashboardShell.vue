@@ -5,7 +5,7 @@
 // (Prospects and Leads) a small menu asks which.
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
-import { Button, Dialog, Popover, Tooltip, toast } from 'frappe-ui'
+import { Button, Popover, Tooltip } from 'frappe-ui'
 import { RANGES } from '../../dash/rules.js'
 import MetricCard from './MetricCard.vue'
 import KpiRow from './KpiRow.vue'
@@ -21,9 +21,6 @@ const props = defineProps({
   showScope: Boolean,
   caption: String, // e.g. "vs previous 30 days"
   name: String,
-  // only for people who decide: { waiting: [{ id, label, type, lines, by, approved, days, tone, to }], decide(id, action) }.
-  // Approval goes up one level at a time, so a request reaches a person only after everyone below them approved it.
-  requests: { type: Object, default: null },
   // design review 27 Nov 2026: the website's accent ('p' Prospect blue, 'i' Investor aqua) and the highlights - a few
   // sentences the services write from the numbers ({ key, icon, tone: good | warn | bad | info, title, text, drill })
   accent: { type: String, default: 'p' },
@@ -144,23 +141,6 @@ function go(to) {
   if (to?.href) { window.open(to.href, '_blank', 'noopener'); return }
   return router.push(to)
 }
-// the requests pop-up: everything waiting for this person's decision, decided here one by one or all at once
-const reqOpen = ref(false)
-const confirmAll = ref(false)
-const confirmReject = ref('')
-/** Open a request on its record to see it in full; the pop-up closes first. */
-async function goTo(to) { reqOpen.value = false; await router.push(to) }
-function decide(r, action) {
-  const res = props.requests.decide(r.id, action); confirmReject.value = ''
-  if (res.ok) toast.success(`${r.label}: ${res.message}`); else toast.error(`${r.label}: ${res.message}`)
-}
-function approveAll() {
-  let ok = 0; const failed = []
-  for (const r of [...props.requests.waiting]) { const res = props.requests.decide(r.id, 'approve'); if (res.ok) ok++; else failed.push(`${r.label}: ${res.message}`) }
-  confirmAll.value = false
-  if (ok) toast.success(`${ok} request${ok === 1 ? '' : 's'} approved`)
-  for (const f of failed) toast.error(f)
-}
 // the headline card shown in the big chart (the first card until another is chosen)
 const metric = ref(null)
 /** the big chart keeps one height that fits a laptop screen under the filters (product owner 28 Nov 2026); the Focus
@@ -211,7 +191,7 @@ function scopeTo(uid) { set({ scope: `user:${uid}` }); document.querySelector('[
 <template>
   <div ref="scroller" class="dash-root dms-scroll flex-1 overflow-y-auto" style="background: var(--dv-page)" :data-accent="accent" data-testid="dash-scroll" @pointerdown="menu.open = false">
     <!-- the header (docs/DASHBOARD_SPEC.md): greeting, one useful sentence, the period pill, the person picker,
-         the bell with the requests count, + New; underline tabs under it -->
+         + New; underline tabs under it -->
     <DashHeader :name="name" :sentence="sentence" :period="{ text: periodDates, preset: PRESET[filters.range] || filters.range, ranges: [], current: filters.range }"
       :new-items="newItems" :tabs="nav.map((n) => ({ key: n.key, label: n.label }))" :tab="current" @open="open" @tab="jump" @new="(k) => emit('new', k)">
       <template #period>
@@ -317,18 +297,6 @@ function scopeTo(uid) { set({ scope: `user:${uid}` }); document.querySelector('[
         </Tooltip>
         </div>
       </template>
-      <template #bell>
-        <!-- Requests (product owner, 8 Dec 2026): only for people who decide approvals (TL and above); one button with the
-             count of what waits for this person, opening the requests list. Notifications stay in the left panel. -->
-        <Tooltip v-if="requests" :text="requests.waiting.length ? `${requests.waiting.length} request${requests.waiting.length === 1 ? '' : 's'} waiting for you` : 'No requests waiting for you'" placement="bottom">
-          <!-- an icon only (product owner 8 Dec 2026); a red count on its corner when something waits -->
-          <button type="button" class="dv-focus relative flex size-8 items-center justify-center rounded-lg border" style="background: var(--dv-card); border-color: var(--dv-border)"
-            :aria-label="`Requests · ${requests.waiting.length} waiting for you`" data-testid="dash-requests-btn" @click="reqOpen = true">
-            <span class="lucide-inbox size-4 dv-ink-2" aria-hidden="true" />
-            <span v-if="requests.waiting.length" class="absolute -right-1.5 -top-1.5 min-w-[18px] rounded-full px-1 text-center text-[11px] font-semibold leading-[18px] text-white dv-num" style="background: var(--dv-red)" data-testid="dash-requests-count">{{ requests.waiting.length }}</span>
-          </button>
-        </Tooltip>
-      </template>
     </DashHeader>
 
     <div class="mx-auto max-w-[1440px] space-y-6 px-6 pb-12 pt-6">
@@ -367,61 +335,6 @@ function scopeTo(uid) { set({ scope: `user:${uid}` }); document.querySelector('[
       </section>
     </div>
 
-    <!-- requests waiting for this person, oldest first: a click on a row opens the record; approve or reject right here,
-         one by one or all at once -->
-    <Dialog v-if="requests" v-model:open="reqOpen" :title="`Requests (${requests.waiting.length})`" size="2xl">
-      <div v-if="!requests.waiting.length" class="flex flex-col items-center py-10 text-center">
-        <span class="mb-2 flex size-10 items-center justify-center rounded-full bg-surface-gray-2 text-ink-gray-5"><span class="lucide-inbox size-5" /></span>
-        <p class="text-base text-ink-gray-8">All caught up</p>
-        <p class="text-sm text-ink-gray-5">Nothing is waiting for your decision.</p>
-      </div>
-      <template v-else>
-        <div v-if="requests.waiting.length > 1" class="mb-2 flex items-center justify-end gap-2">
-          <template v-if="confirmAll">
-            <span class="text-sm text-ink-gray-7">Approve all {{ requests.waiting.length }}?</span>
-            <Button size="sm" label="Cancel" @click="confirmAll = false" />
-            <Button size="sm" variant="solid" theme="green" label="Yes, approve all" data-testid="dash-requests-approve-all-yes" @click="approveAll()" />
-          </template>
-          <Button v-else size="sm" icon-left="lucide-check-check" :label="`Approve all (${requests.waiting.length})`" data-testid="dash-requests-approve-all" @click="confirmAll = true" />
-        </div>
-        <ul class="dms-scroll max-h-[65vh] divide-y overflow-y-auto rounded-10 border" data-testid="dash-requests-list">
-          <li v-for="r in requests.waiting" :key="r.id" role="link" tabindex="0" class="group flex cursor-pointer items-start gap-3 px-3 py-3 outline-none hover:bg-surface-gray-1 focus-visible:bg-surface-gray-1"
-            data-testid="dash-request" :data-to="JSON.stringify(r.to)" :aria-label="`Open ${r.label}`" @click="goTo(r.to)" @keydown.enter="goTo(r.to)">
-            <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-gray-2 text-xs font-semibold text-ink-gray-7">{{ r.label.split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() }}</span>
-            <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span class="truncate text-base font-medium text-ink-gray-9">{{ r.label }}</span>
-                <span class="rounded bg-surface-gray-2 px-1.5 py-px text-xs text-ink-gray-7">{{ r.type }}</span>
-                <span class="text-xs tabular-nums" :class="r.tone === 'red' ? 'text-ink-red-6' : r.tone === 'amber' ? 'text-ink-amber-7' : 'text-ink-gray-5'" title="Waiting at your level">{{ r.days === 0 ? 'Today' : `${r.days}d` }}</span>
-              </div>
-              <p class="mt-0.5 truncate text-sm text-ink-gray-8" :title="r.lines.join(' · ')">{{ r.lines.join(' · ') }}</p>
-              <!-- the trail: who raised it, who approved it below this person, then them -->
-              <p class="mt-1 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs text-ink-gray-5">
-                <span>Raised by <b class="font-medium text-ink-gray-7">{{ r.by.name }}</b> {{ r.by.code }} · {{ r.by.on }}</span>
-                <template v-for="(a, i) in r.approved" :key="i">
-                  <span class="lucide-chevron-right size-3 text-ink-gray-4" />
-                  <span :title="a.on"><span :class="a.skipped ? 'text-ink-gray-5' : 'text-ink-green-7'">{{ a.skipped ? 'Skipped' : '✓' }}</span> <b class="font-medium text-ink-gray-7">{{ a.name }}</b> {{ a.code }}<span v-if="a.edited" class="ml-1 rounded bg-surface-amber-1 px-1 text-ink-amber-8">edited</span></span>
-                </template>
-                <span class="lucide-chevron-right size-3 text-ink-gray-4" /><span class="font-medium text-ink-gray-7">You</span>
-              </p>
-            </div>
-            <!-- decide without opening the record -->
-            <div class="flex shrink-0 items-center gap-1.5 self-center" @click.stop @keydown.enter.stop>
-              <template v-if="confirmReject === r.id">
-                <span class="text-xs text-ink-gray-7">Reject?</span>
-                <Button size="sm" label="No" @click="confirmReject = ''" />
-                <Button size="sm" variant="solid" theme="red" label="Reject" data-testid="dash-request-reject-yes" @click="decide(r, 'reject')" />
-              </template>
-              <template v-else>
-                <Tooltip text="Reject"><Button size="sm" icon="lucide-x" aria-label="Reject" data-testid="dash-request-reject" @click="confirmReject = r.id" /></Tooltip>
-                <Button size="sm" variant="solid" theme="green" icon-left="lucide-check" label="Approve" data-testid="dash-request-approve" @click="decide(r, 'approve')" />
-                <span class="lucide-chevron-right size-4 text-ink-gray-4 group-hover:text-ink-gray-7" aria-hidden="true" />
-              </template>
-            </div>
-          </li>
-        </ul>
-      </template>
-    </Dialog>
 
     <div v-if="menu.open" class="dash-root dv-pop fixed z-50 w-64 p-1.5" :data-accent="accent" :style="{ left: `${menu.x}px`, top: `${menu.y}px` }" data-testid="dash-drill-menu" @pointerdown.stop>
       <div class="px-2 pb-1 pt-0.5 text-[11px] font-medium uppercase tracking-wide text-ink-gray-5">Open in</div>

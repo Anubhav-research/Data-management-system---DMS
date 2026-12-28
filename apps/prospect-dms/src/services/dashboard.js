@@ -5,15 +5,13 @@
 // own dashboard with its own data only.
 // Readers: IS - "how am I doing, what do I do today", in both websites; TL / VP / President - the same for their team,
 // who to coach, every person, teams compared; Admin - everyone, plus Sources and what was lost.
-// Layout: Requests (top bar) · headline cards (a click shows that number's trend) with Today's to-do · Pipeline (first
+// Layout: headline cards (a click shows that number's trend) with Today's to-do · Pipeline (first
 // call to deal) · Clients now · Calling · Messaging · Team (TL+) · Sources (Admin) · Compare (2+ ticked).
 // Not shown (product owner): money invested and AUM - they belong to the Transaction Platform.
 import { useDb } from '@/stores/db'
 import { perRun, byPerson, plainStore } from '@mh/core-ui/dash/data.js'
 import { visibleUserIds, isAdmin, isSupervisor, downline } from './access'
-import { myPendingApprovals, approve, reject } from './approvals'
 import { STAGE_ROUTE, LIMITS, PRODUCT_INTEREST, CALL_OUTCOMES, MEET_CALL_OUTCOMES } from '@/data/masters'
-import { clientName, fullName } from './lifecycle'
 import { windowOpen, replyOpen } from './calls'
 import { DEF } from '@/data/dashboardDefinitions'
 import * as R from '@mh/core-ui/dash/rules.js'
@@ -199,59 +197,6 @@ function byBucket(bs, list, at = (x) => x.at) {
   const out = new Map(bs.map((b) => [b, []]))
   for (const x of list) { const t = at(x); const b = bs.find((y) => t >= y.from && t < y.to); if (b) out.get(b).push(x) }
   return (b) => out.get(b) || []
-}
-
-// ---------------------------------------------------------------- requests (top bar)
-// Approval is step by step (IS -> TL -> VP -> P -> Admin): a request reaches a person only after everyone below them
-// in the chain approved it, so the pop-up lists only what is waiting for this person, with who raised it, what it
-// changes and who already approved it. They can approve or reject each one there, or approve them all at once.
-const person = (u) => (u ? { name: u.name, code: u.mhf_id || '' } : { name: '—', code: '' })
-const dayLabel = (t) => (t ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '')
-function whatChanges(x, c) {
-  if (x.category === 'New Prospect') {
-    const m = x.payload?.client?.members?.[0] || {}
-    return [`Add ${fullName(m) || 'a new Prospect'}${m.contacts?.[0]?.mobile ? ` · ${m.contacts[0].mobile}` : ''}`]
-  }
-  if (x.category === 'Group Member' && x.payload?.op === 'add') return [`Add ${fullName(x.payload.member)}${x.payload.member?.relationship ? ` as ${x.payload.member.relationship}` : ''}`]
-  if (x.category === 'Group Member') {
-    const names = (x.payload?.memberKeys || []).map((k) => fullName(c?.members.find((m) => m.key === k) || {})).filter(Boolean)
-    return [`Remove ${names.join(', ') || `${x.payload?.memberKeys?.length || 0} member(s)`} from the group`]
-  }
-  return (x.changes || []).map((ch) => {
-    const who = ch.memberName && c && ch.memberName !== clientName(c) ? `${ch.memberName} · ` : ''
-    if (ch.kind === 'add') return `${who}${ch.label}: add ${ch.new}`
-    if (ch.kind === 'delete') return `${who}${ch.label}: remove ${ch.old}`
-    return `${who}${ch.label}: ${ch.old || '(empty)'} → ${ch.new || '(empty)'}`
-  })
-}
-function requests() {
-  const s = db(); const now = Date.now()
-  const canDecide = isSupervisor() || isAdmin()
-  if (!canDecide) return null
-  const byId = new Map()
-  const row = (x) => {
-    byId.set(x.id, x)
-    const c = x.clientId && s.clientById(x.clientId)
-    const label = c ? clientName(c) : x.payload?.client?.members?.[0] ? fullName(x.payload.client.members[0]) : 'New Prospect'
-    return {
-      id: x.id, label, type: (x.categories || [x.category]).join(', '), lines: whatChanges(x, c),
-      by: { ...person(s.userById(x.requestedBy)), on: dayLabel(x.requestedOn) },
-      approved: x.chain.filter((st) => st.state === 'Approved' || st.state === 'Skipped')
-        .map((st) => ({ ...person(s.userById(st.userId)), on: dayLabel(st.at), skipped: st.state === 'Skipped', edited: !!st.edited })),
-      days: Math.floor((now - R.reachedCurrentLevelAt(x)) / DAY), tone: R.approvalTone(x),
-      to: x.category === 'New Prospect' ? { path: '/prospects', query: { review: x.id } } : { path: `/record/${x.clientId}`, query: { tab: 'data', approval: x.id } },
-    }
-  }
-  const waiting = myPendingApprovals().map(row).sort((a, b) => b.days - a.days)
-  /** Approve or reject one request here; returns { ok, message } (a rule such as the 1500 limit can stop it). */
-  function decide(id, action) {
-    const x = byId.get(id)
-    try {
-      if (action === 'approve') { approve(x); return { ok: true, message: x.status === 'Approved' ? 'Approved – change applied' : 'Approved – sent to the next level' } }
-      reject(x); return { ok: true, message: 'Rejected – the requester is told' }
-    } catch (e) { return { ok: false, message: e.message } }
-  }
-  return { waiting, decide }
 }
 
 // ---------------------------------------------------------------- the two websites together
@@ -787,5 +732,5 @@ function build(f, inv) {
   // two or more teams (or people) chosen: their comparison at the bottom (the page scrolls to it)
   const sel = parseScope(f.scope)
   if (sel.list.length > 1 && tl) sections.push(compareSection(p, sel, X))
-  return { sections, caption: prev.caption, period: p, requests: requests(), insights: highlights(p, prev, users, X) }
+  return { sections, caption: prev.caption, period: p, insights: highlights(p, prev, users, X) }
 }

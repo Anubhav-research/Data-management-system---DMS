@@ -75,9 +75,6 @@ for (const [site, base] of SITES) {
     if (opened) await shot(page, `${site}-state-drillmenu`, false); else log('  no drill menu found')
   } catch (e) { log('  drill menu failed:', e.message.split('\n')[0]) }
   await relock(page)
-  try {
-    await page.click('[data-testid=dash-requests-btn]'); await page.waitForTimeout(800); await shot(page, `${site}-state-requests`, false)
-  } catch (e) { log('  requests failed:', e.message.split('\n')[0]) }
   await page.context().close()
 }
 await browser.close()

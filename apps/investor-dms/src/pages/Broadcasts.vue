@@ -1,6 +1,6 @@
 <script setup>
-// Broadcasts (docs/BROADCAST_V2.md; BROADCAST V2). Tabs: Lists · Requests (count badge: add requests
-// waiting for me) · Sent.
+// Broadcasts (docs/BROADCAST_V2.md; BROADCAST V2). Tabs: Lists · Sent. Requests to add people to a list "With
+// approval" are decided on the Requests page with every other request (docs/REQUESTS.md, 28 Dec 2026).
 // Lists tab: every list of this website (V2: only Admin makes them; everyone adds their own clients). Each line counts
 // only the viewer's people (IS: own clients; seniors: their team; Admin: all): People (and how many wait for approval) ·
 // Can receive (WhatsApp n · email n) · Last broadcast. A row opens the list.
@@ -9,19 +9,17 @@ import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Button, Dialog, FormControl, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
-import { visibleLists, listSummary, createList, canCreateList, waitingForMe } from '@/services/broadcasts'
+import { visibleLists, listSummary, createList, canCreateList } from '@/services/broadcasts'
 import { ADD_MODES, addModeOf } from '@mh/core-ui/broadcast/rules.js'
 import { istLong } from '@mh/core-ui/broadcast/time.js'
 import { fmtDate } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import DataTable from '@/components/DataTable.vue'
-import RequestsTab from '@/components/broadcast/RequestsTab.vue'
 import SentTab from '@/components/broadcast/SentTab.vue'
 
 const db = useDb(); const route = useRoute(); const router = useRouter()
-const TABS = [{ key: 'lists', label: 'Lists' }, { key: 'requests', label: 'Requests' }, { key: 'sent', label: 'Sent' }]
+const TABS = [{ key: 'lists', label: 'Lists' }, { key: 'sent', label: 'Sent' }]
 const tab = computed({ get: () => (TABS.some((t) => t.key === route.query.tab) ? route.query.tab : 'lists'), set: (v) => router.replace({ query: { tab: v === 'lists' ? undefined : v } }) })
-const waiting = computed(() => waitingForMe())
 const admin = computed(() => canCreateList())
 const showMode = computed(() => db.me?.role !== 'IS') // an IS is not shown how people get in (21 Dec 2026)
 const scopeWord = computed(() => (db.me?.role === 'IS' ? 'your own clients' : "your team's clients"))
@@ -64,7 +62,7 @@ function create() {
     </PageHeader>
     <div class="flex flex-wrap items-center gap-3 px-5 pt-3">
       <div class="flex rounded-6 bg-surface-gray-2 p-0.5 text-sm" role="tablist" aria-label="Broadcasts">
-        <button v-for="t in TABS" :key="t.key" type="button" role="tab" :aria-selected="tab === t.key" class="rounded-4 px-2.5 py-1" :class="tab === t.key ? 'bg-surface-base text-ink-gray-9 shadow-sm' : 'text-ink-gray-6 hover:text-ink-gray-8'" :data-testid="`bc-tab-${t.key}`" @click="tab = t.key">{{ t.label }}<span v-if="t.key === 'requests' && waiting" class="ml-1.5 rounded-full bg-surface-red-7 px-1.5 text-2xs font-semibold text-white" data-testid="bc-tab-badge">{{ waiting }}</span></button>
+        <button v-for="t in TABS" :key="t.key" type="button" role="tab" :aria-selected="tab === t.key" class="rounded-4 px-2.5 py-1" :class="tab === t.key ? 'bg-surface-base text-ink-gray-9 shadow-sm' : 'text-ink-gray-6 hover:text-ink-gray-8'" :data-testid="`bc-tab-${t.key}`" @click="tab = t.key">{{ t.label }}</button>
       </div>
       <div v-if="tab === 'lists'" class="flex h-7 w-full max-w-xs items-center gap-1.5 rounded bg-surface-gray-2 px-2">
         <span class="lucide-search size-3.5 shrink-0 text-ink-gray-5" />
@@ -73,8 +71,7 @@ function create() {
       <span v-if="tab === 'lists' && !admin" class="text-sm text-ink-gray-5 sm:ml-auto" data-testid="bc-lists-scope">Admin makes the lists and sends broadcasts. You add your clients; the counts are {{ scopeWord }} only.</span>
     </div>
 
-    <RequestsTab v-if="tab === 'requests'" />
-    <SentTab v-else-if="tab === 'sent'" />
+    <SentTab v-if="tab === 'sent'" />
     <template v-else>
     <!-- phone: cards -->
     <ul class="mt-3 divide-y divide-outline-gray-1 border-t sm:hidden" data-testid="bc-lists-cards">

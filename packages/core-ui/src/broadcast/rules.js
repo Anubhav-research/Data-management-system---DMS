@@ -31,7 +31,7 @@ export const ADD_MODES = [
 ]
 export const addModeOf = (l) => (l?.addMode === 'approval' ? 'approval' : 'direct')
 export const addModeLabel = (l) => (addModeOf(l) === 'approval' ? 'With approval' : 'Directly')
-export const ADD_STATUS = ['Pending', 'Approved', 'Rejected', 'Cancelled']
+export const ADD_STATUS = ['Pending', 'Approved', 'Rejected', 'Recalled', 'Cancelled']
 
 /** Which channels a broadcast uses (DECISION-BC-V2-02, default, confirm: WhatsApp, and email to people without WhatsApp). */
 export const CHANNEL_MODES = [

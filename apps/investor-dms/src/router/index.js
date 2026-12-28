@@ -13,7 +13,7 @@ const routes = [
   { path: '/investors', name: 'Investors', component: () => import('@/pages/ClientList.vue'), props: { stage: 'Investor' } },
   { path: '/record/:id', name: 'Record', component: () => import('@/pages/ClientRecord.vue'), props: true },
   { path: '/unassigned', name: 'Unassigned', component: () => import('@/pages/Unassigned.vue') },
-  // broadcasts (docs/BROADCAST_V2.md): Lists · Requests · Sent, one list's people, one broadcast's report
+  // broadcasts (docs/BROADCAST_V2.md): Lists · Sent, one list's people, one broadcast's report (requests: /requests)
   { path: '/broadcasts', name: 'Broadcasts', component: () => import('@/pages/Broadcasts.vue') },
   { path: '/broadcasts/list/:id', name: 'BroadcastList', component: () => import('@/pages/BroadcastList.vue'), props: true },
   { path: '/broadcasts/report/:id', name: 'BroadcastReport', component: () => import('@/pages/BroadcastReport.vue'), props: true },
@@ -22,7 +22,9 @@ const routes = [
   { path: '/notes', name: 'Notes', component: () => import('@/pages/Notes.vue') },
   { path: '/tasks', name: 'Tasks', component: () => import('@/pages/Tasks.vue') },
   // drill-down targets of the Dashboard (read-only lists, product owner 24 Nov 2026)
-  { path: '/approvals', name: 'Approvals', component: () => import('@/pages/Approvals.vue') },
+  // Requests (docs/REQUESTS.md): every approval request in one place; the old Approvals list opens it, query kept
+  { path: '/requests', name: 'Requests', component: () => import('@/pages/Requests.vue') },
+  { path: '/approvals', redirect: (to) => ({ path: '/requests', query: to.query }) },
   { path: '/exceptions', name: 'Exceptions', component: () => import('@/pages/Exceptions.vue') },
   { path: '/events', name: 'Events', component: () => import('@/pages/Events.vue') },
   // bulk meets (docs/MEETINGS_V3_REPORT.md): Settings → Bulk Meets opens this Admin page; a meet's page is its report for Admin
@@ -63,6 +65,8 @@ router.beforeEach((to, from) => {
   }
   // the Events tab's old key (?view=bulk) opens the 1-Many Meet tab
   if (to.path === '/events' && to.query.view === 'bulk') return { path: '/events', query: { ...to.query, view: '1-many' }, replace: true }
+  // Broadcasts has no Requests tab now: its old links (notifications, bookmarks) open the request on the Requests page
+  if (to.path === '/broadcasts' && to.query.tab === 'requests') return { path: '/requests', query: { ...(to.query.request ? { request: to.query.request } : {}), ...(to.query.view === 'mine' ? { view: 'mine' } : {}) }, replace: true }
   if (to.name !== 'Invalid' && !canAccessPath(to.path)) {
     // GEN-004: same message for forbidden and non-existent pages; URL is kept
     return { name: 'Invalid', params: { pathMatch: to.path.slice(1).split('/') }, replace: true }

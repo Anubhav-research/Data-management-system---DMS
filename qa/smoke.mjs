@@ -8,11 +8,11 @@ const SITES = [
   { name: 'Prospect DMS', base: P, tag: 'P',
     routes: ['/dashboard', '/pool', '/prospects', '/leads', '/investor-family', '/notes', '/tasks', '/events', '/calendar', '/call-logs', '/whatsapp-logs', '/email-logs',
       '/record/CRM-LEAD-2026-00014', '/record/CRM-LEAD-2026-00014?tab=data', '/record/CRM-LEAD-2026-00021?tab=data',
-      '/junk', '/settings/is-mapping', '/settings/pool-sources', '/settings/users', '/settings/import', '/approvals', '/exceptions'],
+      '/junk', '/settings/is-mapping', '/settings/pool-sources', '/settings/users', '/settings/import', '/requests', '/approvals', '/exceptions'],
     adminOnly: /unassigned-family|junk|settings|exceptions/, otherSite: ['/investors', '/deals', '/unassigned', '/portfolio'] },
   { name: 'Investor DMS', base: I, tag: 'I',
     routes: ['/dashboard', '/investors', '/deals', '/notes', '/tasks', '/events', '/calendar', '/call-logs', '/whatsapp-logs', '/email-logs', '/portfolio',
-      '/record/CID60902', '/record/CID60902?tab=data', '/unassigned', '/junk', '/settings/is-mapping', '/settings/users', '/approvals', '/exceptions'],
+      '/record/CID60902', '/record/CID60902?tab=data', '/unassigned', '/junk', '/settings/is-mapping', '/settings/users', '/requests', '/approvals', '/exceptions'],
     adminOnly: /unassigned|junk|settings|exceptions/, otherSite: ['/pool', '/prospects', '/leads', '/investor-family', '/settings/import'] },
 ]
 // record visibility by role: the seeded records belong to IS Anubhav (u_is1) and Emily Davis (u_is2) under TL Rohit

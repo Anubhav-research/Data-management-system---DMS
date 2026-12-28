@@ -101,21 +101,23 @@ await step('J3 Create Prospect validation + Send for Approval', async () => {
   await dialog().locator('input[placeholder="Last Name"]').fill('Prospect')
   await dialog().locator('input[placeholder="10-digit mobile"]').fill('9876500011')
   await dialog().getByRole('button', { name: 'Send for Approval' }).click(); await w(700)
-  if (!(await page.getByText('Your Prospect requests awaiting approval').count())) throw new Error('pending request banner missing')
+  // the asker follows it in Requests → My requests (docs/REQUESTS.md; the strip on Prospects is gone)
+  await page.goto(BASE + '/requests?view=mine'); await w(900)
+  if (!(await page.getByTestId('rq-table').getByText('New Prospect · Demo Prospect').count())) throw new Error('request not in My requests')
 })
 await step('J3 TL approves -> moves to VP', async () => {
   await login('MHF500004'); await page.goto(BASE + '/prospects'); await w(800)
   await page.getByRole('button', { name: 'Review Demo' }).click(); await w(500)
-  await dialog().getByRole('button', { name: 'Approve' }).click(); await w(700)
+  await page.getByTestId('rq-drawer-approve').click(); await w(700)
   if (await page.getByRole('button', { name: 'Review Demo' }).count()) throw new Error('still pending for TL')
 })
 
 // ---------- J4 data change approval (seeded APR-1 pending at VP) ----------
 await step('J4 VP opens Review Changes drawer and approves', async () => {
   await login('MHF500003'); await page.goto(BASE + '/record/CRM-LEAD-2026-00014?tab=data'); await w(900)
-  await page.getByRole('button', { name: /Review changes/i }).click(); await w(400)
+  await page.getByTestId('approval-open').click(); await w(400)
   await page.screenshot({ path: OUT + 'j4_drawer.png' })
-  await page.locator('aside').getByRole('button', { name: 'Submit & Approve' }).click(); await w(700)
+  await page.getByTestId('rq-drawer-approve').click(); await w(700)
   // the approver's own step reads "You · Approved just now"
   const bar = await page.locator('[data-testid=approval-step]', { hasText: /You|Emma Clark/ }).filter({ hasText: /Approved/ }).count()
   if (!bar) throw new Error('VP chip not approved')
