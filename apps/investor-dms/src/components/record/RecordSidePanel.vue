@@ -10,7 +10,8 @@ import { CUSTOMER_TYPE_BY_PAN } from '@/data/masters'
 import { phoneBook, startCall, windowOpen } from '@/services/calls'
 import { clientName, fullName } from '@/services/lifecycle'
 import { isSupervisor, isAdmin } from '@/services/access'
-import { fmtPanelDate, now } from '@/utils/format'
+import { fmtPanelDate, fmtDate, now } from '@/utils/format'
+import { yearsTo, istToday } from '@mh/core-ui/dash/occasions.js'
 import { clientMeetingsLine } from '@/services/meetings'
 import { canAddFromRecord } from '@/services/broadcasts'
 import PanelBroadcastLists from '@/components/broadcast/PanelBroadcastLists.vue'
@@ -26,6 +27,8 @@ const customerType = computed(() => { const pan = p.value.pan || p.value.extra?.
 const mobiles = computed(() => p.value.contacts.filter((x) => x.mobile && !x.pendingAdd))
 const nextEvent = computed(() => db.events.filter((e) => e.clientId === c.value.id && !e.cancelled && e.type !== 'Bulk Meet' && !e.meeting?.tba && e.start > now()).sort((a, b) => a.start - b.start)[0])
 const meetingsLine = computed(() => clientMeetingsLine(c.value)) // DECISION-MEET-V1-12 (default, confirm)
+// "Investing with us since": the first investment with Money Honey, from the Transaction Platform (never typed by staff)
+const since = computed(() => { const t = c.value.firstInvDate; if (!t) return ''; const n = yearsTo(t, istToday()); return `${fmtDate(t)} (${n < 1 ? 'less than a year' : `${n} year${n === 1 ? '' : 's'}`})` })
 const canCall = computed(() => !props.readonly && ['Pool', 'Prospect', 'Lead', 'Investor'].includes(c.value.stage))
 const book = computed(() => phoneBook(c.value))
 const showPool = computed(() => c.value.stage === 'Pool')
@@ -109,6 +112,7 @@ function memberMenu(m) {
         <template v-if="c.stage === 'Investor' || c.stage === 'Unassigned'">
           <dt class="text-ink-gray-6">Inv. Status</dt><dd class="text-right text-ink-gray-7">{{ c.invStatus || '-' }}</dd>
           <dt class="text-ink-gray-6">Last Inv. Date</dt><dd class="text-right text-ink-gray-7">{{ fmtPanelDate(c.lastInvDate) }}</dd>
+          <template v-if="since"><dt class="text-ink-gray-6">Investing with us since</dt><dd class="text-right text-ink-gray-7" title="From the Transaction Platform" data-testid="panel-inv-since">{{ since }}</dd></template>
         </template>
       </dl>
     </div>

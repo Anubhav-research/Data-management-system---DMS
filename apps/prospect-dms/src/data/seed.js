@@ -6,6 +6,7 @@ import { DEMO_JOINED_ON } from '@mh/core-ui/dash/rules.js'
 import { DAY, now } from '@/utils/format'
 import { CITIES, LANGUAGES, DEFAULT_SWITCHES, PRODUCT_INTEREST } from './masters'
 import { workEmail } from '@mh/core-ui/meet/settings.js'
+import { sameDayYearsAgo } from '@mh/core-ui/dash/occasions.js'
 
 function rng(seed) { return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
 const r = rng(20261105)
@@ -158,12 +159,17 @@ function fixedClient(id, familyId, stage, members, extra = {}) {
     ...extra,
   }
 }
+/** Focus today demo (29 Dec 2026): Ramesh's father has his birthday today; his mother is marked Deceased, so hers is not shown. */
+function withParents(p) {
+  Object.assign(p.extra, { father_name: 'Mohan Kumar', father_status: 'Retired', father_dob: sameDayYearsAgo(78), mother_name: 'Kamala Kumar', mother_status: 'Deceased', mother_dob: sameDayYearsAgo(74) })
+  return p
+}
 function demoFamilies() {
   return [
     // Demo script step 2 (Figma 13365): Lead of Anubhav. Ramesh and Sunita are registered on tp-sim; Priya and Anil are not.
     // Figma shows Anil's PAN as "WXYZ0000A" (9 characters, invalid format); a valid-format fictional PAN is used instead.
     fixedClient('CRM-LEAD-2026-00021', 'FAM-00021', 'Lead', [
-      fixedPerson('Ramesh', 'Kumar', 'Primary', 'p', { gender: 'Male', pan: 'ABCDE1234F', mobiles: ['9876501001'], email: 'ramesh.kumar@examplemail.in', dob: '1971-04-12', product: ['pi_mf_equity', 'pi_fd'] }),
+      withParents(fixedPerson('Ramesh', 'Kumar', 'Primary', 'p', { gender: 'Male', pan: 'ABCDE1234F', mobiles: ['9876501001'], email: 'ramesh.kumar@examplemail.in', dob: '1971-04-12', product: ['pi_mf_equity', 'pi_fd'] })),
       fixedPerson('Sunita', 'Kumar', 'Wife', 'm1', { gender: 'Female', pan: 'PQRST9876V', mobiles: ['9876501002'], dob: '1975-09-03' }),
       fixedPerson('Priya', 'Kumar', 'Daughter', 'm2', { gender: 'Female', pan: 'LMNOP4567Q', mobiles: ['9876501003'], dob: '2000-01-21' }),
       fixedPerson('Anil', 'Kumar', 'Reference', 'm3', { gender: 'Male', pan: 'WXYZA1000A', mobiles: ['9876501004'] }),

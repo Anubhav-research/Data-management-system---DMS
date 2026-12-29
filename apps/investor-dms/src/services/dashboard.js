@@ -23,6 +23,7 @@ import { outcomeText } from '@mh/core-ui/meet/labels.js'
 import { inrShort, fmtTalk } from '@mh/core-ui/format.js'
 import { adminOperations } from './dashboardAdmin'
 import { meetingTodo } from './meetings' // docs/MEETINGS_V3_REPORT.md
+import { birthdaysToday, anniversaryYears, istToday } from '@mh/core-ui/dash/occasions.js'
 
 // While the dashboard is worked out it reads the plain data (fast with thousands of records); see core-ui dash/data.js
 const { db, run } = plainStore(useDb)
@@ -73,6 +74,8 @@ const dCalls = (l, t) => R.drill('/call-logs', 'Call Logs', l, t)
 const dEvents = (l, t) => R.drill('/events', 'Events', l, t)
 const dTasks = (l, t) => R.drill('/tasks', 'Tasks', l, t)
 const dDeals = (l, t) => R.drill('/deals', 'Deals', l, t)
+/** Today's birthdays or Investor anniversaries (pages/Occasions.vue), for the people in view. */
+const dOccasions = (kind, users) => (l, t) => [{ label: t, count: new Set(l).size, to: { path: '/occasions', query: { kind, ...(users.length !== visibleUserIds().length ? { users: users.join(',') } : {}) } } }]
 /** Investors can sit in Investors, Unassigned Investors or Junk (the last two Admin only): one link per list. */
 export function dClients(list, l) {
   const by = {}; let hidden = 0; let elsewhere = 0; const vis = isAdmin() ? null : visibleUserIds()
@@ -204,6 +207,14 @@ function todo(users) {
   const near = book.filter((c) => c.invStatus === 'Inactive' && remDays(c) <= R.TIMER_AMBER_DAYS)
   const toUpdate = deals.filter((d) => d.status === 'Scheduled' && (d.end || d.start) < now)
   const a = (key, icon, label, hint, list, open, extra = {}) => ({ key, icon, hint, ...fig(label, list, open, extra) })
+  // Relationships (product owner, 29 Dec 2026): who to wish today, in the investors of the people in view
+  const today = istToday(now)
+  const bdays = birthdaysToday(book, today).map((x) => x.key)
+  const annis = ids(book.filter((c) => anniversaryYears(c, today)))
+  const rel = [
+    a('birthdays', 'lucide-cake', 'Birthdays today', 'Wish them today', bdays, dOccasions('birthdays', users), { group: 'rel' }),
+    a('anniversaries', 'lucide-party-popper', 'Investor anniversaries today', 'First investment with us on this day', annis, dOccasions('anniversaries', users), { group: 'rel' }),
+  ]
   const items = [
     a('dealsToday', 'lucide-handshake', 'Deals today', 'Investment meetings planned for today', ids(deals.filter((d) => d.status === 'Scheduled' && d.start >= d0 && d.start < d0 + DAY)), dDeals),
     a('fuToday', 'lucide-calendar-clock', 'Follow-ups due today', 'Calls promised for today', ids(fu.filter((e) => e.start >= d0 && e.start < d0 + DAY)), dEvents),
@@ -212,11 +223,12 @@ function todo(users) {
     a('near', 'lucide-user-x', 'About to go to Unassigned', 'Inactive, 7 days or less left', ids(near), dClients, { tone: near.length ? 'amber' : null }),
     a('missed', 'lucide-phone-incoming', 'Missed calls to return', 'They called in the last 14 days', ids(notBack), dCalls),
     a('tasks', 'lucide-list-todo', 'Tasks due or overdue', 'Due today, or past due (last 60 days)', ids(tasks.filter((t) => t.due && t.due < d0 + DAY && t.due > now - 60 * DAY)), dTasks),
+    ...rel,
   ]
   // meetings (docs/MEETINGS_V3_REPORT.md): shown only when there is something to do
   items.push(...meetingTodo(users).map((r) => a(r.key, r.icon, r.label, r.hint, r.ids, r.open)))
   if (pending) items.unshift({ key: 'unsaved', icon: 'lucide-file-warning', label: 'Call log not saved', hint: 'Save the log of your last call', value: 1, drill: pending.clientId ? [{ label: 'Record', count: 1, to: { path: `/record/${pending.clientId}` } }] : null })
-  const n = items.filter((x) => x.value).length
+  const n = items.filter((x) => x.value && x.group !== 'rel').length // DECISION-FT-03: wishes are not counted as work
   return { key: 'actions', title: 'Focus today', icon: 'lucide-list-checks', sub: n ? `${n} thing${n === 1 ? '' : 's'} to act on` : 'Nothing waiting', kind: 'actions', info: DEF.today, items }
 }
 

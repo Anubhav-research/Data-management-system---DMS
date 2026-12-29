@@ -21,6 +21,7 @@ import { investorFacts } from './dashboardInvestor'
 import { weekHeat } from '@mh/core-ui/dash/cards.js'
 import { outcomeText } from '@mh/core-ui/meet/labels.js'
 import { meetingTodo } from './meetings' // docs/MEETINGS_V3_REPORT.md
+import { birthdaysToday, istToday } from '@mh/core-ui/dash/occasions.js'
 
 // While the dashboard is worked out it reads the plain data (fast with thousands of records); see core-ui dash/data.js
 const { db, run } = plainStore(useDb)
@@ -75,6 +76,8 @@ const dEvents = (l, t) => R.drill('/events', 'Events', l, t)
 const dTasks = (l, t) => R.drill('/tasks', 'Tasks', l, t)
 const dWa = (l, t) => R.drill('/whatsapp-logs', 'WhatsApp Logs', l, t)
 const dEm = (l, t) => R.drill('/email-logs', 'Email Logs', l, t)
+/** Today's birthdays (pages/Occasions.vue), for the people in view: one person = one line. */
+const dOccasions = (kind, users) => (l, t) => [{ label: t, count: new Set(l).size, to: { path: '/occasions', query: { kind, ...(users.length !== visibleUserIds().length ? { users: users.join(',') } : {}) } } }]
 /** WhatsApp and email messages together: one link per log. */
 /** Records can sit in different lists (Prospects, Leads ...): one link per list. Pool and Junk lists are Admin only;
  *  records a person may not open are named in the menu, so the total always adds up. */
@@ -292,6 +295,9 @@ function glance(p, users, X) {
   ]
 }
 
+/** The Relationships rows of Focus today: below a divider, not counted in "things to act on" (DECISION-FT-03). */
+const REL = ['birthdays', 'anniversaries']
+
 /** Today's to-do list, both websites (live; not tied to the period). */
 function todo(users, X) {
   const s = db(); const now = Date.now(); const d0 = R.startOfDay(); const mine = mineC(users); const I = X.of(users)
@@ -302,7 +308,11 @@ function todo(users, X) {
   const tasks = s.tasks.filter((t) => users.includes(t.assignedTo) && openTask(t))
   const pending = s.pendingLog && s.pendingLog.madeBy === s.sessionUserId && users.includes(s.sessionUserId) ? s.pendingLog : null
   // the Investor DMS list each row opens (named like Prospect DMS's own lists in the menu)
-  const I_LIST = { fuToday: 'Events', fuOverdue: 'Events', missed: 'Call Logs', tasks: 'Tasks', dealsToday: 'Deals', dealsUpdate: 'Deals', running: 'Investors', near: 'Investors' }
+  const I_LIST = { fuToday: 'Events', fuOverdue: 'Events', missed: 'Call Logs', tasks: 'Tasks', dealsToday: 'Deals', dealsUpdate: 'Deals', running: 'Investors', near: 'Investors', birthdays: 'Birthdays today', anniversaries: 'Investor anniversaries today' }
+  // Relationships (product owner, 29 Dec 2026): who to wish today. Prospects, Leads and Investor Family records of the
+  // people in view (not Pool, Junk or Unassigned). Investor anniversaries are Investor DMS's alone (DECISION-FT-01).
+  const fams = s.clients.filter((c) => ['Prospect', 'Lead', 'Investor Family'].includes(c.stage) && mine(c))
+  const bdays = birthdaysToday(fams, istToday(now)).map((x) => x.key)
   /** a row: Prospect DMS records (pList, opened with pOpen; null = an Investor DMS row) and Investor DMS's count (iN,
    *  its to-do key; null = a Prospect DMS row) */
   const a = (key, icon, label, hint, pList, pOpen, iN, tone) => {
@@ -315,16 +325,18 @@ function todo(users, X) {
     a('fuOverdue', 'lucide-phone-missed', 'Follow-ups overdue', 'Time passed, no call since', ids(overdueFollowups(users)), dEvents, I.n('fuOverdue')),
     a('missed', 'lucide-phone-incoming', 'Missed calls to return', 'They called in the last 14 days', ids(notBack), dCalls, I.n('missed')),
     a('tasks', 'lucide-list-todo', 'Tasks due or overdue', 'Due today, or past due (last 60 days)', ids(tasks.filter((t) => t.due && t.due < d0 + DAY && t.due > now - 60 * DAY)), dTasks, I.n('tasksDue')),
+    a('birthdays', 'lucide-cake', 'Birthdays today', 'Wish them today', bdays, dOccasions('birthdays', users), I.n('birthdays')),
+    a('anniversaries', 'lucide-party-popper', 'Investor anniversaries today', 'First investment with us on this day', [], null, I.n('anniversaries')),
     a('dealsToday', 'lucide-handshake', 'Deals today', 'Investment meetings planned for today', [], null, I.n('dealsToday')),
     a('backToPool', 'lucide-hourglass', 'About to go back to Pool', 'Prospects and Leads: 7 days or less on a timer', back, dClients, null, 'amber'),
     a('running', 'lucide-timer', 'Prospect Investors running out', '7 days or less left to invest', [], null, I.n('runningOut'), 'amber'),
     a('near', 'lucide-user-x', 'About to go to Unassigned', 'Inactive investors, 7 days or less left', [], null, I.n('nearUnassigned'), 'amber'),
     a('window', 'lucide-message-circle', 'Can message now', 'After a Followup call, or they replied', ids(s.clients.filter((c) => mine(c) && (windowOpen(c) || replyOpen(c)))), dClients, null),
-  ].filter((x) => x.site !== 'I' || X.ok)
+  ].filter((x) => x.site !== 'I' || X.ok).map((x) => (REL.includes(x.key) ? { ...x, group: 'rel' } : x))
   // meetings (docs/MEETINGS_V3_REPORT.md): this website's own rows, shown only when there is something to do
   items.push(...meetingTodo(users).map((r) => a(r.key, r.icon, r.label, r.hint, r.ids, r.open, null)))
   if (pending) items.unshift({ key: 'unsaved', icon: 'lucide-file-warning', label: 'Call log not saved', hint: 'Save the log of your last call', value: 1, drill: pending.clientId ? [{ label: 'Record', count: 1, to: { path: `/record/${pending.clientId}` } }] : null })
-  const n = items.filter((x) => x.value).length
+  const n = items.filter((x) => x.value && x.group !== 'rel').length // DECISION-FT-03: wishes are not counted as work
   return { key: 'actions', title: 'Focus today', icon: 'lucide-list-checks', sub: n ? `${n} thing${n === 1 ? '' : 's'} to act on${X.ok ? ' · both websites' : ''}` : 'Nothing waiting', kind: 'actions', info: DEF.today, items }
 }
 
