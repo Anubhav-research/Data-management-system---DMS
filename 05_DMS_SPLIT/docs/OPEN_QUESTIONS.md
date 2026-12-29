@@ -217,3 +217,17 @@ Code markers read `DECISION-BC-V2-xx (default, confirm)`. DECISION-BC-05, BC-06,
 | DECISION-RQ-01 | How far back **Decided by me** goes | The last 90 days (`DECIDED_DAYS` in `packages/core-ui/src/requests/index.js`) | 30 days; 1 year; everything |
 | DECISION-RQ-02 | Dashboard figures about requests | Settled: none (product owner, 28 Dec 2026). No requests card; the top-bar icon counts Waiting for me. The Admin "Approvals stuck" and "Pending by level / category" cards were already removed (27 Nov 2026) | – |
 | DECISION-RQ-03 | How Admin handles a request stuck at someone else's level | Admin sees it only under **Stuck**, after it has waited **more than 3 days** at one level, and can **Move to next level** with a reason (never past the top level). The approver it moves past is told (`STUCK_DAYS`) | 2 days; Admin reassigns it to a named person; Admin sees every request at once |
+
+## 24. Data tab: defaults to confirm (`docs/DATA_TAB.md`, 29 Dec 2026)
+
+| ID | Question | Default used | Alternative |
+|---|---|---|---|
+| DECISION-DT-01 | Business: how turnover is asked | Bands, optional: Up to ₹40 L · ₹40 L–1 Cr · ₹1–5 Cr · ₹5–25 Cr · Above ₹25 Cr | An exact amount; or not asked |
+| DECISION-DT-02 | A retired client's pension and Incomes | Offered as an Incomes row ("Suggested for Incomes: Pension · Monthly · ₹…"), added only when the advisor presses **Add to Incomes** | Added by itself; or kept apart from Incomes |
+| DECISION-DT-03 | Spouse, Parents or Children who are also group members | A pointer on the primary's tab ("… is a group member · Open …'s tab"); the fields stay editable, nothing is copied | Fill the fields from the member's own tab and lock them |
+| DECISION-DT-04 | Where risk appetite shows | Investor Behavior (with who changed it and when) and a pill in the record's right panel | Only on the Data tab; or also in lists and filters |
+| DECISION-DT-05 | "Needs special care" (Children) | **Compliance to confirm.** Shown only on the record's Data tab; never in lists, filters, search, the Dashboard or notifications. A neutral label, never a diagnosis | Not asked at all |
+| DECISION-DT-06 | Vehicle renewals: when the IS is told | 15 days before insurance or PUC expires, one notification per vehicle, kind and date. Pills from 30 days. No Dashboard card | Other day counts; also remind the client; a Dashboard card |
+| DECISION-DT-07 | Where a new row goes in a Data tab table | **Decided** (product owner, 29 Dec 2026): at the bottom, beside the Add button, also for Contact, Email and Address (was newest first, D01 §1.4) | – |
+| DECISION-DT-08 | Tables with many columns | More than 5 columns: one card per row (Children, Vehicles, Bank Accounts, Fixed Deposits, Life and Health Insurance); 5 or fewer stay a table | Always a table that scrolls sideways |
+| DECISION-DT-09 | Older values after the shorter option lists | Kept as they are and still shown; nothing is renamed in the data | Map old values to the new list once |

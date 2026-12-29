@@ -58,6 +58,7 @@ declare module 'vue' {
     PanelSocialLinks: typeof import('./src/components/record/PanelSocialLinks.vue')['default']
     PersonFormModal: typeof import('./src/components/modals/PersonFormModal.vue')['default']
     PersonTip: typeof import('./src/components/PersonTip.vue')['default']
+    ProductInterest: typeof import('./src/components/record/ProductInterest.vue')['default']
     QuickSelect: typeof import('./src/components/QuickSelect.vue')['default']
     ReasonPicker: typeof import('./src/components/meetings/ReasonPicker.vue')['default']
     RecipientList: typeof import('./src/components/broadcast/RecipientList.vue')['default']

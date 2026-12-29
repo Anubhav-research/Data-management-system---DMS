@@ -7,7 +7,7 @@ import { useRouter } from 'vue-router'
 import { Dialog, Button, FormControl, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { useList } from '@/composables/useList'
-import { PRODUCT_INTEREST } from '@/data/masters'
+import { PRODUCT_INTEREST, productWords } from '@/data/masters'
 import { clientName, primaryMobile, cityState, assignUnassigned, adminJunk } from '@/services/lifecycle'
 import { investmentSignals, shownInLists, signalMatch, signalQuick, SIGNAL_FIELDS, ADVISORS_FIELD } from '@/services/investorSignals'
 import JunkDialog from '@/components/modals/JunkDialog.vue'
@@ -22,12 +22,11 @@ import AumCell from '@/components/cells/AumCell.vue'
 import LastInvestmentCell from '@/components/cells/LastInvestmentCell.vue'
 
 const db = useDb(); const router = useRouter()
-const short = Object.fromEntries(PRODUCT_INTEREST.map((p) => [p.key, p.short]))
 // Same style as Junk (product owner, 14 Nov 2026): the Admin decides whom to assign by value (AUM, total invested,
 // how much is still invested), recency (last investment) and effort so far (advisors tried, calls).
 const source = () => db.clients.filter((c) => c.stage === 'Unassigned' && shownInLists(c)).map((c) => ({
   id: c.id, cid: c.cid, name: clientName(c), mobile: primaryMobile(c),
-  language: c.members[0].language || '-', product: (c.members[0].product || []).map((k) => short[k]).join(', '), productKeys: c.members[0].product || [],
+  language: c.members[0].language || '-', product: productWords(c.members[0]), productKeys: c.members[0].product || [],
   invStatus: c.invStatus, sourceIs: c.sourceIs, sourceName: db.userById(c.sourceIs)?.name, ...investmentSignals(c),
   totalCalls: c.totalCalls || 0, lastCallAt: c.lastCallAt || null,
   days: c.unassignedSince ? Math.max(0, Math.floor((Date.now() - c.unassignedSince) / DAY)) : 0, cityState: cityState(c),

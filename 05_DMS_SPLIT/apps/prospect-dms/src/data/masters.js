@@ -79,17 +79,43 @@ export const ADDRESS_TYPES = ['Present', 'Permanent', 'Office', 'Correspondence'
 // OPEN_QUESTIONS D3 - values seen in Figma; source says free text
 export const RELATIONSHIPS = ['Spouse', 'Wife', 'Husband', 'Son', 'Daughter', 'Father', 'Mother', 'Brother', 'Sister', 'Reference', 'Other']
 
-export const PRODUCT_INTEREST = [
-  { key: 'pi_mf_equity_hybrid', label: 'MF Equity / Hybrid', short: 'MF Equity' },
-  { key: 'pi_mf_debt', label: 'MF Debt', short: 'MF Debt' },
-  { key: 'pi_mf_sif', label: 'MF SIF', short: 'MF SIF' },
-  { key: 'pi_mf_gift_city', label: 'MF Gift City', short: 'MF Gift City' },
-  { key: 'pi_fd', label: 'Fixed Deposit (FD)', short: 'FD' },
-  { key: 'pi_rbi_bond', label: 'RBI Bond', short: 'RBI Bond' },
-  { key: 'pi_capital_gain_bond', label: 'Capital Gain Bond', short: 'Capital Gain Bond' },
-  { key: 'pi_ncd', label: 'NCD', short: 'NCD' },
-  { key: 'pi_others', label: 'Others', short: 'Others' },
+// Product interest, in groups so the Data tab reads at a glance (product owner, 29 Dec 2026). label: everywhere a product
+// stands alone (filters, Dashboard, handover); name: inside its group on the Data tab; short: the list column. Keys and
+// labels of the first nine never change: records, filters and the handover (labels) use them.
+export const PRODUCT_GROUPS = [
+  // the first two hold the products the company works on; the rest are noted to know the client better (no wording on screen)
+  { key: 'mf', label: 'Mutual Funds' },
+  { key: 'fixed', label: 'Bonds & Deposits' },
+  { key: 'market', label: 'Market & Alternatives' },
+  { key: 'insurance', label: 'Insurance' },
+  { key: 'other', label: 'Others' },
 ]
+export const PRODUCT_INTEREST = [
+  { key: 'pi_mf_equity_hybrid', group: 'mf', label: 'MF Equity / Hybrid', name: 'Equity / Hybrid', short: 'MF Equity' },
+  { key: 'pi_mf_debt', group: 'mf', label: 'MF Debt', name: 'Debt', short: 'MF Debt' },
+  { key: 'pi_mf_sif', group: 'mf', label: 'MF SIF', name: 'SIF', short: 'MF SIF' },
+  { key: 'pi_mf_gift_city', group: 'mf', label: 'MF Gift City', name: 'Gift City', short: 'MF Gift City' },
+  { key: 'pi_fd', group: 'fixed', label: 'Fixed Deposit (FD)', short: 'FD' },
+  { key: 'pi_ncd', group: 'fixed', label: 'NCD', short: 'NCD' },
+  { key: 'pi_rbi_bond', group: 'fixed', label: 'RBI Bond', short: 'RBI Bond' },
+  { key: 'pi_capital_gain_bond', group: 'fixed', label: 'Capital Gain Bond', title: 'Section 54EC bonds', short: 'Capital Gain Bond' },
+  { key: 'pi_secondary_bond', group: 'market', label: 'Secondary Bond', short: 'Secondary Bond' },
+  { key: 'pi_stocks', group: 'market', label: 'Stocks', name: 'Stocks', title: 'Direct equity: shares bought and held', short: 'Stocks' },
+  { key: 'pi_pms', group: 'market', label: 'PMS', title: 'Portfolio Management Services', short: 'PMS' },
+  { key: 'pi_aif', group: 'market', label: 'AIF', title: 'Alternative Investment Fund', short: 'AIF' },
+  // Insurance in its three kinds only, as IRDAI splits it; which plan (term or ULIP, motor or travel) belongs in a note (29 Dec 2026)
+  { key: 'pi_ins_life', group: 'insurance', label: 'Life Insurance', name: 'Life', title: 'Term, savings or ULIP plans', short: 'Life Ins.' },
+  { key: 'pi_ins_health', group: 'insurance', label: 'Health Insurance', name: 'Health', title: 'Mediclaim: family floater or individual', short: 'Health Ins.' },
+  { key: 'pi_ins_general', group: 'insurance', label: 'General Insurance', name: 'General', title: 'Motor, home, travel and the like', short: 'General Ins.' },
+  { key: 'pi_others', group: 'other', label: 'Others', short: 'Others' }, // with free text on the person: member.productOther
+]
+/** "Others" carries what the IS typed (max PRODUCT_OTHER_MAX characters). */
+export const PRODUCT_OTHER_MAX = 80
+/** One person's products as words: "MF SIF, Others (Gold ETF)". */
+export const productWords = (m, field = 'short') => (m?.product || []).map((k) => {
+  const p = PRODUCT_INTEREST.find((x) => x.key === k); const w = p?.[field] || k
+  return k === 'pi_others' && m.productOther ? `${w} (${m.productOther})` : w
+}).join(', ')
 
 // X06 Customer_Type - derived from PAN 4th letter (OPEN_QUESTIONS D4)
 export const CUSTOMER_TYPE_BY_PAN = {

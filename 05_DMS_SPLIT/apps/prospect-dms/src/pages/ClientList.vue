@@ -15,7 +15,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { Button, dialog, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { useList } from '@/composables/useList'
-import { PRODUCT_INTEREST, LANGUAGES } from '@/data/masters'
+import { PRODUCT_INTEREST, productWords, LANGUAGES } from '@/data/masters'
 import { visibleUserIds, isSupervisor, isAdmin, hasSwitch } from '@/services/access'
 import { clientName, fullName, primaryMobile, remDays, cityState, moveToLead, adminJunk, adminAssign, adminRelease } from '@/services/lifecycle'
 import JunkDialog from '@/components/modals/JunkDialog.vue'
@@ -41,7 +41,6 @@ import { useBroadcastAdd } from '@/composables/useBroadcastAdd'
 
 const props = defineProps({ stage: String })
 const db = useDb(); const router = useRouter(); const route = useRoute()
-const short = Object.fromEntries(PRODUCT_INTEREST.map((p) => [p.key, p.short]))
 const title = { Prospect: 'Prospects', Lead: 'Leads', 'Investor Family': 'Investor Family' }[props.stage]
 const isFamily = props.stage === 'Investor Family'
 
@@ -68,7 +67,7 @@ const source = () => {
     contact: ct ? fullName(ct) : '', contactRel: ct?.relationship || '', contactMobile: ct?.contacts?.find((x) => x.mobile && !x.pendingAdd)?.mobile || '',
     contactCity: ct?.addresses?.[0]?.city || '', remaining: workableMembers(c).length, total: c.members.length,
     allNames: c.members.map(fullName).join(' '),
-    product: (c.members[0].product || []).map((k) => short[k]).join(', '), productKeys: c.members[0].product || [],
+    product: productWords(c.members[0]), productKeys: c.members[0].product || [],
     callStatus: c.callStatus, lastCalled: c.lastCallAt, event: next.get(c.id) || null, rem: remDays(c),
     assignedTo: c.assignedTo, assignedName: db.userById(c.assignedTo)?.name, city: isFamily ? ct?.addresses?.[0]?.city : c.members[0].addresses?.[0]?.city, cityState: cityState(c),
   }

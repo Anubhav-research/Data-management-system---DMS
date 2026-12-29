@@ -68,6 +68,7 @@ export const useDb = defineStore('db', {
     if (Array.isArray(s.broadcastTemplates) && s.broadcastTemplates.length) upgradeBroadcastTemplates(s.broadcastTemplates) // read once by the library below
     s.settings.broadcasts = bcSettingsOf(s.settings.broadcasts)
     for (const k of ['meetCache', 'meetInvites', 'meetingRecordings', 'recordingPlays', 'meetJobsDone', 'meetDrafts']) if (!s[k]) s[k] = []
+    if (!Array.isArray(s.renewalReminders)) s.renewalReminders = [] // vehicle renewal reminders already sent (services/renewals.js)
     // "Doesn't want meet invitations" is no longer an option (product owner, 14 Dec 2026): a tick saved before must not hide anyone
     for (const c of s.clients || []) for (const m of c.members || []) if (m.noMeetInvites) delete m.noMeetInvites // V3: interest is the Bulk Meet event (no meetInterests)
     // bulk meets (docs/MEETINGS_V3_REPORT.md): the company's settings and employee directory as last read from the meeting service

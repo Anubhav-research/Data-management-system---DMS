@@ -9,9 +9,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { Button, Dropdown, TabButtons, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { fmtDate } from '@/utils/format'
-import { DATA_SECTIONS, IDENTITY_FIELDS, VERIFIED_FIELDS } from '@/data/dataTabSchema'
-import { PRODUCT_INTEREST, CONTACT_TYPES, ADDRESS_TYPES, RELATIONSHIPS, LIMITS } from '@/data/masters'
-import { pendingFor, pendingChangeIndex, submitRequest } from '@/services/approvals'
+import { DATA_SECTIONS, DATA_GROUPS, IDENTITY_FIELDS, VERIFIED_FIELDS, sectionHasData, isFilled } from '@/data/dataTabSchema'
+import DataSelect from '@mh/core-ui/components/DataSelect.vue'
+import { experienceLine, yearsLine, ageLine, perMonth, updatedLine, expiryStatus, expensesFooter, duplicateExpense, moneySummary, monthlyEmis, parseMonth, thisMonth } from '@mh/core-ui/clients/dataTab.js'
+import { inr } from '@mh/core-ui/format.js'
+import ProductInterest from './ProductInterest.vue'
+import { CONTACT_TYPES, ADDRESS_TYPES, RELATIONSHIPS, LIMITS } from '@/data/masters'
+import { pendingFor, pendingChangeIndex, submitRequest, needsApprover } from '@/services/approvals'
 import { fullName, verifyMemberPan, RuleError } from '@/services/lifecycle'
 import DataField from './DataField.vue'
 import ReferenceField from './ReferenceField.vue'
@@ -42,6 +46,8 @@ function openFilled() {
   const x = member.value?.extra || {}
   const s = new Set(openSections.value)
   for (const sec of DATA_SECTIONS) if (sec.openIfAny) { if (sec.openIfAny.some((k) => x[k])) s.add(sec.key); else s.delete(sec.key) }
+  // Reference sections start closed; one with data opens itself (docs/DATA_TAB.md)
+  for (const sec of DATA_SECTIONS) if (sec.openIfFilled) { if (sectionHasData(sec, x)) s.add(sec.key); else s.delete(sec.key) }
   openSections.value = s
 }
 function resetDraft() {
@@ -122,6 +128,25 @@ function validate() {
   for (const s of DATA_SECTIONS) for (const f of s.fields || []) if (f.notFuture && x[f.key] && new Date(x[f.key]) > new Date()) e[f.key] = `${f.label} cannot be in the future.`
   for (const s of DATA_SECTIONS.filter((s) => s.kind === 'table')) for (const r of x[s.key] || []) for (const col of s.columns) if (col.type === 'currency' && r[col.key] !== '' && r[col.key] != null && !(Number(r[col.key]) > 0)) e[s.key] = 'Amounts must be whole rupees above zero.'
   for (const s of SOCIAL) { const r = cleanSocial(s.key, x[s.field]); if (r.error) e[s.field] = r.error }
+  // months and years (docs/DATA_TAB.md): not in the future; the current job can't start before the first one
+  const nowMonth = thisMonth(), year = new Date().getFullYear()
+  for (const sec of DATA_SECTIONS) for (const f of sec.fields || []) {
+    if (!fieldShown(f, x) || !x[f.key]) continue
+    if (f.type === 'month' && (!parseMonth(x[f.key]) || (f.notFuture && x[f.key] > nowMonth))) e[f.key] = `${f.label} can't be in the future.`
+    if (f.type === 'year' && !(Number(x[f.key]) >= 1950 && Number(x[f.key]) <= year + (f.maxAhead || 0))) e[f.key] = `Enter a year from 1950 to ${year + (f.maxAhead || 0)}.`
+  }
+  if (x.work_type === 'Salaried (Job)' && x.work_started && x.job_since && x.job_since < x.work_started) e.job_since = "In current job since can't be before Started working in."
+  // table rows: a column needed by another (Other needs a name), years in rows, duplicate expenses
+  for (const sec of DATA_SECTIONS.filter((q) => q.kind === 'table')) for (const r of x[sec.key] || []) for (const col of sec.columns) {
+    const shown = !col.showIf || col.showIf(r)
+    if (shown && typeof col.requiredIf === 'function' && col.requiredIf(r) && !String(r[col.key] || '').trim()) e[sec.key] = `${col.label} is needed when ${sec.columns[0].label} is Other.`
+    if (shown && col.type === 'year' && r[col.key] && !(Number(r[col.key]) >= 1950 && Number(r[col.key]) <= year + (col.maxAhead || 0))) e[sec.key] = `${col.label}: enter a year from 1950 to ${year + (col.maxAhead || 0)}.`
+    if (shown && col.notFuture && r[col.key] && new Date(r[col.key]) > new Date()) e[sec.key] = `${col.label} can't be in the future.`
+  }
+  for (const sec of DATA_SECTIONS.filter((q) => q.kind === 'table')) for (const r of x[sec.key] || []) for (const col of sec.columns) {
+    if (col.other?.required && r[col.key] === 'Other' && !String(r[col.other.key] || '').trim()) e[sec.key] = `Type what the Other ${sec.rowName?.[0] || 'item'} is.`
+  }
+  { const dup = duplicateExpense(x.expenses); if (dup) e.expenses = dup }
   if (refTyped.value.trim()) { const p = checkReference(c.value.id, refTyped.value); if (p) e.referred_by = p }
   errors.value = e
   return !Object.keys(e).length
@@ -138,6 +163,7 @@ function save() {
   const noLinks = (m) => JSON.stringify({ ...m, extra: Object.fromEntries(Object.entries(m.extra || {}).filter(([k]) => !SOCIAL_FIELDS.includes(k))) })
   const linksBefore = Object.fromEntries(SOCIAL.map((s) => [s.field, o.extra?.[s.field] || '']))
   const before = noLinks(o)
+  if ((d.extra?.risk_appetite || '') !== (o.extra?.risk_appetite || '')) d.extra.risk_appetite_meta = d.extra.risk_appetite ? { by: db.sessionUserId, at: Date.now() } : null
   for (const k of Object.keys(d)) if (!['contacts', 'emails', 'key', 'noBroadcast', 'referredBy', ...NAME_FIELDS].includes(k)) o[k] = JSON.parse(JSON.stringify(d[k]))
   for (const r of d.contacts) { const orig = o.contacts.find((x) => x.id === r.id); if (orig) { orig.type = r.type; orig.is_whatsapp = r.is_whatsapp } }
   if (d.extra?.pan) { o.pan = String(d.extra.pan).toUpperCase(); o.extra.pan = o.pan }
@@ -170,7 +196,7 @@ function save() {
 // ---------- rows ----------
 function addRow(key, row, max) {
   if (max && draft.value[key].length >= max) return toast.error(`Maximum ${max} rows.`)
-  draft.value[key].unshift({ id: uid(), ...row }) // newest first (D01 §1.4)
+  draft.value[key].push({ id: uid(), ...row }) // at the bottom, beside the Add button (product owner, 29 Dec 2026; was newest first, D01 §1.4)
 }
 function removeSelected(key) {
   const ids = rowSel.value[key]
@@ -184,7 +210,15 @@ function removeSelected(key) {
   rowSel.value[key] = []
 }
 function toggleRowSel(key, id) { const a = rowSel.value[key]; rowSel.value[key] = a.includes(id) ? a.filter((x) => x !== id) : [...a, id] }
-function tableAdd(sec) { draft.value.extra[sec.key] = [{ id: uid() }, ...(draft.value.extra[sec.key] || [])] }
+/** A new row goes at the bottom, beside the Add button (product owner, 29 Dec 2026); the first empty input of it gets the focus. */
+function tableAdd(sec, preset = {}) {
+  const row = { id: uid(), ...(sec.newRow || {}), ...preset }
+  draft.value.extra[sec.key] = [...(draft.value.extra[sec.key] || []), row]
+  nextTick(() => {
+    const els = [...document.querySelectorAll(`[data-row="${row.id}"] input, [data-row="${row.id}"] button[role=combobox]`)]
+    els.find((e) => (e.tagName === 'INPUT' ? !e.value : e.hasAttribute('data-placeholder')))?.focus()
+  })
+}
 function tableRemove(sec, id) { draft.value.extra[sec.key] = draft.value.extra[sec.key].filter((r) => r.id !== id) }
 function toggleSection(k) { const s = new Set(openSections.value); s.has(k) ? s.delete(k) : s.add(k); openSections.value = s }
 function verifiedValue(key) { return isVerifiedMember.value && VERIFIED_FIELDS.includes(key) ? member.value[key] : '' }
@@ -220,6 +254,99 @@ const memberMenu = computed(() => [
   { label: 'Remove group member', icon: 'lucide-user-minus', disabled: !!groupReq.value || c.value.members.filter((m, i) => i > 0 && !m.investor).length < 1, onClick: () => (removeOpen.value = true) },
 ])
 const personTabs = computed(() => c.value.members.map((m, i) => ({ i, key: m.key, label: i === 0 ? 'Personal' : `Group Member-${i}`, red: removalKeys.value.includes(m.key), investor: !!m.investor })))
+// ---------- 29 Dec 2026 (docs/DATA_TAB.md): worked-out lines, groups, Jump to, pointers, Money summary
+/** What notes and worked-out columns use (never saved). */
+const X = {
+  experience: (v, label) => experienceLine(v, label),
+  years: (y, tail) => yearsLine(y, tail),
+  age: (d) => ageLine(d),
+  perMonth: (r) => (Number(r.expense_amount) > 0 ? inr(perMonth(r.expense_amount, r.expense_frequency || 'Monthly')) : ''),
+  updated: (meta) => updatedLine(meta, (id) => db.userById(id)?.name),
+}
+const noteOf = (f) => (f.note ? f.note(draft.value.extra, X) : '')
+/** Section key → its group's heading (only on the first section of a group). */
+const groupHead = computed(() => {
+  const out = {}; let last = ''
+  for (const s of DATA_SECTIONS) { if (s.group !== last) { const g = DATA_GROUPS.find((x) => x.key === s.group); if (g?.label) out[s.key] = g } last = s.group }
+  return out
+})
+// ---------- filling it in (product owner, 29 Dec 2026: "make the IS feel like adding the values") ----------
+/** Sections that count towards "n of m filled": everything one fills in (not the core contact blocks, not the summary). */
+const COUNTED = DATA_SECTIONS.filter((s) => ['fields', 'table', 'product'].includes(s.kind) && s.key !== 'social')
+const filledSec = (s) => (s.kind === 'product' ? (draft.value?.product || []).length > 0 : sectionHasData(s, draft.value?.extra || {}))
+/** "2 of 3 filled" under each group heading. */
+const groupCount = (g) => { const list = COUNTED.filter((s) => s.group === g.key); return `${list.filter(filledSec).length} of ${list.length} filled` }
+const rowWord = (s, n) => `${n} ${(s.rowName || ['row', 'rows'])[n === 1 ? 0 : 1]}`
+/** The line on a section's header: what is in it, so a closed section still says something. */
+function statusOf(s) {
+  const x = draft.value?.extra || {}
+  const empty = { text: 'Not filled yet', tone: 'text-ink-gray-4' }
+  if (s.kind === 'summary') {
+    const m = money.value
+    if (m.missing.length) return { text: `Needs ${m.missing.join(' and ')}`, tone: 'text-ink-gray-4' }
+    return m.left < 0 ? { text: `Short by ${inr(-m.left)} a month`, tone: 'text-ink-red-7' } : { text: `${inr(m.left)} left each month`, tone: 'text-ink-gray-7' }
+  }
+  if (s.kind === 'product') { const n = (draft.value?.product || []).length; return n ? { text: `${n} selected`, tone: 'text-ink-gray-6', done: true } : empty }
+  if (s.kind === 'table') {
+    const rows = x[s.key] || []; if (!rows.length) return empty
+    let text = rowWord(s, rows.length)
+    if (s.key === 'incomes' && money.value.income) text += ` · ${inr(money.value.income)} a month`
+    if (s.key === 'expenses' && money.value.expenses) text += ` · ${inr(money.value.expenses)} a month`
+    if (s.key === 'loans' && money.value.emis) text += ` · ${inr(money.value.emis)} EMI a month`
+    return { text, tone: 'text-ink-gray-6', done: true }
+  }
+  if (s.kind === 'fields') {
+    const list = s.fields.filter((f) => !['heading', 'computed'].includes(f.type) && fieldShown(f, x))
+    const n = list.filter((f) => isFilled(x[f.key])).length
+    if (!n) return empty
+    return n === list.length ? { text: 'All filled', tone: 'text-ink-gray-6', done: true } : { text: `${n} of ${list.length} filled`, tone: 'text-ink-gray-6', done: true }
+  }
+  return null
+}
+// ---------- tables: wide ones as cards, Other named in the same cell, quick-add chips ----------
+const rowsOf = (s) => (verifiedView.value ? [] : draft.value.extra[s.key] || [])
+/** Columns kept only for older data (Dealer) show when some row has a value. */
+const colsHead = (s) => s.columns.filter((c) => !c.legacy || rowsOf(s).some((r) => isFilled(r[c.key])))
+const colsFor = (s, r) => s.columns.filter((c) => (!c.showIf || c.showIf(r)) && (!c.legacy || isFilled(r[c.key])))
+/** More than 5 columns (Children, Vehicles, Bank Accounts …): one card per row instead of a table that scrolls sideways. */
+const isWide = (s) => s.columns.filter((c) => !c.legacy).length > 5
+const cardTitle = (s, r, i) => {
+  const col = s.columns.find((c) => c.type === 'text' && !c.showIf)
+  const word = (s.rowName || ['row'])[0]
+  return (col && String(r[col.key] || '').trim()) || `${word[0].toUpperCase()}${word.slice(1)} ${i + 1}`
+}
+/** The usual items offered as chips: those not in the list yet (Loans: only while the list is empty). Other via the button. */
+function quickOptions(s) {
+  if (!s.quick) return []
+  const rows = rowsOf(s)
+  if (s.quickRepeat && rows.length) return []
+  const used = new Set(rows.map((r) => r[s.quick]))
+  return (s.columns.find((c) => c.key === s.quick)?.options || []).filter((o) => o !== 'Other' && (s.quickRepeat || !used.has(o)))
+}
+/** Jump to: every section, by group; it opens the section and scrolls to it. */
+function jumpTo(key) {
+  const s = new Set(openSections.value); s.add(key); openSections.value = s
+  // after the menu has closed and handed focus back to its button, or that focus move cancels the scroll
+  setTimeout(() => document.querySelector(`[data-section="${key}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 120)
+}
+const jumpOptions = computed(() => DATA_GROUPS.map((g) => ({ group: g.label || 'Personal details', options: DATA_SECTIONS.filter((s) => s.group === g.key).map((s) => ({ label: s.label, onClick: () => jumpTo(s.key) })) })))
+/** Group members whose relationship matches a section (Spouse, Parents, Children): a pointer on the primary's tab. */
+const pointersFor = (sec) => (personIdx.value === 0 && sec.memberPointer ? c.value.members.map((m, i) => ({ m, i })).filter(({ m, i }) => i > 0 && sec.memberPointer.includes(m.relationship)) : [])
+/** Pension → a suggested Incomes row, added only when the advisor presses Add (DECISION-DT-02). */
+const pensionSuggestion = computed(() => {
+  const x = draft.value?.extra || {}; const amt = Number(x.pension_monthly)
+  if (x.work_type !== 'Retired' || x.pension !== 'Yes' || !(amt > 0)) return null
+  if ((x.incomes || []).some((r) => r.income_type === 'Pension')) return null
+  return { amt, text: `Pension · Monthly · ${inr(amt)}` }
+})
+function addPensionIncome() {
+  const p = pensionSuggestion.value; if (!p) return
+  draft.value.extra.incomes = [...(draft.value.extra.incomes || []), { id: uid(), income_type: 'Pension', income_frequency: 'Monthly', income_amount: p.amt }]
+  const s = new Set(openSections.value); s.add('incomes'); openSections.value = s
+  toast.success('Added to Incomes. Save to keep it.')
+}
+const money = computed(() => moneySummary(draft.value?.extra || {}))
+const emiLine = computed(() => { const n = monthlyEmis(draft.value?.extra?.loans); return n > 0 ? `EMIs are in Loan/EMI: ${inr(n)} a month` : '' })
 const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals) : f.showIf ? !!vals[f.showIf] : true)
 </script>
 <template>
@@ -242,8 +369,10 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
         </button>
       </div>
       <div class="flex items-center gap-2 pb-1.5">
+        <!-- Jump to: the Data tab is long; it opens the chosen section and scrolls to it (docs/DATA_TAB.md) -->
+        <Dropdown v-if="!isInvestorPerson" :options="jumpOptions" align="end"><Button variant="ghost" icon-left="lucide-list" label="Jump to" data-testid="data-jump" /></Dropdown>
         <Dropdown v-if="!readonly && !verifiedView" :options="memberMenu" align="end"><Button icon="lucide-ellipsis-vertical" /></Dropdown>
-        <Button v-if="!readonly && !verifiedView && !isInvestorPerson" variant="solid" :disabled="!dirty" :label="needsApproval ? 'Send for Approval' : 'Save'" @click="save" />
+        <Button v-if="!readonly && !verifiedView && !isInvestorPerson" variant="solid" :disabled="!dirty" :label="needsApproval && needsApprover() ? 'Send for Approval' : 'Save'" @click="save" />
         <Button v-if="dirty" variant="ghost" label="Discard" @click="resetDraft" />
       </div>
     </div>
@@ -260,13 +389,27 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
       <p v-if="member.investor.separateFamily" class="mt-3 rounded-4 bg-surface-amber-1 px-3 py-2 text-sm text-ink-amber-8" data-testid="investor-separate">Registered in a different family on the Transaction Platform{{ member.investor.platformFamilyId ? ` (${member.investor.platformFamilyId})` : '' }}. In Investor DMS this person is a separate investor group, not with {{ c.members.filter((x) => x.investor && !x.investor.separateFamily).map(fullName).join(', ') || 'the other investors of this family' }}.</p>
       <p class="mt-3 text-xs text-ink-gray-5">This person is an investor, handled in Investor DMS. Prospect DMS shows only the name and the Investor tag. Their earlier history stays read-only in the other tabs.</p>
     </div>
-    <!-- sections -->
-    <section v-for="s in isInvestorPerson ? [] : DATA_SECTIONS" :key="s.key" class="scroll-mt-4 rounded-6 border" :data-section="s.key">
-      <button class="flex w-full items-center justify-between rounded-t-6 bg-surface-gray-1 px-4 py-2.5 text-left" @click="toggleSection(s.key)">
-        <span class="text-base font-medium text-ink-gray-8">{{ s.label }}<span v-if="s.kind === 'address'" class="block text-xs font-normal text-ink-gray-5">Repeatable row component</span></span>
-        <span class="flex items-center gap-3 text-xs text-ink-gray-5"><span v-if="s.kind === 'identity'" class="text-sm text-ink-gray-6" data-testid="person-client-id">{{ clientIdLabel }}: <span class="font-medium text-ink-gray-8">{{ personClientId }}</span></span><span v-if="s.kind === 'address' && openSections.has(s.key)">Expanded</span><span :class="openSections.has(s.key) ? 'lucide-chevron-up' : 'lucide-chevron-down'" class="size-4" /></span>
+    <!-- sections, under small group headings (Profile, Family, …); Contacts and records start closed -->
+    <template v-for="s in isInvestorPerson ? [] : DATA_SECTIONS" :key="s.key">
+    <div v-if="groupHead[s.key]" class="flex items-baseline gap-2 px-1 pt-3" :data-group-head="s.group">
+      <h3 class="text-xs font-medium uppercase tracking-wider text-ink-gray-5">{{ groupHead[s.key].label }}</h3>
+      <span class="text-xs text-ink-gray-5" :data-testid="groupHead[s.key].reference ? 'ref-group-count' : 'group-count'">{{ groupCount(groupHead[s.key]) }}</span>
+    </div>
+    <section class="scroll-mt-4 rounded-6 border" :data-section="s.key">
+      <button type="button" class="flex w-full items-center justify-between gap-3 rounded-t-6 bg-surface-gray-1 px-4 py-2.5 text-left" :class="s.fixed && 'cursor-default'" :disabled="s.fixed" @click="toggleSection(s.key)">
+        <span class="shrink-0 text-base font-medium text-ink-gray-8">{{ s.label }}</span>
+        <span class="flex min-w-0 items-center gap-3 text-xs text-ink-gray-5">
+          <span v-if="s.kind === 'identity'" class="text-sm text-ink-gray-6" data-testid="person-client-id">{{ clientIdLabel }}: <span class="font-medium text-ink-gray-8">{{ personClientId }}</span></span>
+          <span v-else-if="statusOf(s)" class="flex min-w-0 items-center gap-1 truncate text-sm" :class="statusOf(s).tone" data-testid="section-status"><span v-if="statusOf(s).done" class="lucide-circle-check size-3.5 shrink-0 text-ink-green-6" aria-hidden="true" /><span class="truncate">{{ statusOf(s).text }}</span></span>
+          <span v-if="!s.fixed" :class="openSections.has(s.key) ? 'lucide-chevron-up' : 'lucide-chevron-down'" class="size-4 shrink-0" />
+        </span>
       </button>
       <div v-if="openSections.has(s.key)" class="p-4">
+        <!-- a group member with this relationship (DECISION-DT-03): a pointer only; the fields stay editable -->
+        <p v-for="pt in pointersFor(s)" :key="pt.m.key" class="mb-3 flex flex-wrap items-center gap-1.5 rounded-4 bg-surface-gray-1 px-3 py-1.5 text-sm text-ink-gray-7" data-testid="member-pointer">
+          <span class="lucide-users size-3.5 text-ink-gray-5" />{{ fullName(pt.m) }} is a group member ·
+          <button type="button" class="font-medium text-ink-gray-9 underline decoration-[color:var(--outline-gray-3)] underline-offset-2" @click="personIdx = pt.i">Open {{ pt.m.first_name }}'s tab</button>
+        </p>
         <!-- Identity -->
         <div v-if="s.kind === 'identity'" class="grid grid-cols-1 gap-x-4 gap-y-3 min-[480px]:grid-cols-2 sm:grid-cols-3">
           <div v-for="f in IDENTITY_FIELDS" :key="f.key" class="relative">
@@ -283,12 +426,8 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
             </template>
           </div>
         </div>
-        <!-- Product interest (no approval) -->
-        <div v-else-if="s.kind === 'product'" class="grid grid-cols-4 gap-y-2.5">
-          <label v-for="p in PRODUCT_INTEREST" :key="p.key" class="flex items-center gap-2 text-sm text-ink-gray-7">
-            <input v-model="draft.product" type="checkbox" :value="p.key" :disabled="disabled" class="rounded-1" />{{ p.label }}
-          </label>
-        </div>
+        <!-- Product interest (no approval): chips in groups, Others with free text (ProductInterest.vue, 29 Dec 2026) -->
+        <ProductInterest v-else-if="s.kind === 'product'" v-model="draft.product" v-model:other="draft.productOther" :disabled="disabled" />
         <!-- Contact -->
         <div v-else-if="s.kind === 'contact'">
           <table class="w-full text-sm"><thead class="bg-surface-gray-2 text-left text-ink-gray-6"><tr><th class="w-8" /><th class="px-2 py-1.5 font-normal">Contact Type</th><th class="px-2 font-normal">Mobile No. *</th><th class="px-2 text-center font-normal">Is WhatsApp Number</th><th /></tr></thead>
@@ -296,7 +435,7 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
               <tr v-if="verifiedView"><td colspan="5" class="px-2 py-2 text-ink-gray-5">{{ isVerifiedMember ? 'Platform contact data is not shown in this demo.' : '—' }}</td></tr>
               <tr v-for="r in verifiedView ? [] : draft.contacts" :key="r.id" class="border-b" :class="marked.contacts.has(r.id) && 'bg-surface-red-1'">
                 <td class="px-2"><input type="checkbox" class="rounded-1" :disabled="disabled || !!rowPending('contact', r.id) || r.pendingAdd" :checked="rowSel.contacts.includes(r.id)" @change="toggleRowSel('contacts', r.id)" /></td>
-                <td class="p-1"><select v-model="r.type" :disabled="disabled" class="w-full rounded-4 border-outline-gray-2 py-1 text-sm"><option v-for="o in CONTACT_TYPES" :key="o">{{ o }}</option></select></td>
+                <td class="min-w-[130px] p-1"><DataSelect v-model="r.type" :options="CONTACT_TYPES" :disabled="disabled" compact :clearable="false" /></td>
                 <td class="p-1"><input v-model="r.mobile" maxlength="10" :disabled="disabled || r.pendingAdd || !!rowPending('contact', r.id) || marked.contacts.has(r.id)" class="w-full rounded-4 border-outline-gray-2 py-1 text-sm tabular" /></td>
                 <td class="p-1 text-center"><input v-model="r.is_whatsapp" type="checkbox" :disabled="disabled || r.pendingAdd" class="rounded-1" /></td>
                 <td class="w-36 px-1 text-right">
@@ -307,7 +446,7 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
               </tr>
             </tbody></table>
           <div v-if="!disabled" class="mt-2 flex gap-3 text-sm">
-            <button class="text-ink-gray-7 disabled:opacity-40" :disabled="draft.contacts.length >= LIMITS.CONTACT_ROWS" @click="addRow('contacts', { type: 'Residence', mobile: '', is_whatsapp: false }, LIMITS.CONTACT_ROWS)">+ Add Row</button>
+            <button class="text-ink-gray-7 disabled:opacity-40" :disabled="draft.contacts.length >= LIMITS.CONTACT_ROWS" @click="addRow('contacts', { type: 'Residence', mobile: '', is_whatsapp: false }, LIMITS.CONTACT_ROWS)">+ Add mobile number</button>
             <button v-if="rowSel.contacts.length" class="text-ink-red-6" @click="removeSelected('contacts')">− Remove</button>
           </div>
           <p v-if="errors.contacts" class="mt-1 text-xs text-ink-red-7">{{ errors.contacts }}</p>
@@ -327,7 +466,7 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
               <tr v-if="!draft.emails.length || verifiedView"><td /><td class="px-2 py-2 text-ink-gray-4">—</td><td /></tr>
             </tbody></table>
           <div v-if="!disabled" class="mt-2 flex gap-3 text-sm">
-            <button class="text-ink-gray-7" @click="addRow('emails', { email: '' })">+ Add Row</button>
+            <button class="text-ink-gray-7" @click="addRow('emails', { email: '' })">+ Add email</button>
             <button v-if="rowSel.emails.length" class="text-ink-red-6" @click="removeSelected('emails')">− Remove</button>
           </div>
           <p v-if="errors.emails" class="mt-1 text-xs text-ink-red-7">{{ errors.emails }}</p>
@@ -338,7 +477,7 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
             <tbody>
               <tr v-for="r in verifiedView ? [] : draft.addresses" :key="r.id" class="border-b">
                 <td class="px-2"><input type="checkbox" class="rounded-1" :disabled="disabled" :checked="rowSel.addresses.includes(r.id)" @change="toggleRowSel('addresses', r.id)" /></td>
-                <td class="p-1"><select v-model="r.type" :disabled="disabled" class="w-full rounded-4 border-outline-gray-2 py-1 text-sm"><option v-for="o in ADDRESS_TYPES" :key="o">{{ o }}</option></select></td>
+                <td class="min-w-[130px] p-1"><DataSelect v-model="r.type" :options="ADDRESS_TYPES" :disabled="disabled" compact :clearable="false" /></td>
                 <td class="p-1"><input v-model="r.address" :disabled="disabled" class="w-full rounded-4 border-outline-gray-2 py-1 text-sm" /></td>
                 <td class="p-1"><input v-model="r.city" :disabled="disabled" class="w-full rounded-4 border-outline-gray-2 py-1 text-sm" /></td>
                 <td class="p-1"><input v-model="r.pin" maxlength="6" :disabled="disabled" class="w-20 rounded-4 border-outline-gray-2 py-1 text-sm" /></td>
@@ -347,36 +486,85 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
               </tr>
             </tbody></table>
           <div v-if="!disabled" class="mt-2 flex gap-3 text-sm">
-            <button class="text-ink-gray-7 disabled:opacity-40" :disabled="draft.addresses.length >= LIMITS.ADDRESS_ROWS" @click="addRow('addresses', { type: 'Present', address: '', city: '', pin: '', state: '', country: 'India' }, LIMITS.ADDRESS_ROWS)">+ Add Row</button>
+            <button class="text-ink-gray-7 disabled:opacity-40" :disabled="draft.addresses.length >= LIMITS.ADDRESS_ROWS" @click="addRow('addresses', { type: 'Present', address: '', city: '', pin: '', state: '', country: 'India' }, LIMITS.ADDRESS_ROWS)">+ Add address</button>
             <button v-if="rowSel.addresses.length" class="text-ink-red-6" @click="removeSelected('addresses')">− Remove</button>
           </div>
           <p v-if="errors.addresses" class="mt-1 text-xs text-ink-red-7">{{ errors.addresses }}</p>
         </div>
+        <!-- Money summary: worked out from Incomes, Monthly Expenses and Loan/EMI; nothing stored -->
+        <div v-else-if="s.kind === 'summary'" data-testid="money-summary">
+          <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div v-for="x in [['Monthly income', money.income, 'from Incomes'], ['Expenses', money.expenses, 'Monthly Expenses'], ['EMIs', money.emis, 'Loan/EMI'], ['Left each month', money.left, '']]" :key="x[0]" class="rounded-4 bg-surface-gray-1 px-3 py-2">
+              <dt class="text-xs text-ink-gray-6">{{ x[0] }}</dt>
+              <dd class="text-lg font-medium tabular-nums" :class="x[0] === 'Left each month' && money.hasIncome && money.left < 0 ? 'text-ink-red-7' : 'text-ink-gray-9'">{{ x[0] === 'Left each month' && !money.hasIncome ? '—' : inr(x[0] === 'Left each month' ? Math.abs(money.left) : x[1]) }}</dd>
+              <dd v-if="x[2]" class="text-2xs text-ink-gray-5">{{ x[2] }}</dd>
+            </div>
+          </dl>
+          <p v-if="money.hasIncome && money.left < 0" class="mt-2 text-sm text-ink-red-7" data-testid="money-negative">Spending more than income by {{ inr(-money.left) }} a month.</p>
+          <p v-if="money.missing.length" class="mt-2 text-sm text-ink-gray-6" data-testid="money-missing">Add {{ money.missing.join(' and ') }} to see what's left each month.</p>
+          <p v-else-if="money.hasIncome && money.left >= 0" class="mt-2 text-xs text-ink-gray-5">What the client could invest each month, before other goals.</p>
+        </div>
         <!-- Generic fields -->
         <div v-else-if="s.kind === 'fields'" class="grid grid-cols-1 gap-x-4 gap-y-3 min-[480px]:grid-cols-2 sm:grid-cols-3">
           <template v-for="f in s.fields" :key="f.key">
-            <DataField v-if="fieldShown(f, draft.extra)" :model-value="verifiedView ? verifiedValue(f.key) : draft.extra[f.key]" :field="{ ...f, required: f.requiredIf ? !!draft.extra[f.requiredIf] : f.required }"
-              :disabled="disabled" :error="errors[f.key]" :class="f.type === 'textarea' && 'col-span-1'" @update:model-value="(v) => (draft.extra[f.key] = v)"
+            <DataField v-if="fieldShown(f, draft.extra)" :model-value="verifiedView ? verifiedValue(f.key) : draft.extra[f.key]" :field="{ ...f, required: f.requiredIf ? !!draft.extra[f.requiredIf] : f.required }" :note="noteOf(f)" :data-field="f.key"
+              :disabled="disabled" :error="errors[f.key]" :class="f.type === 'chips' ? 'col-span-full' : f.type === 'textarea' && 'col-span-1'" @update:model-value="(v) => (draft.extra[f.key] = v)"
               :verifiable="f.type === 'pan' && !verifiedView" :pan-state="f.type === 'pan' && !verifiedView ? panState : ''" @verify="verifyPan" @pan-input="panResult = ''" />
+            <div v-if="f.suggestIncome && pensionSuggestion && !disabled && fieldShown(f, draft.extra)" class="flex items-center gap-2 self-center rounded-4 border border-dashed border-outline-gray-3 px-3 py-2 text-sm text-ink-gray-7" data-testid="pension-suggest">
+              <span class="min-w-0 flex-1">Suggested for Incomes: {{ pensionSuggestion.text }}</span>
+              <Button size="sm" label="Add to Incomes" @click="addPensionIncome" />
+            </div>
           </template>
         </div>
-        <!-- Generic tables -->
+        <!-- Generic tables: wide ones as cards; Other is named in the same cell; new rows at the bottom; chips for the usual items -->
         <div v-else-if="s.kind === 'table'">
-          <div class="overflow-x-auto">
-            <table class="w-full text-sm"><thead class="bg-surface-gray-2 text-left text-ink-gray-6"><tr><th v-for="col in s.columns" :key="col.key" class="whitespace-nowrap px-2 py-1.5 font-normal">{{ col.label }}</th><th class="w-8" /></tr></thead>
+          <p v-if="!rowsOf(s).length" class="mb-2 text-sm text-ink-gray-5" data-testid="table-empty">{{ disabled ? '—' : [`No ${(s.rowName || ['', 'rows'])[1]} added yet.`, s.hint].filter(Boolean).join(' ') }}</p>
+          <div v-if="isWide(s) && rowsOf(s).length" class="space-y-3">
+            <div v-for="(r, i) in rowsOf(s)" :key="r.id" class="rounded-5 border border-outline-gray-2 p-3" :data-row="r.id" data-testid="row-card">
+              <div class="mb-2 flex items-center gap-2">
+                <span class="truncate text-sm font-medium text-ink-gray-8">{{ cardTitle(s, r, i) }}</span>
+                <button v-if="!disabled" type="button" class="ml-auto inline-flex shrink-0 items-center gap-1 rounded-4 px-1.5 py-0.5 text-xs text-ink-gray-5 hover:bg-surface-red-1 hover:text-ink-red-6" @click="tableRemove(s, r.id)"><span class="lucide-trash-2 size-3.5" aria-hidden="true" />Remove</button>
+              </div>
+              <div class="grid grid-cols-1 gap-x-4 gap-y-3 min-[480px]:grid-cols-2 sm:grid-cols-3">
+                <div v-for="col in colsFor(s, r)" :key="col.key" :data-col="col.key">
+                  <DataField v-model="r[col.key]" :field="col" :disabled="disabled" :text="col.type === 'computed' ? col.compute(r, X) : ''" :note="col.compute && col.type !== 'computed' ? col.compute(r, X) : ''" />
+                  <input v-if="col.other && r[col.key] === 'Other'" v-model="r[col.other.key]" :disabled="disabled" :placeholder="col.other.placeholder" maxlength="60" :aria-label="col.other.placeholder" class="mt-1 w-full rounded-4 border-outline-gray-2 bg-surface-base py-1 text-sm text-ink-gray-8 placeholder-ink-gray-4 focus:border-outline-gray-4 focus:ring-0 disabled:bg-surface-gray-1" data-testid="other-input" />
+                  <span v-if="col.expiry && expiryStatus(r[col.key])" class="mt-1 inline-block rounded-full px-1.5 py-px text-2xs font-medium" :class="expiryStatus(r[col.key]).tone === 'red' ? 'bg-surface-red-2 text-ink-red-7' : 'bg-surface-amber-2 text-ink-amber-8'" :data-expiry="expiryStatus(r[col.key]).tone">{{ expiryStatus(r[col.key]).text }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div v-else-if="rowsOf(s).length" class="overflow-x-auto">
+            <table class="w-full text-sm"><thead class="bg-surface-gray-2 text-left text-ink-gray-6"><tr><th v-for="col in colsHead(s)" :key="col.key" class="whitespace-nowrap px-2 py-1.5 font-normal">{{ col.label }}</th><th class="w-8" /></tr></thead>
               <tbody>
-                <tr v-for="r in verifiedView ? [] : draft.extra[s.key] || []" :key="r.id" class="border-b">
-                  <td v-for="col in s.columns" :key="col.key" class="min-w-[120px] p-1"><DataField v-model="r[col.key]" :field="col" compact :disabled="disabled" /></td>
-                  <td class="px-1"><button v-if="!disabled" class="lucide-trash-2 size-3.5 text-ink-gray-5 hover:text-ink-red-6" title="Remove row" @click="tableRemove(s, r.id)" /></td>
+                <tr v-for="r in rowsOf(s)" :key="r.id" class="border-b" :data-row="r.id">
+                  <td v-for="col in colsHead(s)" :key="col.key" class="p-1 align-top" :class="col.type === 'select' ? 'min-w-[170px]' : 'min-w-[110px]'" :data-col="col.key">
+                    <template v-if="!col.showIf || col.showIf(r)">
+                      <DataField v-model="r[col.key]" :field="col" compact :disabled="disabled" :text="col.type === 'computed' ? col.compute(r, X) : ''" />
+                      <input v-if="col.other && r[col.key] === 'Other'" v-model="r[col.other.key]" :disabled="disabled" :placeholder="col.other.placeholder" maxlength="60" :aria-label="col.other.placeholder" class="mt-1 w-full rounded-4 border-outline-gray-2 bg-surface-base py-1 text-sm text-ink-gray-8 placeholder-ink-gray-4 focus:border-outline-gray-4 focus:ring-0 disabled:bg-surface-gray-1" data-testid="other-input" />
+                      <p v-if="col.compute && col.type !== 'computed' && col.compute(r, X)" class="px-1 pt-0.5 text-2xs text-ink-gray-5">{{ col.compute(r, X) }}</p>
+                      <span v-if="col.expiry && expiryStatus(r[col.key])" class="mt-1 inline-block rounded-full px-1.5 py-px text-2xs font-medium" :class="expiryStatus(r[col.key]).tone === 'red' ? 'bg-surface-red-2 text-ink-red-7' : 'bg-surface-amber-2 text-ink-amber-8'" :data-expiry="expiryStatus(r[col.key]).tone">{{ expiryStatus(r[col.key]).text }}</span>
+                    </template>
+                  </td>
+                  <td class="px-1 pt-2 align-top"><button v-if="!disabled" class="lucide-trash-2 size-3.5 text-ink-gray-5 hover:text-ink-red-6" title="Remove row" :aria-label="`Remove ${(s.rowName || ['row'])[0]}`" @click="tableRemove(s, r.id)" /></td>
                 </tr>
-                <tr v-if="!(draft.extra[s.key] || []).length || verifiedView"><td :colspan="s.columns.length + 1" class="px-2 py-2 text-ink-gray-4">—</td></tr>
               </tbody></table>
           </div>
-          <button v-if="!disabled" class="mt-2 text-sm text-ink-gray-7" @click="tableAdd(s)">+ Add Row</button>
+          <div v-if="!disabled" class="mt-2 flex flex-wrap items-center gap-1.5" data-testid="table-add">
+            <button v-for="o in quickOptions(s)" :key="o" type="button" class="inline-flex items-center gap-1 rounded-full border border-dashed border-outline-gray-3 px-2.5 py-0.5 text-sm text-ink-gray-7 hover:border-outline-gray-4 hover:bg-surface-gray-2 hover:text-ink-gray-9" data-testid="quick-add" @click="tableAdd(s, { [s.quick]: o })"><span class="lucide-plus size-3" aria-hidden="true" />{{ o }}</button>
+            <button type="button" class="inline-flex items-center gap-1 rounded-full border border-outline-gray-2 bg-surface-gray-2 px-2.5 py-0.5 text-sm font-medium text-ink-gray-8 hover:bg-surface-gray-3" data-testid="table-add-row" @click="tableAdd(s)"><span class="lucide-plus size-3" aria-hidden="true" />{{ `Add ${quickOptions(s).length ? 'other' : (s.rowName || ['row'])[0]}` }}</button>
+          </div>
           <p v-if="errors[s.key]" class="mt-1 text-xs text-ink-red-7">{{ errors[s.key] }}</p>
+          <p v-else-if="s.unique && duplicateExpense(draft.extra[s.key])" class="mt-1 text-xs text-ink-amber-8" data-testid="dup-hint">{{ duplicateExpense(draft.extra[s.key]) }}</p>
+          <!-- Monthly Expenses: the live total; EMIs come from Loan/EMI, so nothing is counted twice -->
+          <div v-if="s.footer === 'expenses'" class="mt-3 border-t border-outline-gray-1 pt-2" data-testid="expenses-footer">
+            <p v-if="expensesFooter(draft.extra[s.key])" class="text-base font-medium text-ink-gray-9">{{ expensesFooter(draft.extra[s.key]).text }} <span v-if="expensesFooter(draft.extra[s.key]).note" class="text-sm font-normal text-ink-gray-5">{{ expensesFooter(draft.extra[s.key]).note }}</span></p>
+            <p v-if="emiLine" class="mt-0.5 text-sm text-ink-gray-6"><button type="button" class="underline decoration-[color:var(--outline-gray-3)] underline-offset-2 hover:text-ink-gray-9" @click="jumpTo('loans')">{{ emiLine }}</button></p>
+          </div>
         </div>
       </div>
     </section>
+    </template>
     <PersonFormModal v-model:open="addOpen" mode="member" :client-id="c.id" />
     <RemoveMemberWizard v-model:open="removeOpen" :client="c" />
   </div>
