@@ -107,7 +107,7 @@ const sentence = computed(() => {
   const v2 = props.sections.find((x) => x.key === 'overview' && x.sentence)
   if (v2) return v2.sentence
   const side = props.sections.find((x) => x.kind === 'overview')?.side
-  const items = (side?.items || []).filter((x) => Number(x.value) > 0 && (x.drill || []).some((d) => d.count))
+  const items = (side?.items || []).filter((x) => Number(x.value) > 0 && x.group !== 'rel' && (x.drill || []).some((d) => d.count))
   const top = [...items].sort((a, b) => ((URGENT.indexOf(a.key) + 99) % 99) - ((URGENT.indexOf(b.key) + 99) % 99)).slice(0, 2)
   const out = []
   top.forEach((x, i) => { const n = Number(x.value); const say = phrase(x, n); if (i) out.push({ t: ' and ' }); out.push({ n, drill: x.drill, label: `${n} ${say}, opens the list` }); out.push({ t: ` ${say}` }) })

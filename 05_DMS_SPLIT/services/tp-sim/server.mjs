@@ -4,6 +4,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { loadEnv, dataDirOf, serve, send, readBody, readJson, writeJson } from '../lib/common.mjs'
+import { sameDayYearsAgoAt } from '../../packages/core-ui/src/dash/occasions.js'
 
 const env = loadEnv()
 const DIR = path.dirname(fileURLToPath(import.meta.url))
@@ -22,7 +23,7 @@ function freshDb() {
     const registeredAt = now - c.registeredDaysAgo * DAY
     db.clients.push({ cid: c.cid, pan: c.pan, name: c.name, mobiles: c.mobiles, platformFamilyId: c.platformFamilyId, advisorMhfId: c.advisorMhfId, registeredAt, selfRegistered: c.selfRegistered })
     db.registrations.push({ seq: ++seq, cid: c.cid, pan: c.pan, registeredAt, selfRegistered: c.selfRegistered })
-    for (const i of c.investments) db.investments.push({ seq: ++seq, id: 'INV-' + seq, cid: c.cid, date: now - i.daysAgo * DAY, product: i.product, amount: i.amount })
+    for (const i of c.investments) db.investments.push({ seq: ++seq, id: 'INV-' + seq, cid: c.cid, date: i.yearsAgo ? sameDayYearsAgoAt(i.yearsAgo, now) : now - i.daysAgo * DAY, product: i.product, amount: i.amount })
   }
   db.seq = seq
   return db
@@ -114,7 +115,7 @@ serve({
     ['GET', /^\/tp\/profile\/([^/]+)$/, (req, res, m) => {
       const c = db.clients.find((x) => x.cid === decodeURIComponent(m[1])); if (!c) return send(res, 404, { error: 'Unknown CID' })
       const inv = db.investments.filter((i) => i.cid === c.cid).sort((a, b) => b.date - a.date)
-      send(res, 200, { cid: c.cid, pan: c.pan, platformFamilyId: c.platformFamilyId, advisorMhfId: c.advisorMhfId, investments: inv, aum: inv.reduce((s, i) => s + i.amount, 0), lastInvestment: inv[0] || null })
+      send(res, 200, { cid: c.cid, pan: c.pan, platformFamilyId: c.platformFamilyId, advisorMhfId: c.advisorMhfId, investments: inv, aum: inv.reduce((s, i) => s + i.amount, 0), lastInvestment: inv[0] || null, firstInvestment: inv[inv.length - 1] || null, firstInvDate: inv[inv.length - 1]?.date ?? null })
     }],
   ],
 })

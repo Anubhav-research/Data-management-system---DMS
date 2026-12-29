@@ -231,3 +231,14 @@ Code markers read `DECISION-BC-V2-xx (default, confirm)`. DECISION-BC-05, BC-06,
 | DECISION-DT-07 | Where a new row goes in a Data tab table | **Decided** (product owner, 29 Dec 2026): at the bottom, beside the Add button, also for Contact, Email and Address (was newest first, D01 §1.4) | – |
 | DECISION-DT-08 | Tables with many columns | More than 5 columns: one card per row (Children, Vehicles, Bank Accounts, Fixed Deposits, Life and Health Insurance); 5 or fewer stay a table | Always a table that scrolls sideways |
 | DECISION-DT-09 | Older values after the shorter option lists | Kept as they are and still shown; nothing is renamed in the data | Map old values to the new list once |
+
+## 25. Focus today: birthdays and Investor anniversaries (`docs/DASHBOARD_SPEC.md` §7b, 29 Dec 2026)
+
+| ID | Question | Default used | Alternative |
+|---|---|---|---|
+| DECISION-FT-01 | Investor anniversaries in Prospect DMS | Investor DMS's row only: Prospect DMS shows its number through F5 and the click opens Investor DMS; Prospect DMS adds no count of its own (it has no first investment date) | Send the first investment date of Investor Family members to Prospect DMS |
+| DECISION-FT-02 | Which anniversaries stand out | 1, 5, 10, 15 and 20 years get a small green pill; other years show the number only | Every 5 years only; or no pill |
+| DECISION-FT-03 | Do the two rows count as work | No: they sit below a "Relationships" divider and are not in "{n} things to act on" or the header sentence | Count them like the other rows |
+| DECISION-FT-04 | First investment date: the group or each person | One date per investor group (the earliest of its people), next to the last investment date | One date per person |
+
+**Idea, not built:** a WhatsApp birthday (and anniversary) template in the templates library, sent by the advisor from the list within the usual messaging rules. No automatic wishes.

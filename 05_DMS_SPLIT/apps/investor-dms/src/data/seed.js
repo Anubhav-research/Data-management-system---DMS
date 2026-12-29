@@ -6,6 +6,18 @@ import { DEMO_JOINED_ON } from '@mh/core-ui/dash/rules.js'
 import { DAY, now } from '@/utils/format'
 import { CITIES, LANGUAGES, DEFAULT_SWITCHES, PRODUCT_INTEREST } from './masters'
 import { workEmail } from '@mh/core-ui/meet/settings.js'
+import { sameDayYearsAgo, sameDayYearsAgoAt } from '@mh/core-ui/dash/occasions.js'
+
+/**
+ * The first investment with Money Honey (firstInvDate) of a migrated investor: on the Transaction Platform it is the
+ * date of the first ever transaction (services/inbox.js reads it). For demo data without it: 1 to 7 years before the
+ * last investment, worked out from the record ID (no random draw, so the rest of the seed stays the same).
+ */
+export function demoFirstInvDate(c) {
+  if (!c?.lastInvDate) return null
+  const h = [...String(c.id)].reduce((t, ch) => (t * 31 + ch.charCodeAt(0)) >>> 0, 7)
+  return c.lastInvDate - ((1 + (h % 7)) * 365 + (h % 200)) * DAY
+}
 
 function rng(seed) { return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
 const r = rng(20261105)
@@ -136,6 +148,10 @@ export function seedClients() {
     c.verifiedKeys = c.members.map((m) => m.key)
   }
   list.push(...demoInvestors())
+  for (const c of list) if (c.firstInvDate === undefined) c.firstInvDate = demoFirstInvDate(c)
+  // Focus today demo (29 Dec 2026): one Investor anniversary today (1 year) besides the fixed families below
+  const yr1 = list.find((c) => c.stage === 'Investor' && c.assignedTo === 'u_is1' && c.invStatus === 'Active' && c.lastInvDate > now() - 300 * DAY)
+  if (yr1) yr1.firstInvDate = sameDayYearsAgoAt(1)
   return list
 }
 
@@ -159,16 +175,20 @@ function fixedGroup(cidv, familyId, stage, member, extra) {
 }
 function demoInvestors() {
   const at18 = addMonths(now(), -18) // exactly 18 months without investment: "Run daily jobs" moves it to Unassigned (demo step 7)
+  const lakshmi = fixedInvestor('Lakshmi', 'Iyer', { gender: 'Female', language: 'Tamil', pan: 'LKSPI9022L', mobile: '9876506001', cid: 'CID60902', product: ['pi_mf_equity'] })
+  Object.assign(lakshmi.extra, { spouse_name: 'Ravi Iyer', spouse_dob: sameDayYearsAgo(52) })
+  const vijay = fixedInvestor('Vijay', 'Rao', { gender: 'Male', language: 'Kannada', pan: 'VJYPR7777V', mobile: '9876508001', cid: 'CID60070' })
+  vijay.date_of_birth = vijay.extra.date_of_birth = sameDayYearsAgo(46)
   return [
     fixedGroup('CID60901', 'FAM-00901', 'Investor', fixedInvestor('Deepak', 'Shah', { gender: 'Male', language: 'Gujarati', pan: 'DPKPS9011D', mobile: '9876505001', cid: 'CID60901', product: ['pi_fd'] }),
       { assignedTo: 'u_is1', sourceIs: 'u_is1', dataCode: 'INS500001', invStatus: 'Inactive', lastInvDate: at18, invClockStart: at18, lastInvProduct: 'FD', lastInvAmount: 100000, aum: 300000, platformFamilyId: 'PF-20901', handoverIds: ['HND-20250512-0001'],
         ownershipHistory: [{ userId: 'u_is1', dataCode: 'INS500001', from: ago(549), to: null }] }),
-    fixedGroup('CID60902', 'FAM-00902', 'Investor', fixedInvestor('Lakshmi', 'Iyer', { gender: 'Female', language: 'Tamil', pan: 'LKSPI9022L', mobile: '9876506001', cid: 'CID60902', product: ['pi_mf_equity'] }),
-      { assignedTo: 'u_is2', sourceIs: 'u_is2', dataCode: 'INS500038', invStatus: 'Active', lastInvDate: ago(40), invClockStart: ago(40), lastInvProduct: 'MF Equity', lastInvAmount: 200000, aum: 900000, platformFamilyId: 'PF-20902', handoverIds: ['HND-20260315-0002'],
+    fixedGroup('CID60902', 'FAM-00902', 'Investor', lakshmi,
+      { assignedTo: 'u_is2', sourceIs: 'u_is2', dataCode: 'INS500038', invStatus: 'Active', firstInvDate: sameDayYearsAgoAt(5), lastInvDate: ago(40), invClockStart: ago(40), lastInvProduct: 'MF Equity', lastInvAmount: 200000, aum: 900000, platformFamilyId: 'PF-20902', handoverIds: ['HND-20260315-0002'],
         ownershipHistory: [{ userId: 'u_is2', dataCode: 'INS500038', from: ago(242), to: null }] }),
     // Duplicate-investor case (TS-16): migrated earlier; Prospect DMS still has him as a Prospect
-    fixedGroup('CID60070', 'FAM-M90001', 'Investor', fixedInvestor('Vijay', 'Rao', { gender: 'Male', language: 'Kannada', pan: 'VJYPR7777V', mobile: '9876508001', cid: 'CID60070' }),
-      { assignedTo: 'u_is1', sourceIs: 'u_is1', dataCode: 'INS500010', invStatus: 'Active', lastInvDate: ago(30), invClockStart: ago(30), lastInvProduct: 'MF Debt', lastInvAmount: 75000, aum: 75000, platformFamilyId: 'PF-30070',
+    fixedGroup('CID60070', 'FAM-M90001', 'Investor', vijay,
+      { assignedTo: 'u_is1', sourceIs: 'u_is1', dataCode: 'INS500010', invStatus: 'Active', firstInvDate: sameDayYearsAgoAt(3), lastInvDate: ago(30), invClockStart: ago(30), lastInvProduct: 'MF Debt', lastInvAmount: 75000, aum: 75000, platformFamilyId: 'PF-30070',
         ownershipHistory: [{ userId: 'u_is1', dataCode: 'INS500010', from: ago(400), to: null }] }),
     fixedGroup('CID60903', 'FAM-00903', 'Unassigned', fixedInvestor('Harish', 'Bose', { gender: 'Male', language: 'Bengali', pan: 'HRSPB9033H', mobile: '9876507001', cid: 'CID60903' }),
       { sourceIs: 'u_is4', prevDataCode: 'INS500031', invStatus: 'Inactive', lastInvDate: ago(560), lastInvProduct: 'MF Debt', lastInvAmount: 50000, aum: 150000, unassignedSince: ago(14), platformFamilyId: 'PF-20903', handoverIds: ['HND-20241104-0003'] }),

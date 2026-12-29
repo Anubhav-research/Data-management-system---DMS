@@ -22,6 +22,7 @@ const routes = [
   { path: '/junk', name: 'Junk', component: () => import('@/pages/Junk.vue') },
   { path: '/notes', name: 'Notes', component: () => import('@/pages/Notes.vue') },
   { path: '/tasks', name: 'Tasks', component: () => import('@/pages/Tasks.vue') },
+  { path: '/occasions', name: 'Occasions', component: () => import('@/pages/Occasions.vue') }, // Focus today: birthdays, Investor anniversaries
   // drill-down targets of the Dashboard (read-only lists, product owner 24 Nov 2026)
   // Requests (docs/REQUESTS.md): every approval request in one place; the old Approvals list opens it, query kept
   { path: '/requests', name: 'Requests', component: () => import('@/pages/Requests.vue') },

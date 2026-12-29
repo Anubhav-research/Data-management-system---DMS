@@ -9,6 +9,7 @@
 //   connected = status Connected and duration above 0.
 import { LIMITS } from '../../apps/investor-dms/src/data/masters.js'
 import { isConnected, callLengthStep, DAY, TIMER_AMBER_DAYS } from '../../packages/core-ui/src/dash/rules.js'
+import { birthdaysToday, anniversaryYears, istToday } from '../../packages/core-ui/src/dash/occasions.js'
 
 const DECIDED = ['Completed', 'Rejected', 'Expired']
 const addMonths = (t, m) => { const d = new Date(t); d.setMonth(d.getMonth() + m); return d.getTime() }
@@ -23,7 +24,7 @@ function remDays(c, now) {
 /** The fields an answer may carry (the bridge strips anything else). Series: one number per bucket of the period. */
 export const SERIES = ['calls', 'conn', 'talk', 'won', 'wonAmt', 'decided', 'rej', 'exp', 'sched', 'wa', 'email', 'lost']
 export const NOW = ['investors', 'active', 'inactive', 'prospect', 'pipelineAmt', 'pipelineN', 'wk', 'nextWk', 'in30', 'later', 'wkAmt', 'nextWkAmt', 'in30Amt', 'laterAmt',
-  'dealsToday', 'dealsToUpdate', 'fuToday', 'fuOverdue', 'runningOut', 'nearUnassigned', 'soonInactive', 'notCalled60', 'missed', 'tasksDue']
+  'dealsToday', 'dealsToUpdate', 'fuToday', 'fuOverdue', 'runningOut', 'nearUnassigned', 'soonInactive', 'notCalled60', 'missed', 'tasksDue', 'birthdays', 'anniversaries']
 
 /**
  * @param state  the Investor DMS database
@@ -96,7 +97,8 @@ export function investorFigures(state, q) {
     if (a.type !== 'stage' || !/^Moved to Unassigned Investors/.test(a.text)) continue
     add(clientById.get(a.clientId)?.prevOwner, a.at, 'lost')
   }
-  // the book, now
+  // the book, now (and Focus today's Relationships rows: birthdays and Investor anniversaries today, India time)
+  const today = istToday(now)
   for (const c of s.clients || []) {
     if (c.stage !== 'Investor' || !want.has(c.assignedTo)) continue
     const n = people[want.get(c.assignedTo)].now
@@ -107,6 +109,8 @@ export function investorFigures(state, q) {
     if (c.invStatus === 'Inactive' && left <= TIMER_AMBER_DAYS) n.nearUnassigned++
     if (c.invStatus === 'Active' && c.lastInvDate && addMonths(c.lastInvDate, LIMITS.ACTIVE_MONTHS) - now <= 30 * DAY) n.soonInactive++
     if (!c.lastCallAt || now - c.lastCallAt > 60 * DAY) n.notCalled60++
+    n.birthdays += birthdaysToday([c], today).length
+    if (anniversaryYears(c, today)) n.anniversaries++
   }
   // to-do: follow-ups (counted once per person), missed calls to return, tasks
   for (const e of s.events || []) {

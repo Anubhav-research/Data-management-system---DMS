@@ -96,7 +96,7 @@ const ACK_FIELDS = ['status', 'reasonCode', 'at']
 // F5: number fields only (the same lists as services/i-api/figures.mjs)
 const F5_SERIES = ['calls', 'conn', 'talk', 'won', 'wonAmt', 'decided', 'rej', 'exp', 'sched', 'wa', 'email', 'lost']
 const F5_NOW = ['investors', 'active', 'inactive', 'prospect', 'pipelineAmt', 'pipelineN', 'wk', 'nextWk', 'in30', 'later', 'wkAmt', 'nextWkAmt', 'in30Amt', 'laterAmt',
-  'dealsToday', 'dealsToUpdate', 'fuToday', 'fuOverdue', 'runningOut', 'nearUnassigned', 'soonInactive', 'notCalled60', 'missed', 'tasksDue']
+  'dealsToday', 'dealsToUpdate', 'fuToday', 'fuOverdue', 'runningOut', 'nearUnassigned', 'soonInactive', 'notCalled60', 'missed', 'tasksDue', 'birthdays', 'anniversaries']
 const F5_OUTCOME = /^[A-Za-z][\w ()/&'-]{0,39}$/ // a call outcome name from the Investor DMS list (e.g. "Not Interested")
 
 // ---------------- routes ----------------

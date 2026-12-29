@@ -55,16 +55,19 @@ function toMember(p, key) {
 /** Inv Status from the platform (D02 §5.2.4): Prospect Investor if no investment, else Active / Inactive by date. */
 async function platformStatus(cids) {
   let last = null; let aum = 0; let total = 0 // total: the lifetime amount invested on the platform
+  let first = null // the first ever investment with Money Honey, any person of the family (Focus today's Investor anniversaries)
   for (const cid of cids) {
     const r = await tp('GET', `/tp/profile/${encodeURIComponent(cid)}`)
     if (!r.ok) continue
     aum += r.data.aum || 0
     total += (r.data.investments || []).reduce((t, i) => t + (i.amount || 0), 0)
     if (r.data.lastInvestment && (!last || r.data.lastInvestment.date > last.date)) last = r.data.lastInvestment
+    const f1 = r.data.firstInvDate ?? r.data.firstInvestment?.date ?? null
+    if (f1 != null && (first == null || f1 < first)) first = f1
   }
-  if (!last) return { invStatus: 'Prospect', invClockStart: now(), lastInvDate: null, lastInvProduct: null, lastInvAmount: null, aum, totalInvested: total || null, invested: aum ? Math.min(total || aum, aum) : null }
+  if (!last) return { invStatus: 'Prospect', invClockStart: now(), firstInvDate: null, lastInvDate: null, lastInvProduct: null, lastInvAmount: null, aum, totalInvested: total || null, invested: aum ? Math.min(total || aum, aum) : null }
   const active = now() - last.date < LIMITS.ACTIVE_MONTHS * 30.44 * DAY
-  return { invStatus: active ? 'Active' : 'Inactive', invClockStart: last.date, lastInvDate: last.date, lastInvProduct: last.product, lastInvAmount: last.amount, aum, totalInvested: total || null, invested: aum ? Math.min(total || aum, aum) : null }
+  return { invStatus: active ? 'Active' : 'Inactive', invClockStart: last.date, firstInvDate: first ?? last.date, lastInvDate: last.date, lastInvProduct: last.product, lastInvAmount: last.amount, aum, totalInvested: total || null, invested: aum ? Math.min(total || aum, aum) : null }
 }
 
 function blankGroup(id, familyId, platformFamilyId) {
@@ -114,6 +117,7 @@ function applyHandover(h, contract, status) {
     // joined an Unassigned group: it returns to the converting IS with its next new investment (product owner, 14 Nov 2026)
     if (c.stage === 'Unassigned' && advisor) c.restoreTo = advisor.id
     if (status.lastInvDate && (!c.lastInvDate || status.lastInvDate > c.lastInvDate)) Object.assign(c, { lastInvDate: status.lastInvDate, lastInvProduct: status.lastInvProduct, lastInvAmount: status.lastInvAmount, invStatus: status.invStatus })
+    if (status.firstInvDate && (!c.firstInvDate || status.firstInvDate < c.firstInvDate)) c.firstInvDate = status.firstInvDate // a member who joins keeps the earliest
     c.aum = (c.aum || 0) + (status.aum || 0)
     if (status.totalInvested) c.totalInvested = (c.totalInvested || 0) + status.totalInvested
     if (status.invested) c.invested = (c.invested || 0) + status.invested
@@ -196,6 +200,7 @@ export async function pullInvestments() {
     s.tpInvCursor = inv.seq
     const c = s.clients.find((x) => x.members.some((m) => m.cid === inv.cid) && ['Investor', 'Unassigned'].includes(x.stage))
     if (!c) continue
+    if (!c.firstInvDate || inv.date < c.firstInvDate) c.firstInvDate = inv.date // the Transaction Platform's first investment
     if (!c.lastInvDate || inv.date >= c.lastInvDate) Object.assign(c, { lastInvDate: inv.date, lastInvProduct: inv.product, lastInvAmount: inv.amount, invClockStart: inv.date, reassignedUntil: null })
     c.aum = (c.aum || 0) + inv.amount
     c.totalInvested = (c.totalInvested || 0) + inv.amount
