@@ -7,7 +7,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { Button, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { useList } from '@/composables/useList'
-import { PRODUCT_INTEREST, INV_STATUS, LANGUAGES } from '@/data/masters'
+import { PRODUCT_INTEREST, productWords, INV_STATUS, LANGUAGES } from '@/data/masters'
 import { visibleUserIds, isSupervisor, isAdmin } from '@/services/access'
 import { clientName, primaryMobile, remDays, cityState, adminAssign, familyExtras } from '@/services/lifecycle'
 import JunkDialog from '@/components/modals/JunkDialog.vue'
@@ -35,7 +35,6 @@ import { useBroadcastAdd } from '@/composables/useBroadcastAdd'
 
 const props = defineProps({ stage: String })
 const db = useDb(); const router = useRouter(); const route = useRoute()
-const short = Object.fromEntries(PRODUCT_INTEREST.map((p) => [p.key, p.short]))
 const title = { Prospect: 'Prospects', Lead: 'Leads', Investor: 'Investors' }[props.stage]
 
 // each client's next event / scheduled deal, worked out once per list build (thousands of rows)
@@ -47,7 +46,7 @@ const source = () => {
   const ids = visibleUserIds(); const next = nextEvents(); const deals = nextDeals(); const tix = myTagIndex()
   return db.clients.filter((c) => c.stage === props.stage && shownInLists(c) && (isAdmin() || ids.includes(c.assignedTo))).map((c) => ({
     id: c.id, c, ...tagFields(c, tix), name: clientName(c), mobile: primaryMobile(c), language: c.members[0].language || '-',
-    product: (c.members[0].product || []).map((k) => short[k]).join(', '), productKeys: c.members[0].product || [],
+    product: productWords(c.members[0]), productKeys: c.members[0].product || [],
     callStatus: c.callStatus, lastCalled: c.lastCallAt, event: next.get(c.id) || null, deal: deals.get(c.id) || null, rem: remDays(c),
     assignedTo: c.assignedTo, assignedName: db.userById(c.assignedTo)?.name, city: c.members[0].addresses?.[0]?.city, cityState: cityState(c),
     invStatus: c.invStatus, sourceIs: c.sourceIs, sourceName: db.userById(c.sourceIs)?.name, dataCode: c.dataCode, cid: c.cid,

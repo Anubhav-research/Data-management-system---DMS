@@ -5,7 +5,7 @@ import { useDb } from '@/stores/db'
 import { now } from '@/utils/format'
 import { canActOn, canOpenClient, me } from './access'
 import { fullName, RuleError } from './lifecycle'
-import { cleanClientId, referenceProblem, referenceView } from '@mh/core-ui/clients/reference.js'
+import { cleanClientId, referenceProblem, referenceView, findPersonById } from '@mh/core-ui/clients/reference.js'
 
 const db = () => useDb()
 const fail = (m) => { throw new RuleError(m) }
@@ -23,6 +23,10 @@ function editable(clientId, memberKey) {
 export function lookupReference(raw) {
   return referenceView(db().clients, raw, canOpenClient, fullName)
 }
+
+/** The IS of the client a Client ID belongs to, or null. Create Prospect fills Assigned to with it (29 Dec 2026); the form
+ *  uses it only when that IS is someone the signed-in user may assign to, so it never tells anyone whose client it is. */
+export function referrerOwner(raw) { return findPersonById(db().clients, raw)?.client?.assignedTo || null }
 
 /** Why this ID can't be added for this person ('' when it can). */
 export function checkReference(clientId, raw) { return referenceProblem(db().clientById(clientId), raw) }

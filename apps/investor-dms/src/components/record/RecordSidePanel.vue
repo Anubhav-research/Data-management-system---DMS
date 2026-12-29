@@ -98,6 +98,8 @@ function memberMenu(m) {
         <PanelSocialLinks :member="p" />
         <dt class="text-ink-gray-6">Customer Type</dt><dd class="text-right text-ink-gray-7">{{ customerType }}</dd>
         <dt class="text-ink-gray-6">Language</dt><dd class="text-right text-ink-gray-7">{{ p.language || '-' }}</dd>
+        <!-- risk appetite from the Data tab (Investor Behavior; DECISION-DT-04): the advisor's view, before a call -->
+        <template v-if="p.extra?.risk_appetite"><dt class="text-ink-gray-6">Risk appetite</dt><dd class="text-right"><span class="rounded-full px-2 py-0.5 text-xs font-medium" :class="{ Conservative: 'bg-surface-blue-2 text-ink-blue-7', Moderate: 'bg-surface-amber-2 text-ink-amber-8', 'High (Aggressive)': 'bg-surface-red-2 text-ink-red-7' }[p.extra.risk_appetite] || 'bg-surface-gray-2 text-ink-gray-7'" data-testid="risk-pill">{{ p.extra.risk_appetite }}</span></dd></template>
         <template v-if="!showPool">
           <dt class="text-ink-gray-6">Call Status</dt><dd class="text-right text-ink-gray-7">{{ c.callStatus || '-' }}</dd>
           <dt class="text-ink-gray-6">Last Called</dt><dd class="text-right text-ink-gray-7">{{ fmtPanelDate(c.lastCallAt) }}</dd>

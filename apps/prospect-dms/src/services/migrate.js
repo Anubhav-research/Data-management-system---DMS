@@ -33,6 +33,26 @@ const WORDING = [
 export function migrateData() {
   const db = useDb()
   let changed = 0
+  // Data tab (docs/DATA_TAB.md, 29 Dec 2026): the two fixed children become rows of the Children table (name, DOB, blood
+  // group; empty ones skipped); General Information's renamed options keep their rows. Safe to run again: old keys are gone after.
+  for (const c of db.clients || []) for (const m of c.members || []) {
+    const x = m.extra; if (!x) continue
+    for (const n of [1, 2]) {
+      const keys = ['name', 'dob', 'blood_group'].map((f) => `child${n}_${f}`)
+      if (!keys.some((k) => k in x)) continue
+      const [name, dob, blood] = keys.map((k) => x[k] || '')
+      if (name || dob || blood) {
+        if (!Array.isArray(x.children)) x.children = []
+        x.children.push({ id: `child-${m.key}-${n}`, child_name: name, child_dob: dob, child_blood_group: blood })
+      }
+      for (const k of keys) delete x[k]
+      changed++
+    }
+    for (const r of x.general_info || []) {
+      const to = { 'Internet Account No.': 'WiFi / Internet Account No.', 'Set Top Box Subscriber ID': 'Set Top Box / DTH Subscriber ID' }[r.service_type]
+      if (to) { r.service_type = to; changed++ }
+    }
+  }
   // 1-Many Meet (docs/ONE_MANY_MEET_TEAM.md, 24 Dec 2026): saved wording written as "bulk meet" reads "1-Many Meet".
   // Stored values (event type 'Bulk Meet', call result 'Bulk meet') stay; they get their label where shown.
   {

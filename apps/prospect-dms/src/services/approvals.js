@@ -66,7 +66,13 @@ function notifyApprover(req, userId) {
 }
 
 /**
- * Submit a request. Requester = signed-in user. Admin's own changes apply directly ([CONFIRM] D03 §23.2).
+/** Whether the signed-in user's requests go to someone above them. Admin, or anyone with nobody above them, adds directly
+ *  (the buttons read "Add" / "Save" then, not "Send for Approval"; 29 Dec 2026). */
+export const needsApprover = (userId = db().sessionUserId) => db().userById(userId)?.role !== 'Admin' && approvalChain(userId).length > 0
+
+/**
+ * Submit a request. Requester = signed-in user. Admin's own changes apply directly ([CONFIRM] D03 §23.2), and so do the
+ * changes of anyone with nobody above them.
  * Only one pending request per category per record (APP-010).
  */
 export function submitRequest({ clientId = null, category, categories, changes = [], payload = null }) {
@@ -77,7 +83,7 @@ export function submitRequest({ clientId = null, category, categories, changes =
     if (clash) throw new RuleError(`A ${clash.categories.join(' / ')} request is already pending for this record. Wait for it to finish.`)
   }
   const req = { id: db().nextId('APR'), clientId, category: cats[0], categories: cats, changes, payload, requestedBy: me.id, requestedOn: now(), status: 'Pending', chain: [], history: [] }
-  if (me.role === 'Admin') { applyRequest(req); req.status = 'Approved'; db().approvals.push(req); return req }
+  if (!needsApprover(me.id)) { applyRequest(req); req.status = 'Approved'; db().approvals.push(req); return req }
   req.chain = approvalChain(me.id).map((userId) => ({ userId, state: 'Waiting', at: null, edited: false }))
   db().approvals.push(req)
   activateNext(req)

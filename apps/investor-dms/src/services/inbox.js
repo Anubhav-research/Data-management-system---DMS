@@ -46,7 +46,8 @@ function toMember(p, key) {
     contacts: (p.mobiles || []).map((x, i) => ({ id: `c${Date.now()}${seq}${i}`, type: x.type || 'Residence', mobile: x.mobile, is_whatsapp: !!x.isWhatsapp })),
     emails: (p.emails || []).map((x, i) => ({ id: `e${Date.now()}${seq}${i}`, email: x.email })),
     addresses: (p.addresses || []).map((a, i) => ({ id: `a${Date.now()}${seq}${i}`, ...a })),
-    product: (p.productInterest || []).map((l) => PRODUCT_KEY[l]).filter(Boolean),
+    product: [...new Set((p.productInterest || []).map((l) => (/^Others: /.test(l) ? 'pi_others' : PRODUCT_KEY[l])).filter(Boolean))],
+    ...((p.productInterest || []).find((l) => /^Others: /.test(l)) ? { productOther: (p.productInterest || []).find((l) => /^Others: /.test(l)).slice(8) } : {}),
     extra: { pan: p.pan, nationality: p.nationality || '', date_of_birth: p.dateOfBirth || '' },
   }
 }

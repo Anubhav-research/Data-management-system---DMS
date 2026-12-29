@@ -88,7 +88,7 @@ async function run() {
 }
 </script>
 <template>
-  <Dialog v-model:open="open" title="Data Import / Importing" size="2xl">
+  <Dialog v-model:open="open" title="Data Import" size="2xl">
     <div class="mb-4 flex items-center gap-3 text-sm">
       <span class="flex items-center gap-1.5" :class="step === 1 ? 'font-medium text-ink-gray-9' : 'text-ink-gray-5'"><span class="flex size-5 items-center justify-center rounded-full bg-surface-gray-3 text-xs">1</span>Upload File</span>
       <span class="lucide-chevron-right size-3.5 text-ink-gray-4" />

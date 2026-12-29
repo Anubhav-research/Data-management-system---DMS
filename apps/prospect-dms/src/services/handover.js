@@ -97,7 +97,7 @@ export function buildPayload(c, verifiedRows, investorPrimaryKey, handoverId, co
       mobiles: (m.contacts || []).filter((x) => x.mobile && !x.pendingAdd).map((x) => ({ type: x.type, mobile: x.mobile, isWhatsapp: !!x.is_whatsapp })),
       emails: (m.emails || []).filter((e) => !e.pendingAdd).map((e) => ({ email: e.email })),
       addresses: (m.addresses || []).map((a) => ({ type: a.type, address: a.address, city: a.city, pin: a.pin, state: a.state, country: a.country })),
-      productInterest: (m.product || []).map((k) => PRODUCT_LABEL[k] || k),
+      productInterest: (m.product || []).map((k) => (k === 'pi_others' && m.productOther ? `Others: ${m.productOther}` : PRODUCT_LABEL[k] || k)), // Others carries its text (29 Dec 2026)
     }
   })
   return {
