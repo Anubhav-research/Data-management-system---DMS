@@ -13,7 +13,7 @@ import { LIMITS } from '@/data/masters'
 import { screenBatch } from '@/services/numberCheck'
 import { openSettings } from '@/composables/settings'
 import ImportDialog from '@/components/modals/ImportDialog.vue'
-import { fmtDate, fmtMobile } from '@/utils/format'
+import { fmtDate, maskPhoneX, maskEmail } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import ListToolbar from '@/components/ListToolbar.vue'
 import SilentFilterBar from '@/components/SilentFilterBar.vue'
@@ -23,7 +23,7 @@ import AdvisorPicker from '@/components/modals/AdvisorPicker.vue'
 import JunkDialog from '@/components/modals/JunkDialog.vue'
 
 const db = useDb(); const router = useRouter()
-const row = (c) => ({ id: c.id, c, name: clientName(c), mobile: primaryMobile(c), cityState: cityState(c), email: c.members[0].emails?.[0]?.email || '--', source: c.source, importDate: c.importDate, state: c.poolHold ? 'Held – matches an existing family' : c.poolState || 'Active', batchOf: c.batchOf })
+const row = (c) => ({ id: c.id, clientId: c.members[0]?.pid || '', groupId: c.id, c, name: clientName(c), mobile: primaryMobile(c), cityState: cityState(c), email: c.members[0].emails?.[0]?.email || '--', source: c.source, importDate: c.importDate, state: c.poolHold ? 'Held – matches an existing family' : c.poolState || 'Active', batchOf: c.batchOf })
 
 // ---- Specialist batch ----
 const full = computed(() => plCount(db.sessionUserId) >= LIMITS.PL_LIMIT)
@@ -43,7 +43,7 @@ function next() {
 const canNext = computed(() => batch.value.length < LIMITS.POOL_BATCH)
 
 // ---- Admin ----
-const L = useList(() => (isAdmin() ? db.clients.filter((c) => c.stage === 'Pool').map(row) : []), { searchKeys: ['name', 'mobile'], defaultSort: { key: 'importDate', dir: 'desc' }, quickMatch: { cityState: (r, v) => r.cityState.includes(v), importDate: (r, v) => r.importDate >= v.from && r.importDate <= v.to } })
+const L = useList(() => (isAdmin() ? db.clients.filter((c) => c.stage === 'Pool').map(row) : []), { searchKeys: ['name', 'mobile', 'clientId', 'groupId'], defaultSort: { key: 'importDate', dir: 'desc' }, quickMatch: { cityState: (r, v) => r.cityState.includes(v), importDate: (r, v) => r.importDate >= v.from && r.importDate <= v.to } })
 const sources = computed(() => db.poolSources.map((s) => s.name))
 const quick = computed(() => [
   { key: 'cityState', label: 'City and State', options: [...new Set(db.clients.filter((c) => c.stage === 'Pool').map((c) => cityState(c).split(', ')[1]).filter(Boolean))] },
@@ -64,10 +64,10 @@ const bulkMenu = computed(() => [
   { label: 'Convert to Lead', icon: 'lucide-user-check', onClick: () => (pick.value = { open: true, to: 'Lead' }) },
 ])
 // Columns per D02 §3.10 / D06 §3.3 and Fig 22955: checkbox, Name, Mobile No., City State, Email, Source, Import Date
-const adminColumns = [{ key: 'name', label: 'Name', width: '200px' }, { key: 'mobile', label: 'Mobile No.' }, { key: 'cityState', label: 'City State' }, { key: 'email', label: 'Email' }, { key: 'source', label: 'Source' }, { key: 'importDate', label: 'Import Date' }]
+const adminColumns = [{ key: 'clientId', label: 'Client ID' }, { key: 'name', label: 'Name', width: '200px' }, { key: 'mobile', label: 'Mobile No.' }, { key: 'cityState', label: 'City State' }, { key: 'email', label: 'Email' }, { key: 'source', label: 'Source' }, { key: 'importDate', label: 'Import Date' }]
 const importOpen = ref(false)
 const adminMore = [{ label: 'Import', icon: 'lucide-upload', onClick: () => (importOpen.value = true) }, { label: 'Import History', icon: 'lucide-history', onClick: () => openSettings('import') }, { label: 'Pool Source Visibility', icon: 'lucide-eye', onClick: () => openSettings('pool-sources') }]
-const batchColumns = [{ key: 'name', label: 'Name', width: '220px' }, { key: 'mobile', label: 'Mobile No.' }, { key: 'cityState', label: 'City, State' }, { key: 'email', label: 'Email' }]
+const batchColumns = [{ key: 'clientId', label: 'Client ID' }, { key: 'name', label: 'Name', width: '220px' }, { key: 'mobile', label: 'Mobile No.' }, { key: 'cityState', label: 'City, State' }, { key: 'email', label: 'Email' }]
 </script>
 <template>
   <div class="flex h-full flex-col">
@@ -81,7 +81,9 @@ const batchColumns = [{ key: 'name', label: 'Name', width: '220px' }, { key: 'mo
       <DataTable v-model:selection="selection" :bulk-options="bulkMenu" :columns="adminColumns" :rows="L.rows.value" :loading="L.loading.value" selectable
         :total-label="`Total rows: ${L.rows.value.length.toLocaleString('en-IN')}`" @row-click="L.openRecord">
         <template #cell-name="{ row }"><UserChip :name="row.name" full /></template>
-        <template #cell-mobile="{ row }"><span class="tabular">{{ fmtMobile(row.mobile) }}</span></template>
+        <template #cell-clientId="{ row }"><span class="tabular text-ink-gray-7" data-testid="client-id-cell">{{ row.clientId || '–' }}</span></template>
+        <template #cell-mobile="{ row }"><span class="tabular">{{ row.mobile ? maskPhoneX(row.mobile) : '--' }}</span></template>
+        <template #cell-email="{ row }"><span>{{ row.email === '--' ? '--' : maskEmail(row.email) }}</span></template>
         <template #cell-importDate="{ row }">{{ fmtDate(row.importDate) }}</template>
       </DataTable>
       <AdvisorPicker v-model:open="pick.open" :title="`Convert to ${pick.to}`" :message="`Are you sure you want to convert ${selection.length} Clients to ${pick.to}?`" confirm-label="CONVERT" @pick="convert" />
@@ -98,8 +100,9 @@ const batchColumns = [{ key: 'name', label: 'Name', width: '220px' }, { key: 'mo
       <DataTable v-else :columns="batchColumns" :rows="shownBatch" :page-sizes="[20]" empty-text="No records available right now." empty-hint="Please wait and click Next in a few minutes."
         @row-click="L.openRecord">
         <template #cell-name="{ row }"><UserChip :name="row.name" full /></template>
-        <template #cell-mobile="{ row }"><span class="tabular">{{ row.mobile }}</span></template>
-        <template #cell-email="{ row }"><span :class="row.email !== '--' && 'text-ink-blue-link'">{{ row.email }}</span></template>
+        <template #cell-clientId="{ row }"><span class="tabular text-ink-gray-7" data-testid="client-id-cell">{{ row.clientId || '–' }}</span></template>
+        <template #cell-mobile="{ row }"><span class="tabular">{{ row.mobile ? maskPhoneX(row.mobile) : '--' }}</span></template>
+        <template #cell-email="{ row }"><span :class="row.email !== '--' && 'text-ink-blue-link'">{{ row.email === '--' ? '--' : maskEmail(row.email) }}</span></template>
         <template #footer-left><span class="mr-2">Rows per page:</span><span class="rounded-4 bg-surface-gray-2 px-2 py-1 font-medium text-ink-gray-8">20</span></template>
       </DataTable>
       <div v-if="!full" class="flex items-center justify-end gap-3 border-t px-5 py-2">

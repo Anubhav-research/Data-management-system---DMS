@@ -4,6 +4,7 @@
 //   Meetings: 1-1 video conferences and in-person meetings, with Status (no Client time column: product owner, 14 Dec 2026). No recording column: the
 //   recording is inside the event (product owner, 9 Dec 2026): Google Meet's arrives by itself, in-person ones are uploaded.
 // Visibility: events of clients owned by visible users, plus events the user created or attends (ROLE-002).
+import { cidOf, NO_CID } from '@mh/core-ui/clients/ids.js'
 import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Button } from 'frappe-ui'
@@ -39,7 +40,7 @@ const visible = () => {
 const source = () => visible()
   .filter(({ e }) => view.value === 'all' || meetingEventsFilter(e))
   .map(({ e, c }) => ({
-    id: e.id, e, clientId: c?.cid || c?.id || '', clientName: c ? clientName(c) : '', stage: c?.stage || '', dataCode: c?.dataCode || '', // an Internal Meeting leaves the client cells blank
+    id: e.id, e, clientId: c ? cidOf(c) || NO_CID : '', clientName: c ? clientName(c) : '', stage: c?.stage || '', dataCode: c?.dataCode || '', // an Internal Meeting leaves the client cells blank
     type: e.type, typeLabel: eventTypeLabel(e), title: e.title, start: e.start, attendees: e.attendees || [], createdBy: e.createdBy, createdByName: db.userById(e.createdBy)?.name, createdAt: e.createdAt, assignedTo: c?.assignedTo || null,
     status: view.value === 'meetings' ? meetingStatusOf(e) : '',
   }))
@@ -50,27 +51,36 @@ const L = useList(source, {
   defaultSort: { key: 'start', dir: 'asc' },
   upcomingKeys: ['start'],
   quickMatch: {
-    when: (r, v) => {
-      const now = Date.now()
-      if (v === 'upcoming') return r.start >= now
-      if (v === 'past') return r.start < now
-      if (v === 'week') return r.start >= now && r.start <= now + 7 * DAY
-      return true
-    },
+    when: (r, v) => r.start >= v.from && r.start <= v.to, // a range: a preset, one date or From – To (product owner, 30 Dec 2026)
   },
 })
-watch(view, () => { L.quickValues.value = {}; L.refresh?.() }) // a filter of one view does not carry into the other
-const WHEN = { key: 'when', label: 'Event Date', options: [{ label: 'Upcoming', value: 'upcoming' }, { label: 'Next 7 days', value: 'week' }, { label: 'Past', value: 'past' }] }
+// Event Date: the quick ranges, or any date / period (From – To) (product owner, 30 Dec 2026: "see the events of a date or period")
+const sod = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime() }
+const EVENT_DATES = { // a few ranges, like the CRMs' date filters (product owner, 30 Dec 2026: fewer options; Upcoming by default)
+  upcoming: ['Upcoming', () => [Date.now(), Date.now() + 3650 * DAY]],
+  today: ['Today', () => [sod(Date.now()), sod(Date.now()) + DAY - 1]],
+  tomorrow: ['Tomorrow', () => [sod(Date.now()) + DAY, sod(Date.now()) + 2 * DAY - 1]],
+  thisWeek: ['This week', () => { const t = sod(Date.now()); const mon = t - ((new Date(t).getDay() + 6) % 7) * DAY; return [mon, mon + 7 * DAY - 1] }],
+  thisMonth: ['This month', () => { const d = new Date(); return [new Date(d.getFullYear(), d.getMonth(), 1).getTime(), new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime() - 1] }],
+  past: ['Past', () => [0, Date.now() - 1]],
+}
+const WHEN = { key: 'when', label: 'Event Date', date: true, presets: EVENT_DATES, future: true }
+const upcoming = () => { const [from, to] = EVENT_DATES.upcoming[1](); return { from, to, label: 'Upcoming', range: 'upcoming' } }
+// the list opens on the coming events; not when a link (Dashboard, notification) opened it on chosen events, which may be past
+const startFilters = () => (L.silentIds.value ? {} : { when: upcoming() })
+L.quickValues.value = startFilters()
+watch(view, () => { L.quickValues.value = startFilters(); L.refresh?.() }) // a filter of one view does not carry into the other
+watch(() => L.silentIds.value, (ids) => { if (ids) { const { when, ...rest } = L.quickValues.value; L.quickValues.value = rest } })
 const quick = computed(() => (view.value === 'meetings'
   ? [{ key: 'status', label: 'Status', multiple: true, options: MEETING_STATUSES }, WHEN]
   : [{ key: 'type', label: 'Event Type', options: EVENT_TYPES.filter((t) => t.value !== 'Bulk Meet').map((t) => t.value) }, WHEN]))
 const columns = computed(() => (view.value === 'meetings'
   ? [{ key: 'client', label: 'Client' }, { key: 'typeLabel', label: 'Event Type' }, { key: 'title', label: 'Title' }, { key: 'start', label: 'Date & Time' }, { key: 'status', label: 'Status' },
     ...(isSupervisor() ? [{ key: 'assignedTo', label: 'Assigned To' }] : [])]
-  : [{ key: 'clientId', label: 'Client ID' }, ...(isSupervisor() ? [{ key: 'dataCode', label: 'Data Code' }] : []), { key: 'clientName', label: 'Client Name' }, { key: 'stage', label: 'Client Stage' }, { key: 'typeLabel', label: 'Event Type' }, { key: 'title', label: 'Title' }, { key: 'start', label: 'Date & Time' },
+  : [{ key: 'clientId', label: 'CID' }, { key: 'clientName', label: 'Client Name' }, { key: 'stage', label: 'Client Stage' }, { key: 'typeLabel', label: 'Event Type' }, { key: 'title', label: 'Title' }, { key: 'start', label: 'Date & Time' },
     { key: 'attendees', label: 'Attendees' }, { key: 'createdBy', label: 'Created By' }, { key: 'createdAt', label: 'Created Date' }, // as before Meetings V3 (9 Dec 2026)
     ...(isSupervisor() ? [{ key: 'assignedTo', label: 'Assigned To' }] : [])])) // the recording is inside the event (and in the Meetings view), not here
-const filterFields = computed(() => [{ key: 'clientName', label: 'Client Name' }, { key: 'type', label: 'Event Type' }, ...(view.value === 'meetings' ? [{ key: 'status', label: 'Status' }] : []), { key: 'title', label: 'Title' }, { key: 'stage', label: 'Client Stage' }, { key: 'createdByName', label: 'Created By' }])
+const filterFields = computed(() => [{ key: 'clientId', label: 'CID' }, ...(isSupervisor() ? [{ key: 'dataCode', label: 'Data Code' }] : []), { key: 'clientName', label: 'Client Name' }, { key: 'type', label: 'Event Type' }, ...(view.value === 'meetings' ? [{ key: 'status', label: 'Status' }] : []), { key: 'title', label: 'Title' }, { key: 'stage', label: 'Client Stage' }, { key: 'createdByName', label: 'Created By' }])
 const sortFields = [{ key: 'start', label: 'Date & Time' }, { key: 'createdAt', label: 'Created Date' }, { key: 'clientName', label: 'Client Name' }]
 const STATUS_TONE = { Held: 'bg-surface-green-1 text-ink-green-7', "Client didn't join": 'bg-surface-amber-1 text-ink-amber-8', Cancelled: 'bg-surface-red-1 text-ink-red-7' }
 const createOpen = ref(false)
@@ -103,7 +113,7 @@ watch(() => route.query.event, (id) => {
     <BulkMeetView v-if="view === '1-many'" />
     <template v-else>
     <ListToolbar v-model:search="L.search.value" v-model:quick-values="L.quickValues.value" v-model:advanced="L.advanced.value" v-model:sort="L.sort.value"
-      placeholder="Client ID/Name" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="L.refresh" />
+      placeholder="CID / Name" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="L.refresh" />
     <SilentFilterBar v-if="L.silentIds.value" :count="L.rows.value.length" @clear="L.clearSilent" />
     <!-- phone: cards with the same action on the right -->
     <ul class="divide-y divide-outline-gray-1 sm:hidden" data-testid="events-cards">
@@ -117,7 +127,7 @@ watch(() => route.query.event, (id) => {
       <li v-if="!L.rows.value.length" class="px-4 py-8 text-center text-sm text-ink-gray-6">No events found</li>
     </ul>
     <DataTable class="hidden sm:flex" :columns="columns" :rows="L.rows.value" :loading="L.loading.value" uppercase dense empty-text="No events found" data-testid="events-table" @row-click="openRow">
-      <template #cell-clientId="{ row }"><span class="tabular whitespace-nowrap text-xs text-ink-gray-6">{{ row.clientId }}</span></template>
+      <template #cell-clientId="{ row }"><div class="leading-tight whitespace-nowrap"><div class="tabular text-ink-gray-7">{{ row.clientId || '-' }}</div><div v-if="isSupervisor() && row.clientId" class="text-xs tabular text-ink-gray-5" title="Data Code">{{ row.dataCode || '-' }}</div></div></template>
       <template #cell-clientName="{ row }">{{ row.clientName }}</template>
       <template #cell-stage="{ row }">{{ row.stage }}</template>
       <template #cell-client="{ row }"><span v-if="row.clientName" class="block text-ink-gray-8">{{ row.clientName }}</span><span class="block text-xs tabular-nums text-ink-gray-5">{{ row.clientId }}</span></template>

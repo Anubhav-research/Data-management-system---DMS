@@ -59,7 +59,7 @@ function remove() {
     <!-- empty -->
     <p v-else-if="locked" class="flex h-[34px] items-center rounded-4 bg-surface-gray-1 px-2.5 text-base text-ink-gray-4" data-testid="ref-empty">—</p>
     <div v-else class="flex items-center gap-1.5">
-      <input id="ref-input" v-model="typed" autocomplete="off" spellcheck="false" placeholder="Client ID" enterkeyhint="done"
+      <input id="ref-input" v-model="typed" autocomplete="off" spellcheck="false" placeholder="Prospect ID or CID" enterkeyhint="done"
         class="min-w-0 flex-1 rounded-4 border-outline-gray-2 bg-surface-base py-1.5 text-base uppercase text-ink-gray-8 placeholder:normal-case placeholder-ink-gray-4 focus:border-outline-gray-4 focus:ring-0"
         :class="shownError && '!border-outline-red-3'" :aria-invalid="!!shownError" :aria-describedby="shownError ? 'ref-error' : undefined" data-testid="ref-input" @input="error = ''" @keydown.enter.prevent="add" />
       <Button label="Add" :disabled="!typed.trim()" class="h-[34px] shrink-0" data-testid="ref-add" @click="add" />

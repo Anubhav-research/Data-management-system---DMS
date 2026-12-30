@@ -1995,7 +1995,7 @@ export function attendeeProblem(ids, userId = db().sessionUserId) {
   if (me?.role === 'IS' && bad.some((u) => u.role === 'Admin')) return 'Ask your Team Leader to add Admin to this meeting.'
   return `You can't add ${bad.map((u) => u.name).join(', ')} to this meeting.`
 }
-/** "Need Admin in this meeting? Ask your Team Leader." is offered to an IS with a TL. */
+/** "Need seniors in this meeting? Ask your Team Leader." (wording: product owner, 30 Dec 2026) is offered to an IS with a TL. */
 export const canAskTlForAdmin = (userId = db().sessionUserId) => { const u = db().userById(userId); return u?.role === 'IS' && !!u.reportsTo }
 const adminUser = () => db().users.find((u) => u.active !== false && u.role === 'Admin') || null
 /** The IS asks their TL to add Admin (§6.1): the TL gets Add Admin · Open meeting. */

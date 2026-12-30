@@ -4,7 +4,7 @@
 import { ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { Button, Dropdown, TextInput } from 'frappe-ui'
 import QuickSelect from './QuickSelect.vue'
-import DateFilter from './DateFilter.vue'
+import DateFilter from '@mh/core-ui/components/DateRangeFilter.vue' // the Salesforce-style date filter (30 Dec 2026)
 import FilterPanel from './list/FilterPanel.vue'
 import SortPanel from './list/SortPanel.vue'
 

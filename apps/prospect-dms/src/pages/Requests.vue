@@ -54,7 +54,7 @@ function nowText(r) {
   if (r.status !== 'Pending') return '—'
   const u = userOf(r.currentApproverId); return u ? `${u.name} · ${u.role}` : '—'
 }
-const clientCodes = (r) => { const c = r.clientId && db.clientById(r.clientId); return c ? [c.id, ...c.members.map((m) => m.clientId)].filter(Boolean).join(' ') : '' }
+const clientCodes = (r) => { const c = r.clientId && db.clientById(r.clientId); return c ? [c.id, ...c.members.flatMap((m) => [m.pid, m.cid])].filter(Boolean).join(' ') : '' }
 const source = () => listOf(view.value).map((r) => ({
   id: r.id, r, type: r.type, title: r.title, subject: r.subject, askedBy: r.askedBy, askedByName: userOf(r.askedBy)?.name || '', askedByCode: userOf(r.askedBy)?.mhf_id || '',
   askedOn: r.askedOn, status: r.status, days: r.status === 'Pending' ? waitingDays(r) : null, tone: waitingTone(r), now: nowText(r), codes: clientCodes(r), bulk: r.bulkAllowed,

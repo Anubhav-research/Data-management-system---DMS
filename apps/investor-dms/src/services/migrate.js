@@ -10,12 +10,20 @@ import { ensureLibrary } from '@mh/core-ui/templates/library.js'
 import { BULK_TEMPLATES } from '@mh/core-ui/meet/bulk.js'
 import { seedBroadcastTemplates, upgradeBroadcastTemplates } from '@mh/core-ui/broadcast/templates.js'
 import { SITE } from '@/site'
+import { migrateIds } from '@mh/core-ui/clients/idMigrate.js'
+import { demoOccasionsTopUp } from '@mh/core-ui/dash/occasions.js'
 import { DEMO_JOINED_ON } from '@mh/core-ui/dash/rules.js'
 import { oneTagEach } from '@mh/core-ui/clients/tags.js'
 
 export function migrateData() {
   const db = useDb()
   let changed = 0
+  // IDs (docs/IDS.md, 30 Dec 2026): Group ID / Prospect ID, every link follows, old IDs kept as hidden aliases. Once only.
+  {
+    const raw = JSON.parse(JSON.stringify(toRaw(db.$state)))
+    const flags = () => `${raw.idsVersion}|${raw.demoOccasions}`; const was = flags() // a step that only sets its "done" flag is saved too
+    if (migrateIds(raw, SITE.key) + demoOccasionsTopUp(raw, SITE.key) || flags() !== was) { for (const k of Object.keys(raw)) db.$state[k] = raw[k]; changed++ }
+  }
   // Data tab (docs/DATA_TAB.md, 29 Dec 2026): the two fixed children become rows of the Children table (name, DOB, blood
   // group; empty ones skipped); General Information's renamed options keep their rows. Safe to run again: old keys are gone after.
   for (const c of db.clients || []) for (const m of c.members || []) {

@@ -1,8 +1,8 @@
 {
-  "contractVersion": "1.1.0",
+  "contractVersion": "1.2.0",
   "title": "F1 Investor handover - Prospect DMS to Investor DMS",
   "status": "Pending compliance sign-off",
-  "changedOn": "2026-11-24",
+  "changedOn": "2026-12-30",
   "note": "Compliance can change this list without code changes. The bridge strips every field that is not listed here and logs that it did.",
   "meta": [
     "handoverId",
@@ -22,6 +22,7 @@
   ],
   "person": [
     "personRef",
+    "pid",
     "firstName",
     "middleName",
     "lastName",
@@ -79,7 +80,7 @@
     "idempotencyKey": "Idempotency key",
     "contractVersion": "Contract version",
     "createdAt": "Created at (IST)",
-    "familyId": "Family ID",
+    "familyId": "Group ID (GRP…, Prospect DMS; the field keeps its name)",
     "convertingAdvisorMhfId": "Converting advisor MHF ID",
     "convertingAdvisorName": "Converting advisor name",
     "actedByMhfId": "Acted by (senior or Admin) MHF ID",
@@ -97,18 +98,24 @@
     "relationship": "Relationship to the investor primary",
     "pan": "PAN",
     "cid": "CID",
-    "platformFamilyId": "Platform family ID",
+    "platformFamilyId": "Family ID (Transaction Platform)",
     "mobiles": "Mobiles (type, Is WhatsApp)",
     "emails": "Emails",
     "addresses": "Addresses",
     "productInterest": "Product interest",
-    "sourceName": "Source name (where the record came from in Prospect DMS)"
+    "sourceName": "Source name (where the record came from in Prospect DMS)",
+    "pid": "Prospect ID (PID…, Prospect DMS)"
   },
   "changes": [
     {
       "version": "1.1.0",
       "on": "2026-11-24",
       "change": "Source name added to F1 handover, approved by product owner, 24 Nov 2026"
+    },
+    {
+      "version": "1.2.0",
+      "on": "2026-12-30",
+      "change": "Prospect ID (pid) added to each person; familyId now carries the Prospect DMS Group ID (GRP…) instead of FAM-…; platformFamilyId is the platform's plain Family ID number. Approved by product owner, 30 Dec 2026 (docs/IDS.md, DECISION-ID-02). Pending compliance sign-off."
     }
   ]
 }

@@ -7,6 +7,7 @@ import { ref, computed, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Button, Dropdown, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
+import { cidOf, NO_CID } from '@mh/core-ui/clients/ids.js'
 import { DATA_SECTIONS, DATA_GROUPS, IDENTITY_FIELDS, VERIFIED_FIELDS, sectionHasData, isFilled } from '@/data/dataTabSchema'
 import DataSelect from '@mh/core-ui/components/DataSelect.vue'
 import { experienceLine, yearsLine, ageLine, perMonth, updatedLine, expiryStatus, expensesFooter, duplicateExpense, moneySummary, monthlyEmis, parseMonth, thisMonth } from '@mh/core-ui/clients/dataTab.js'
@@ -225,15 +226,11 @@ function tableRemove(sec, id) { draft.value.extra[sec.key] = draft.value.extra[s
 function toggleSection(k) { const s = new Set(openSections.value); s.has(k) ? s.delete(k) : s.add(k); openSections.value = s }
 function verifiedValue(key) { return isVerifiedMember.value && VERIFIED_FIELDS.includes(key) ? member.value[key] : '' }
 
-// ---------- Client ID per person + PAN verification (product-owner decisions 06 Nov 2026) ----------
-// Each person shows their own Client ID; the primary's is the record ID (D03 §2.1: system-set, never reused).
-// For an Investor the Client ID is the Transaction Platform CID (product owner, 06 Nov 2026); unverified members keep their DMS ID.
-const isInvestorStage = computed(() => ['Investor', 'Unassigned'].includes(c.value.stage))
-const personClientId = computed(() => {
-  if (isInvestorStage.value) { const cid = personIdx.value === 0 ? c.value.cid : member.value.cid; if (cid) return cid }
-  return personIdx.value === 0 ? c.value.id : member.value.clientId || '—'
-})
-const clientIdLabel = computed(() => (isInvestorStage.value && (personIdx.value === 0 ? c.value.cid : member.value.cid) ? 'Client ID (CID)' : 'Client ID'))
+// ---------- CID per person + PAN verification ----------
+// docs/IDS.md (30 Dec 2026): a person's ID is their CID from the Transaction Platform; Investor DMS makes no ID. Missing
+// (should never happen): a warning. The Prospect ID they had in Prospect DMS shows beside it, for history.
+const personClientId = computed(() => (member.value.cid || (personIdx.value === 0 ? cidOf(c.value) : '') || NO_CID) + (member.value.pid ? ` · Prospect ID ${member.value.pid}` : ''))
+const clientIdLabel = 'CID'
 const panState = computed(() => (member.value.panVerified ? 'ok' : panResult.value))
 function verifyPan() {
   try {

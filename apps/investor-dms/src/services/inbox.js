@@ -1,5 +1,6 @@
 // F1 Investor handover, received by Investor DMS (split prompt §5.5), and platform investments (tp-sim).
 import { useDb } from '@/stores/db'
+import { PID_RE, toGroupId, formatId } from '@mh/core-ui/clients/ids.js'
 import { PRODUCT_INTEREST, LIMITS } from '@/data/masters'
 import { now, DAY } from '@/utils/format'
 import { transact } from '@/stores/sync'
@@ -43,6 +44,7 @@ function toMember(p, key) {
   return {
     key, first_name: p.firstName, middle_name: p.middleName || '', last_name: p.lastName, gender: p.gender || '', language: p.language || '',
     relationship: key === 'p' ? 'Primary' : p.relationship || '', pan: p.pan, date_of_birth: p.dateOfBirth || '', panVerified: true, cid: p.cid,
+    ...(PID_RE.test(p.pid || '') ? { pid: p.pid } : {}), // the Prospect ID, kept for history (contract 1.2.0; docs/IDS.md)
     contacts: (p.mobiles || []).map((x, i) => ({ id: `c${Date.now()}${seq}${i}`, type: x.type || 'Residence', mobile: x.mobile, is_whatsapp: !!x.isWhatsapp })),
     emails: (p.emails || []).map((x, i) => ({ id: `e${Date.now()}${seq}${i}`, email: x.email })),
     addresses: (p.addresses || []).map((a, i) => ({ id: `a${Date.now()}${seq}${i}`, ...a })),
@@ -83,6 +85,8 @@ function blankGroup(id, familyId, platformFamilyId) {
 /** Process one delivered handover (synchronous: runs inside a transaction on the latest data). */
 function applyHandover(h, contract, status) {
   const dropped = checkContract(h, contract)
+  // docs/IDS.md: a handover sent before 30 Dec 2026 still carries FAM-nnnnn and PF-nnnnn: read as the Group ID and the plain Family ID
+  h = { ...h, familyId: toGroupId(h.familyId), members: (h.members || []).map((m) => ({ ...m, platformFamilyId: formatId(m.platformFamilyId) || null })) }
   const s = db()
   const pans = new Set(s.clients.flatMap((c) => c.members.map((m) => String(m.pan || '').toUpperCase())).filter(Boolean))
   // 3. PAN already exists in Investor DMS -> reject, Admin exception

@@ -26,14 +26,14 @@ const placeOf = (m) => { const a = m?.addresses?.[0]; return a ? [a.city, a.stat
 const source = () => db.clients.filter((c) => c.stage === 'Junk').map((c) => {
   const p = shownPerson(c); const isPrimary = p === c.members[0]
   return {
-    id: c.id, name: p ? fullName(p) : clientName(c), rel: !isPrimary && p ? p.relationship : '', familyId: c.movedFrom === 'Investor Family' ? c.familyId : '',
+    id: c.id, groupId: c.id, name: p ? fullName(p) : clientName(c), rel: !isPrimary && p ? p.relationship : '', familyId: c.movedFrom === 'Investor Family' ? c.familyId : '',
     mobile: isPrimary ? primaryMobile(c) : p?.contacts?.find((x) => x.mobile && !x.pendingAdd)?.mobile || '',
     cityState: isPrimary ? cityState(c) : placeOf(p), email: p?.emails?.[0]?.email || '--',
     source: c.source || '-', movedFrom: c.movedFrom || '-', movedOn: c.movedOn, movedBy: c.movedBy, totalCalls: c.totalCalls || 0,
   }
 })
 const { search, quickValues, advanced, sort, rows, loading, refresh, silentIds, clearSilent, openRecord } = useList(source, {
-  searchKeys: ['name', 'mobile'],
+  searchKeys: ['name', 'mobile', 'groupId'],
   defaultSort: { key: 'movedOn', dir: 'desc' },
   quickMatch: { movedOn: (r, v) => r.movedOn && Date.now() - r.movedOn <= Number(v) * DAY },
 })
@@ -43,7 +43,7 @@ const quick = computed(() => [
   { key: 'movedOn', label: 'Moved On', options: [{ label: 'Last 7 Days', value: 7 }, { label: 'Last 30 Days', value: 30 }, { label: 'Last 90 Days', value: 90 }] },
 ])
 const columns = [
-  { key: 'name', label: 'Name', width: '190px' }, { key: 'mobile', label: 'Mobile No.' }, { key: 'cityState', label: 'City & State' }, { key: 'email', label: 'Email' },
+  { key: 'groupId', label: 'Group ID' }, { key: 'name', label: 'Name', width: '190px' }, { key: 'mobile', label: 'Mobile No.' }, { key: 'cityState', label: 'City & State' }, { key: 'email', label: 'Email' },
   { key: 'source', label: 'Source' }, { key: 'movedFrom', label: 'Moved From' }, { key: 'movedOn', label: 'Moved On' }, { key: 'totalCalls', label: 'Total Calls', align: 'right' },
 ]
 const selection = ref([])
@@ -66,7 +66,7 @@ function convert(advisorId) {
 const isFam = (id) => db.clientById(id)?.movedFrom === 'Investor Family'
 function restoreFamilies() {
   const ids = [...selection.value]
-  const lines = familyRestoreTargets(ids).map(({ c, advisor }) => `${clientName(c)} (${c.familyId}) → ${advisor ? `${advisor.name} (${advisor.mhf_id})` : 'no family IS'}`)
+  const lines = familyRestoreTargets(ids).map(({ c, advisor }) => `${clientName(c)} (${c.id}) → ${advisor ? `${advisor.name} (${advisor.mhf_id})` : 'no family IS'}`)
   dialog.confirm({
     title: 'Restore to Investor Family?',
     message: `${ids.length === 1 ? 'This family goes' : `These ${ids.length} families go`} back to Investor Family with their family IS, and to no one else:\n\n${lines.join('\n')}`,
@@ -103,6 +103,7 @@ const otherMenu = computed(() => [
       :total-label="`Total rows: ${rows.length}`" empty-text="The Junk folder is empty" @row-click="openRecord">
       <template #cell-name="{ row }"><span class="flex min-w-0 items-center gap-1.5"><UserChip :name="row.name" :full="!!row.familyId" /><span v-if="row.rel" class="shrink-0 text-sm text-ink-gray-5">· {{ row.rel }}</span></span></template>
       <template #cell-mobile="{ row }"><span class="tabular">{{ row.mobile ? fmtMobile(row.mobile) : '-' }}</span></template>
+      <template #cell-groupId="{ row }"><span class="tabular text-ink-gray-7" data-testid="group-id-cell">{{ row.groupId }}</span></template>
       <template #cell-movedOn="{ row }"><span class="text-sm">{{ fmtDateTime(row.movedOn) }}</span><span class="ml-1 text-xs text-ink-gray-5">· {{ row.movedBy }}</span></template>
       <template #cell-totalCalls="{ row }"><span class="tabular">{{ row.totalCalls }}</span></template>
     </DataTable>

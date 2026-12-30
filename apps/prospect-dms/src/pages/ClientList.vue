@@ -20,7 +20,7 @@ import { visibleUserIds, isSupervisor, isAdmin, hasSwitch } from '@/services/acc
 import { clientName, fullName, primaryMobile, remDays, cityState, moveToLead, adminJunk, adminAssign, adminRelease } from '@/services/lifecycle'
 import JunkDialog from '@/components/modals/JunkDialog.vue'
 import { myPendingApprovals } from '@/services/approvals'
-import { fmtDateTime, fmtDate, fmtMobile, now } from '@/utils/format'
+import { fmtDateTime, fmtDate, fmtMobile, maskPhoneX, now } from '@/utils/format'
 import { isFullyConverted, isInvestorMember, workableMembers, MASK, isFamilyComplete } from '@/services/family'
 import PageHeader from '@/components/PageHeader.vue'
 import ListToolbar from '@/components/ListToolbar.vue'
@@ -63,7 +63,7 @@ const source = () => {
     return {
     lastCalledDays: daysAgo(c.lastCallAt),
     id: c.id, c, ...tagFields(c, tix), name: clientName(c), mobile: primaryMobile(c), primaryInvestor: isInvestorMember(c.members[0]), language: c.members[0].language || '-',
-    familyId: c.familyId, convertedOn: c.convertedAt || null, fully: isFullyConverted(c),
+    clientId: (isFamily ? ct?.pid : c.members[0]?.pid) || '', groupId: c.id, familyId: c.familyId, convertedOn: c.convertedAt || null, fully: isFullyConverted(c),
     contact: ct ? fullName(ct) : '', contactRel: ct?.relationship || '', contactMobile: ct?.contacts?.find((x) => x.mobile && !x.pendingAdd)?.mobile || '',
     contactCity: ct?.addresses?.[0]?.city || '', remaining: workableMembers(c).length, total: c.members.length,
     allNames: c.members.map(fullName).join(' '),
@@ -74,7 +74,7 @@ const source = () => {
   })
 }
 const L = useList(source, {
-  searchKeys: isFamily ? ['allNames', 'contactMobile', 'familyId'] : ['name', 'mobile', 'familyId'],
+  searchKeys: isFamily ? ['allNames', 'contactMobile', 'clientId', 'groupId'] : ['name', 'mobile', 'clientId', 'groupId'],
   defaultSort: isFamily ? { key: 'convertedOn', dir: 'desc' } : { key: 'rem', dir: 'asc' },
   quickMatch: {
     tags: (r, v) => tagFilterMatch(r.tagIds, v), // Tags filter (§5.4): any of the picked tags, or No tag
@@ -121,13 +121,13 @@ const quick = computed(() => {
 const baseColumns = computed(() => {
   const sup = isSupervisor()
   if (isFamily) return [
-    { key: 'familyId', label: 'Family ID' }, { key: 'contact', label: 'Contact person', width: '220px' }, { key: 'contactMobile', label: 'Mobile No.' },
+    { key: 'clientId', label: 'Client ID' }, { key: 'contact', label: 'Contact person', width: '220px' }, { key: 'contactMobile', label: 'Mobile No.' },
     { key: 'remaining', label: 'Remaining', align: 'right' },
     { key: 'callStatus', label: 'Last Call Status' }, { key: 'lastCalled', label: 'Last Called' }, { key: 'event', label: 'Upcoming Event' },
     { key: 'convertedOn', label: 'Converted On' }, ...(sup ? [{ key: 'assignedTo', label: 'Assigned To' }] : []),
   ]
   return [
-    { key: 'name', label: 'Name', width: '190px' }, { key: 'mobile', label: 'Mobile No.' }, { key: 'language', label: 'Language' }, { key: 'product', label: 'Product Interest' },
+    { key: 'clientId', label: 'Client ID' }, { key: 'name', label: 'Name', width: '190px' }, { key: 'mobile', label: 'Mobile No.' }, { key: 'language', label: 'Language' }, { key: 'product', label: 'Product Interest' },
     { key: 'callStatus', label: 'Last Call Status' }, { key: 'lastCalled', label: 'Last Called' }, { key: 'event', label: 'Upcoming Event' }, { key: 'rem', label: 'Rem. Days', align: 'right' },
     ...(sup ? [{ key: 'assignedTo', label: 'Assigned to' }] : []),
   ]
@@ -200,8 +200,8 @@ const bulkMenu = computed(() => [bcItem, ...tagItem(), ...(!isAdmin() ? [] : isF
       :empty-text="`No ${title.toLowerCase()} found`" @row-click="openRecord">
       <template #bulk><BulkTag v-if="isTagSection(stage)" v-model:open="tagOpen" :selection="selection" :section="stage" @done="selection = []" /></template>
       <template #cell-name="{ row }"><span class="flex min-w-0 items-center gap-2" data-testid="name-cell"><span class="flex items-center"><UserChip :name="row.name" /><span class="sr-only">{{ row.name }}</span><span v-if="row.primaryInvestor" class="ml-1.5 rounded-4 border border-outline-green-3 bg-surface-green-1 px-1 text-2xs font-semibold text-ink-green-7">INVESTOR</span></span><TagDots :tags="row.tags" /></span></template>
-      <template #cell-mobile="{ row }"><span class="tabular" :class="row.primaryInvestor && 'text-ink-gray-5'">{{ row.primaryInvestor ? MASK : fmtMobile(row.mobile) }}</span></template>
-      <template #cell-familyId="{ row }"><span class="tabular text-ink-gray-7">{{ row.familyId }}</span></template>
+      <template #cell-mobile="{ row }"><span class="tabular" :class="row.primaryInvestor && 'text-ink-gray-5'">{{ row.primaryInvestor ? MASK : row.mobile ? maskPhoneX(row.mobile) : '-' }}</span></template>
+      <template #cell-clientId="{ row }"><span class="tabular text-ink-gray-7" data-testid="client-id-cell">{{ row.clientId || '–' }}</span></template>
       <template #cell-contact="{ row }">
         <span class="flex min-w-0 items-center gap-2" data-testid="name-cell">
           <span v-if="row.contact" class="flex min-w-0 items-center gap-1.5"><UserChip :name="row.contact" full /><span v-if="row.contactRel" class="shrink-0 text-sm text-ink-gray-5">· {{ row.contactRel }}</span></span>
@@ -209,7 +209,7 @@ const bulkMenu = computed(() => [bcItem, ...tagItem(), ...(!isAdmin() ? [] : isF
           <TagDots :tags="row.tags" />
         </span>
       </template>
-      <template #cell-contactMobile="{ row }"><span class="tabular" :class="!row.contactMobile && 'text-ink-gray-5'">{{ row.contactMobile ? fmtMobile(row.contactMobile) : row.contact ? '-' : 'All converted' }}</span></template>
+      <template #cell-contactMobile="{ row }"><span class="tabular" :class="!row.contactMobile && 'text-ink-gray-5'">{{ row.contactMobile ? maskPhoneX(row.contactMobile) : row.contact ? '-' : 'All converted' }}</span></template>
       <template #cell-remaining="{ row }"><span class="tabular" :class="!row.remaining && 'text-ink-gray-5'" :title="`${row.remaining} of ${row.total} members are not investors yet`">{{ row.remaining }} of {{ row.total }}</span></template>
       <template #cell-convertedOn="{ row }"><span class="text-sm text-ink-gray-7">{{ row.convertedOn ? fmtDate(row.convertedOn) : '-' }}</span></template>
       <template #cell-product="{ row }"><span class="text-ink-gray-7">{{ row.product || '-' }}</span></template>

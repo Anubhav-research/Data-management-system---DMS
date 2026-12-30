@@ -143,7 +143,7 @@ const everyone = computed(() => (visible.value ? activeMembers(list.value.id).le
     <div class="flex flex-wrap items-center gap-3 px-5 pt-3">
       <div class="flex h-7 w-full items-center gap-1.5 rounded bg-surface-gray-2 px-2 sm:w-80">
         <span class="lucide-search size-3.5 shrink-0 text-ink-gray-5" />
-        <input v-model="q" placeholder="Search name, Client ID or mobile number" class="w-full border-0 bg-transparent px-0 text-base placeholder:text-ink-gray-4 focus:ring-0" data-testid="bc-people-search" />
+        <input v-model="q" placeholder="Search name, CID or mobile number" class="w-full border-0 bg-transparent px-0 text-base placeholder:text-ink-gray-4 focus:ring-0" data-testid="bc-people-search" />
       </div>
       <div v-if="sup && owners.length > 1" class="w-full sm:w-56"><PersonSelect v-model="owner" :people="owners" :users="db.users" :all-label="manage ? 'Every client owner' : 'Everyone in my team'" :me-id="db.sessionUserId" aria-label="Client owner" data-testid="bc-people-owner" /></div>
       <span class="text-sm text-ink-gray-5" data-testid="bc-list-count">{{ shownIn }} {{ shownIn === 1 ? 'person' : 'people' }}<template v-if="shownWaiting"> · {{ shownWaiting }} waiting for approval</template></span>

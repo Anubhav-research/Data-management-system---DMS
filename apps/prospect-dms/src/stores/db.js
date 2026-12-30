@@ -3,6 +3,7 @@
 // LAN see the same data. Business rules live in src/services, not here.
 import { defineStore } from 'pinia'
 import { byIdLookup } from '@mh/core-ui/byId.js'
+import { newPid, newGroupId } from '@mh/core-ui/clients/ids.js'
 
 // id -> record, without walking the whole list each time (the big lists hold thousands of records)
 const userLookup = byIdLookup()
@@ -43,6 +44,7 @@ export function freshState() {
     tpCursor: null, // last platform registration seen (self-registration, DECISION-21)
     handoverSeq: 0,
     seq: 1000,
+    grpSeq: 0, pidSeq: 0, demoOccasions: 0, idsVersion: 0, // ID counters and the ID migration version (docs/IDS.md): saved with the data
   }
   return s
 }
@@ -77,8 +79,8 @@ export const useDb = defineStore('db', {
     // One Template Library (docs/TEMPLATES_AND_VARIABLES.md): every template and variable of this website. Built once from the
     // old WhatsApp, email, 1-Many Meet and broadcast templates, keeping their names (services/migrate.js runs it too).
     ensureLibrary(s, { waSeeds: WA_TEMPLATES, emailSeeds: EMAIL_TEMPLATES, bulk: BULK_TEMPLATES, broadcastSeeds: seedBroadcastTemplates('prospect') })
-    // Every person has their own Client ID (product-owner decision 06 Nov 2026). The primary's ID is the record ID.
-    for (const c of s.clients) c.members.forEach((m, i) => { if (i === 0) m.clientId = c.id; else if (!m.clientId) m.clientId = `CRM-LEAD-2026-${String(++s.seq).padStart(5, '0')}` })
+    // IDs (docs/IDS.md, 30 Dec 2026): every person has a Prospect ID (pid) and every record a Group ID (its id). Older
+    // data gets them once from services/migrate.js (core-ui clients/idMigrate.js); new ones come from newPid / newGroupId.
     // Note pins are per user and per screen (D05 §2.7): migrate the old single flags to the creator's pins
     for (const n of s.notes || []) if (!n.pins) n.pins = { home: n.pinnedHome ? [n.createdBy] : [], client: n.pinnedClient ? [n.createdBy] : [] }
     return s
@@ -90,8 +92,10 @@ export const useDb = defineStore('db', {
   },
   actions: {
     nextId(prefix) { this.seq++; return `${prefix}-${this.seq}` },
-    /** System-generated Client ID: never edited, never reused (D03 §2.1). */
-    newClientId() { this.seq++; return `CRM-LEAD-2026-${String(this.seq).padStart(5, '0')}` },
+    /** A new Prospect ID (PID + 7 digits) and Group ID (GRP + 6 digits): made by the system, never edited, never
+     *  reused (core-ui clients/ids.js; the counters pidSeq / grpSeq are saved with the data). */
+    newPid() { return newPid(this) },
+    newGroupId() { return newGroupId(this) },
     /** Saving is automatic (sync.js); kept so older call sites still work. */
     persist() {},
     /** Reset this website's database to its seed (the server empties it; the first browser to load writes the seed). */

@@ -98,7 +98,7 @@ function junkLogEntry(c, action, from, comment = '') {
  *  column (GEN-010: enough to rebuild the record). Amounts are plain numbers so they add up in Excel. */
 export function junkLogCsv() {
   const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`
-  const head = ['Date & Time', 'Action', 'Done By', 'Client ID', 'Name', 'Mobile No.', 'City & State', 'AUM (₹)', 'Last Investment Date',
+  const head = ['Date & Time', 'Action', 'Done By', 'CID', 'Name', 'Mobile No.', 'City & State', 'AUM (₹)', 'Last Investment Date',
     'Last Investment Product', 'Last Investment Amount (₹)', 'Previous IS', 'Data Code', 'Reason / Comment', 'Full Record (JSON)']
   const rows = [...db().junkLog].sort((a, b) => b.at - a.at).map((e) => {
     let c = {}; try { c = JSON.parse(e.record || '{}') } catch { /* keep the readable columns empty */ }

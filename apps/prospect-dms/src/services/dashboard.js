@@ -21,7 +21,7 @@ import { investorFacts } from './dashboardInvestor'
 import { weekHeat } from '@mh/core-ui/dash/cards.js'
 import { outcomeText } from '@mh/core-ui/meet/labels.js'
 import { meetingTodo } from './meetings' // docs/MEETINGS_V3_REPORT.md
-import { birthdaysToday, istToday } from '@mh/core-ui/dash/occasions.js'
+import { birthdaysToday, istToday, MONTH_NAMES } from '@mh/core-ui/dash/occasions.js'
 
 // While the dashboard is worked out it reads the plain data (fast with thousands of records); see core-ui dash/data.js
 const { db, run } = plainStore(useDb)
@@ -76,8 +76,15 @@ const dEvents = (l, t) => R.drill('/events', 'Events', l, t)
 const dTasks = (l, t) => R.drill('/tasks', 'Tasks', l, t)
 const dWa = (l, t) => R.drill('/whatsapp-logs', 'WhatsApp Logs', l, t)
 const dEm = (l, t) => R.drill('/email-logs', 'Email Logs', l, t)
-/** Today's birthdays (pages/Occasions.vue), for the people in view: one person = one line. */
-const dOccasions = (kind, users) => (l, t) => [{ label: t, count: new Set(l).size, to: { path: '/occasions', query: { kind, ...(users.length !== visibleUserIds().length ? { users: users.join(',') } : {}) } } }]
+/** Birthdays today (product owner, 30 Dec 2026): one link per list that has someone today (Prospects, Leads, Investor
+ *  Family / Investors), counting people; each opens that list showing only those records. */
+const dBirthdays = (keys, l) => {
+  const by = {}
+  for (const k of keys) { const id = String(k).split(':')[0]; const st = db().clientById(id)?.stage; if (!STAGE_ROUTE[st] || st === 'Junk') continue; (by[st] ||= { n: 0, ids: [] }); by[st].n++; by[st].ids.push(id) }
+  const order = ['Prospect', 'Lead', 'Investor Family', 'Investor', 'Unassigned']
+  const name = { Prospect: 'Prospects', Lead: 'Leads', Investor: 'Investors', Unassigned: 'Unassigned Investors' }
+  return Object.entries(by).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([st, x]) => ({ label: name[st] || st, count: x.n, to: R.listTo(STAGE_ROUTE[st], x.ids, l) }))
+}
 /** WhatsApp and email messages together: one link per log. */
 /** Records can sit in different lists (Prospects, Leads ...): one link per list. Pool and Junk lists are Admin only;
  *  records a person may not open are named in the menu, so the total always adds up. */
@@ -308,7 +315,7 @@ function todo(users, X) {
   const tasks = s.tasks.filter((t) => users.includes(t.assignedTo) && openTask(t))
   const pending = s.pendingLog && s.pendingLog.madeBy === s.sessionUserId && users.includes(s.sessionUserId) ? s.pendingLog : null
   // the Investor DMS list each row opens (named like Prospect DMS's own lists in the menu)
-  const I_LIST = { fuToday: 'Events', fuOverdue: 'Events', missed: 'Call Logs', tasks: 'Tasks', dealsToday: 'Deals', dealsUpdate: 'Deals', running: 'Investors', near: 'Investors', birthdays: 'Birthdays today', anniversaries: 'Investor anniversaries today' }
+  const I_LIST = { fuToday: 'Events', fuOverdue: 'Events', missed: 'Call Logs', tasks: 'Tasks', dealsToday: 'Deals', dealsUpdate: 'Deals', running: 'Investors', near: 'Investors', birthdays: 'Investors', anniversaries: 'Investors' }
   // Relationships (product owner, 29 Dec 2026): who to wish today. Prospects, Leads and Investor Family records of the
   // people in view (not Pool, Junk or Unassigned). Investor anniversaries are Investor DMS's alone (DECISION-FT-01).
   const fams = s.clients.filter((c) => ['Prospect', 'Lead', 'Investor Family'].includes(c.stage) && mine(c))
@@ -325,8 +332,8 @@ function todo(users, X) {
     a('fuOverdue', 'lucide-phone-missed', 'Follow-ups overdue', 'Time passed, no call since', ids(overdueFollowups(users)), dEvents, I.n('fuOverdue')),
     a('missed', 'lucide-phone-incoming', 'Missed calls to return', 'They called in the last 14 days', ids(notBack), dCalls, I.n('missed')),
     a('tasks', 'lucide-list-todo', 'Tasks due or overdue', 'Due today, or past due (last 60 days)', ids(tasks.filter((t) => t.due && t.due < d0 + DAY && t.due > now - 60 * DAY)), dTasks, I.n('tasksDue')),
-    a('birthdays', 'lucide-cake', 'Birthdays today', 'Wish them today', bdays, dOccasions('birthdays', users), I.n('birthdays')),
-    a('anniversaries', 'lucide-party-popper', 'Investor anniversaries today', 'First investment with us on this day', [], null, I.n('anniversaries')),
+    a('birthdays', 'lucide-cake', 'Birthdays today', 'Wish them today', bdays, dBirthdays, I.n('birthdays')),
+    a('anniversaries', 'lucide-party-popper', 'Investor anniversaries this month', `First investment with us in ${MONTH_NAMES[istToday(now).m - 1]}`, [], null, I.n('anniversaries')),
     a('dealsToday', 'lucide-handshake', 'Deals today', 'Investment meetings planned for today', [], null, I.n('dealsToday')),
     a('backToPool', 'lucide-hourglass', 'About to go back to Pool', 'Prospects and Leads: 7 days or less on a timer', back, dClients, null, 'amber'),
     a('running', 'lucide-timer', 'Prospect Investors running out', '7 days or less left to invest', [], null, I.n('runningOut'), 'amber'),

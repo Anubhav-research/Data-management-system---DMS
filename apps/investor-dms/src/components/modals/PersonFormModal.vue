@@ -90,7 +90,7 @@ function send() {
   try {
     if (props.mode === 'prospect') {
       assertRoom(f.value.assignedTo) // 1500 checked at submission (D02 §4.11)
-      const id = `CRM-LEAD-2026-${String(++db.seq).padStart(5, '0')}`
+      const id = db.newRecordKey() // internal only: Investor DMS makes no ID (docs/IDS.md)
       const client = { id, stage: 'Prospect', members: [person()], assignedTo: f.value.assignedTo, poolState: null, batchOf: null, sourceIs: null, dataCode: null, takeoverDate: null, lastCallAt: null, callStatus: null, invStatus: null, counters: { notConnected: 0, notInterested: 0, releases: 0, poolCalls: 0 }, source: 'Manual', importDate: Date.now(), ownershipHistory: [], documents: [], createdAt: Date.now(), totalCalls: 0 }
       const req = submitRequest({ category: 'New Prospect', payload: { client } })
       toast.success(req.status === 'Approved' ? 'Prospect created' : 'Sent for approval. The Prospect is created after final approval.')
@@ -159,7 +159,7 @@ const addRow = (k, row, max) => { if (!max || f.value[k].length < max) f.value[k
         </section>
         <div class="flex flex-wrap items-start gap-4">
           <div class="w-72" data-testid="pf-ref">
-            <FormControl v-model="refId" label="Referred by" placeholder="Client ID" autocomplete="off" spellcheck="false" :error="errors.referredBy" data-testid="pf-ref-input" @update:model-value="errors.referredBy = ''" />
+            <FormControl v-model="refId" label="Referred by" placeholder="Prospect ID or CID" autocomplete="off" spellcheck="false" :error="errors.referredBy" data-testid="pf-ref-input" @update:model-value="errors.referredBy = ''" />
             <p v-if="refView && !errors.referredBy" class="mt-1 text-xs text-ink-gray-5" data-testid="pf-ref-who">{{ refView.visible ? refView.name : 'Not one of your clients' }}</p>
           </div>
           <div v-if="mode === 'prospect'" class="ml-auto w-72">

@@ -206,7 +206,7 @@ function applyRequest(req) {
   }
   if (req.category === 'Group Member' && req.payload.op === 'add') {
     const n = c.members.length
-    c.members.push({ ...req.payload.member, key: 'm' + Date.now(), label: `Group Member-${n}`, clientId: db().newClientId() })
+    c.members.push({ ...req.payload.member, key: 'm' + Date.now(), label: `Group Member-${n}` }) // no ID made here: the person's ID is their CID (docs/IDS.md)
     return
   }
   if (req.category === 'Group Member' && req.payload.op === 'remove') return applyRemoval(c, req.payload)
@@ -238,9 +238,10 @@ function applyRemoval(c, p) {
   c.members = c.members.filter((m) => !p.memberKeys.includes(m.key))
   for (const g of groups) {
     const members = g.members.map((m, i) => ({ ...m, key: i === 0 ? 'p' : 'm' + i, relationship: i === 0 ? 'Primary' : m.relationship }))
-    // The person who becomes primary keeps their own Client ID, which becomes the new record ID
-    const nc = JSON.parse(JSON.stringify({ ...c, members, id: members[0].clientId || db().newClientId(), ownershipHistory: [], documents: [] }))
-    nc.members[0].clientId = nc.id
+    // keyed on the new primary's CID (docs/IDS.md); without one (should never happen) an internal key, and the record warns
+    const cid = members[0].cid && !db().clientById(members[0].cid) ? members[0].cid : null
+    const nc = JSON.parse(JSON.stringify({ ...c, members, id: cid || db().newRecordKey(), cid: cid || null, ownershipHistory: [], documents: [] }))
+    delete nc.legacyIds
     nc.counters = { notConnected: 0, notInterested: 0, releases: 0, poolCalls: 0 }
     db().clients.unshift(nc)
     if (g.dest === 'Stay') { nc.stage = stayStage; nc.takeoverDate = now(); nc.lastCallAt = now() }

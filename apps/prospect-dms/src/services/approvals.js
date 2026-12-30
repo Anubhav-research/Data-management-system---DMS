@@ -5,7 +5,6 @@ import { now } from '@/utils/format'
 import { approvalChain } from './access'
 import { notify } from './notify'
 import { RuleError, assertRoom, clientName, fullName, releaseToPool } from './lifecycle'
-import { newFamilyId } from './family'
 
 /** DECISION-17 (default, confirm): from an Investor Family, "Release to Pool" only for non-family relationships. */
 export const NON_FAMILY_RELATIONSHIPS = ['Reference', 'Other', 'Others']
@@ -210,7 +209,7 @@ function applyRequest(req) {
   }
   if (req.category === 'Group Member' && req.payload.op === 'add') {
     const n = c.members.length
-    c.members.push({ ...req.payload.member, key: 'm' + Date.now(), label: `Group Member-${n}`, clientId: db().newClientId() })
+    c.members.push({ ...req.payload.member, key: 'm' + Date.now(), label: `Group Member-${n}`, pid: db().newPid() }) // a new person: a new Prospect ID, the Group ID stays
     return
   }
   if (req.category === 'Group Member' && req.payload.op === 'remove') return applyRemoval(c, req.payload)
@@ -244,11 +243,12 @@ function applyRemoval(c, p) {
   c.members = c.members.filter((m) => !p.memberKeys.includes(m.key))
   for (const g of groups) {
     const members = g.members.map((m, i) => ({ ...m, key: i === 0 ? 'p' : 'm' + i, relationship: i === 0 ? 'Primary' : m.relationship }))
-    // The person who becomes primary keeps their own Client ID, which becomes the new record ID
-    const nc = JSON.parse(JSON.stringify({ ...c, members, id: members[0].clientId || db().newClientId(), ownershipHistory: [], documents: [] }))
-    // the removed people form a new family with a new Family ID; nothing of the investor family's status is copied
-    nc.familyId = newFamilyId(); delete nc.convertedAt; delete nc.convertedFromStage; delete nc.platformFamilyId; delete nc.investorActive; delete nc.selfRegistration; delete nc.familyReminderAt
-    nc.members[0].clientId = nc.id
+    // docs/IDS.md: the people keep their Prospect IDs; the new record gets a new Group ID (also the bridge's familyId).
+    // Nothing of the investor family's status is copied; old aliases stay with the record they came from.
+    const grp = db().newGroupId()
+    const nc = JSON.parse(JSON.stringify({ ...c, members, id: grp, groupId: grp, ownershipHistory: [], documents: [] }))
+    for (const m of nc.members) if (!m.pid) m.pid = db().newPid()
+    nc.familyId = grp; delete nc.legacyIds; delete nc.convertedAt; delete nc.convertedFromStage; delete nc.platformFamilyId; delete nc.investorActive; delete nc.selfRegistration; delete nc.familyReminderAt
     nc.counters = { notConnected: 0, notInterested: 0, releases: 0, poolCalls: 0 }
     db().clients.unshift(nc)
     if (g.dest === 'Stay') { nc.stage = stayStage; nc.takeoverDate = now(); nc.lastCallAt = now() }

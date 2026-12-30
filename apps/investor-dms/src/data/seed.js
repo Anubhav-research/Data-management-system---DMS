@@ -6,7 +6,7 @@ import { DEMO_JOINED_ON } from '@mh/core-ui/dash/rules.js'
 import { DAY, now } from '@/utils/format'
 import { CITIES, LANGUAGES, DEFAULT_SWITCHES, PRODUCT_INTEREST } from './masters'
 import { workEmail } from '@mh/core-ui/meet/settings.js'
-import { sameDayYearsAgo, sameDayYearsAgoAt } from '@mh/core-ui/dash/occasions.js'
+import { sameDayYearsAgo, sameDayYearsAgoAt, dayThisMonthYearsAgoAt, anniversaryThisMonth, istToday } from '@mh/core-ui/dash/occasions.js'
 
 /**
  * The first investment with Money Honey (firstInvDate) of a migrated investor: on the Transaction Platform it is the
@@ -152,6 +152,10 @@ export function seedClients() {
   // Focus today demo (29 Dec 2026): one Investor anniversary today (1 year) besides the fixed families below
   const yr1 = list.find((c) => c.stage === 'Investor' && c.assignedTo === 'u_is1' && c.invStatus === 'Active' && c.lastInvDate > now() - 300 * DAY)
   if (yr1) yr1.firstInvDate = sameDayYearsAgoAt(1)
+  // ...and two more this month (30 Dec 2026: the row counts the month): one already gone, one to come
+  const t = istToday(); const more = list.filter((c) => c.stage === 'Investor' && c !== yr1 && !anniversaryThisMonth(c, t)).slice(0, 2)
+  if (more[0]) more[0].firstInvDate = dayThisMonthYearsAgoAt(2, t.d - 8)
+  if (more[1]) more[1].firstInvDate = dayThisMonthYearsAgoAt(10, t.d + 1)
   return list
 }
 
@@ -181,17 +185,17 @@ function demoInvestors() {
   vijay.date_of_birth = vijay.extra.date_of_birth = sameDayYearsAgo(46)
   return [
     fixedGroup('CID60901', 'FAM-00901', 'Investor', fixedInvestor('Deepak', 'Shah', { gender: 'Male', language: 'Gujarati', pan: 'DPKPS9011D', mobile: '9876505001', cid: 'CID60901', product: ['pi_fd'] }),
-      { assignedTo: 'u_is1', sourceIs: 'u_is1', dataCode: 'INS500001', invStatus: 'Inactive', lastInvDate: at18, invClockStart: at18, lastInvProduct: 'FD', lastInvAmount: 100000, aum: 300000, platformFamilyId: 'PF-20901', handoverIds: ['HND-20250512-0001'],
+      { assignedTo: 'u_is1', sourceIs: 'u_is1', dataCode: 'INS500001', invStatus: 'Inactive', lastInvDate: at18, invClockStart: at18, lastInvProduct: 'FD', lastInvAmount: 100000, aum: 300000, platformFamilyId: '20901', handoverIds: ['HND-20250512-0001'],
         ownershipHistory: [{ userId: 'u_is1', dataCode: 'INS500001', from: ago(549), to: null }] }),
     fixedGroup('CID60902', 'FAM-00902', 'Investor', lakshmi,
-      { assignedTo: 'u_is2', sourceIs: 'u_is2', dataCode: 'INS500038', invStatus: 'Active', firstInvDate: sameDayYearsAgoAt(5), lastInvDate: ago(40), invClockStart: ago(40), lastInvProduct: 'MF Equity', lastInvAmount: 200000, aum: 900000, platformFamilyId: 'PF-20902', handoverIds: ['HND-20260315-0002'],
+      { assignedTo: 'u_is2', sourceIs: 'u_is2', dataCode: 'INS500038', invStatus: 'Active', firstInvDate: sameDayYearsAgoAt(5), lastInvDate: ago(40), invClockStart: ago(40), lastInvProduct: 'MF Equity', lastInvAmount: 200000, aum: 900000, platformFamilyId: '20902', handoverIds: ['HND-20260315-0002'],
         ownershipHistory: [{ userId: 'u_is2', dataCode: 'INS500038', from: ago(242), to: null }] }),
     // Duplicate-investor case (TS-16): migrated earlier; Prospect DMS still has him as a Prospect
     fixedGroup('CID60070', 'FAM-M90001', 'Investor', vijay,
-      { assignedTo: 'u_is1', sourceIs: 'u_is1', dataCode: 'INS500010', invStatus: 'Active', firstInvDate: sameDayYearsAgoAt(3), lastInvDate: ago(30), invClockStart: ago(30), lastInvProduct: 'MF Debt', lastInvAmount: 75000, aum: 75000, platformFamilyId: 'PF-30070',
+      { assignedTo: 'u_is1', sourceIs: 'u_is1', dataCode: 'INS500010', invStatus: 'Active', firstInvDate: sameDayYearsAgoAt(3), lastInvDate: ago(30), invClockStart: ago(30), lastInvProduct: 'MF Debt', lastInvAmount: 75000, aum: 75000, platformFamilyId: '30070',
         ownershipHistory: [{ userId: 'u_is1', dataCode: 'INS500010', from: ago(400), to: null }] }),
     fixedGroup('CID60903', 'FAM-00903', 'Unassigned', fixedInvestor('Harish', 'Bose', { gender: 'Male', language: 'Bengali', pan: 'HRSPB9033H', mobile: '9876507001', cid: 'CID60903' }),
-      { sourceIs: 'u_is4', prevDataCode: 'INS500031', invStatus: 'Inactive', lastInvDate: ago(560), lastInvProduct: 'MF Debt', lastInvAmount: 50000, aum: 150000, unassignedSince: ago(14), platformFamilyId: 'PF-20903', handoverIds: ['HND-20241104-0003'] }),
+      { sourceIs: 'u_is4', prevDataCode: 'INS500031', invStatus: 'Inactive', lastInvDate: ago(560), lastInvProduct: 'MF Debt', lastInvAmount: 50000, aum: 150000, unassignedSince: ago(14), platformFamilyId: '20903', handoverIds: ['HND-20241104-0003'] }),
   ]
 }
 

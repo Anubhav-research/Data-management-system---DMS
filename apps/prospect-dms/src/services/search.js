@@ -5,6 +5,7 @@ import { computed } from 'vue'
 import { useDb } from '@/stores/db'
 import { buildSearchIndex, searchIndex, cleanMobileQuery } from '@mh/core-ui/clients/search.js'
 import { maskPhoneX } from '@mh/core-ui/format.js'
+import { cidOf, cleanId } from '@mh/core-ui/clients/ids.js'
 import { canAccessPath, isAdmin, isSupervisor, visibleUserIds } from '@/services/access'
 import { fullName } from '@/services/lifecycle'
 import { myTagIndex, tagsOf } from '@/services/tags'
@@ -60,6 +61,8 @@ export function searchClients(query, { limit = Infinity } = {}) {
 /** The record IDs a search finds in one section (a list landed on from "Show all"). */
 export function searchIdsIn(query, stage) { return searchClients(query).filter((h) => h.section === stage).map((h) => h.clientId) }
 
+const familyNoOf = (c) => String(c.platformFamilyId || c.members.map((m) => m.platformFamilyId || m.investor?.platformFamilyId).find(Boolean) || '').replace(/^PF-/, '')
+
 /** What a result row shows. Nothing here goes beyond what the record's own list would show this user. */
 function rowOf({ hit }, query, tagIndex) {
   const db = useDb(); const c = hit.client; const m = hit.member; const primary = c.members[0]
@@ -72,8 +75,14 @@ function rowOf({ hit }, query, tagIndex) {
   return {
     key: `${c.id}:${m.key}`, clientId: c.id, memberKey: m.key, primary: m === primary, matchedOn: hit.matchedOn,
     name: fullName(m), relation: m === primary ? 'Primary' : m.relationship || 'Member', investor: limited,
-    familyName: fullName(primary), familyId: c.familyId || '',
-    personId: limited ? '' : m.clientId || (m === primary ? c.id : ''),
+    familyName: fullName(primary),
+    // IDs (docs/IDS.md): Prospect DMS shows the Group ID (and the platform Family ID once known) and the person's
+    // Client ID (PID); Investor DMS shows the Family ID and the person's CID. An old ID shows only as "Old ID".
+    groupWord: SITE.key === 'prospect' ? 'Group' : 'Family',
+    groupIdText: SITE.key === 'prospect' ? [c.id, familyNoOf(c) && `Family ${familyNoOf(c)}`].filter(Boolean).join(' · ') : familyNoOf(c) ? `Family ID ${familyNoOf(c)}` : '',
+    personLabel: SITE.key === 'prospect' ? 'Client ID' : 'CID',
+    personId: limited ? '' : SITE.key === 'prospect' ? m.pid || '' : m.cid || (m === primary ? cidOf(c) : ''),
+    oldId: hit.matchedOn === 'oldId' ? [m.legacyId, ...(m === primary ? c.legacyIds || [] : [])].filter(Boolean).find((x) => cleanId(x).includes(cleanId(query))) || '' : '',
     referredBy: hit.matchedOn === 'referredBy' ? m.referredBy?.clientId || '' : '',
     mobile: mobile ? maskPhoneX(mobile) : '',
     owner: isSupervisor() && c.assignedTo ? db.userById(c.assignedTo)?.name || '' : '',

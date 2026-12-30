@@ -2,6 +2,7 @@
 // Unassigned Investors (Admin only; UN-001..006, D02 §6, D06 §5; Fig 21931 / 22176 / 22202).
 // Entry is system-only (UN-002). Admin assigns to an IS + destination Data Code (INV-009: fresh 12 months /
 // fresh 90 days). Receiving IS gets N-14 "Bonus Investors".
+import { cidOf, NO_CID } from '@mh/core-ui/clients/ids.js'
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Dialog, Button, FormControl, toast } from 'frappe-ui'
@@ -11,7 +12,7 @@ import { PRODUCT_INTEREST, productWords } from '@/data/masters'
 import { clientName, primaryMobile, cityState, assignUnassigned, adminJunk } from '@/services/lifecycle'
 import { investmentSignals, shownInLists, signalMatch, signalQuick, SIGNAL_FIELDS, ADVISORS_FIELD } from '@/services/investorSignals'
 import JunkDialog from '@/components/modals/JunkDialog.vue'
-import { inrShort, fmtDate, fmtMobile, DAY } from '@/utils/format'
+import { inrShort, fmtDate, fmtMobile, maskPhoneX, DAY } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import ListToolbar from '@/components/ListToolbar.vue'
 import SilentFilterBar from '@/components/SilentFilterBar.vue'
@@ -25,7 +26,7 @@ const db = useDb(); const router = useRouter()
 // Same style as Junk (product owner, 14 Nov 2026): the Admin decides whom to assign by value (AUM, total invested,
 // how much is still invested), recency (last investment) and effort so far (advisors tried, calls).
 const source = () => db.clients.filter((c) => c.stage === 'Unassigned' && shownInLists(c)).map((c) => ({
-  id: c.id, cid: c.cid, name: clientName(c), mobile: primaryMobile(c),
+  id: c.id, cid: cidOf(c) || NO_CID, name: clientName(c), mobile: primaryMobile(c),
   language: c.members[0].language || '-', product: productWords(c.members[0]), productKeys: c.members[0].product || [],
   invStatus: c.invStatus, sourceIs: c.sourceIs, sourceName: db.userById(c.sourceIs)?.name, ...investmentSignals(c),
   totalCalls: c.totalCalls || 0, lastCallAt: c.lastCallAt || null,
@@ -55,7 +56,7 @@ const quick = computed(() => {
   ]
 })
 const columns = [
-  { key: 'cid', label: 'Client ID' }, { key: 'name', label: 'Client Name', width: '170px' },
+  { key: 'cid', label: 'CID' }, { key: 'name', label: 'Client Name', width: '170px' },
   { key: 'mobile', label: 'Mobile Number' }, { key: 'language', label: 'Language' }, { key: 'invStatus', label: 'Inv Status' },
   { key: 'aum', label: 'AUM', align: 'right' },
   { key: 'lastInvAmount', label: 'Last Investment', width: '200px' }, { key: 'advisorsTried', label: 'Past IS', align: 'right' },
@@ -64,7 +65,7 @@ const columns = [
 // Filter and Sort: every part of a column is a field of its own (Calls / Last Called; Last Investment).
 // No Data Code: an Unassigned investor is not in any Data Code (product owner, 17 Nov 2026).
 const filterFields = [
-  { key: 'cid', label: 'Client ID' }, { key: 'name', label: 'Client Name' }, { key: 'mobile', label: 'Mobile Number' },
+  { key: 'cid', label: 'CID' }, { key: 'name', label: 'Client Name' }, { key: 'mobile', label: 'Mobile Number' },
   { key: 'language', label: 'Language' }, { key: 'cityState', label: 'City & State' }, { key: 'invStatus', label: 'Inv Status' }, ...SIGNAL_FIELDS, ADVISORS_FIELD,
   { key: 'sourceName', label: 'Source IS' }, { key: 'totalCalls', label: 'Total Calls' }, { key: 'lastCallAt', label: 'Last Called Date' }, { key: 'days', label: 'Days Unassigned' },
 ]
@@ -98,7 +99,7 @@ function doAssign() {
     <PageHeader :crumbs="[{ label: 'Unassigned Investors', to: '/unassigned' }, { label: 'List', chevron: true }]" />
     <JunkDialog v-model:open="junkOpen" :count="selection.length" @confirm="doJunk" />
     <ListToolbar v-model:search="search" v-model:quick-values="quickValues" v-model:advanced="advanced" v-model:sort="sort"
-      placeholder="Client ID/Name/Mobile" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="refresh" />
+      placeholder="CID / Name / Mobile" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="refresh" />
     <SilentFilterBar v-if="silentIds" :count="rows.length" @clear="clearSilent" />
     <DataTable :bulk-options="[{ label: 'Assign to', icon: 'lucide-user-plus', onClick: openAssign }, { label: 'Junk', icon: 'lucide-trash-2', onClick: () => (junkOpen = true) }]" v-model:selection="selection" :columns="columns" :rows="rows" :loading="loading" selectable
       empty-text="No unassigned investors" empty-hint="Investors arrive here only through the system timers (UN-002)." @row-click="openRecord">
@@ -106,7 +107,7 @@ function doAssign() {
         <span class="tabular text-ink-gray-7">{{ row.cid || '-' }}</span>
       </template>
       <template #cell-name="{ row }"><UserChip :name="row.name" full /></template>
-      <template #cell-mobile="{ row }"><span class="tabular">{{ fmtMobile(row.mobile) }}</span></template>
+      <template #cell-mobile="{ row }"><span class="tabular">{{ row.mobile ? maskPhoneX(row.mobile) : '-' }}</span></template>
       <template #cell-invStatus="{ row }"><StatusDot :label="row.invStatus" :theme="row.invStatus === 'Prospect' ? 'blue' : 'gray'" hollow /></template>
       <template #cell-aum="{ row }"><AumCell :row="row" /></template>
       <template #cell-lastInvAmount="{ row }"><LastInvestmentCell :row="row" /></template>

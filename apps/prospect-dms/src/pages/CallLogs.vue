@@ -7,6 +7,7 @@ import { outcomeText } from '@mh/core-ui/meet/labels.js'
 // picks them (product owner, 25 Dec 2026; CALL_BANDS in core-ui format.js).
 import { ref, computed } from 'vue'
 import { Badge } from 'frappe-ui'
+import { pidOfLog } from '@mh/core-ui/clients/ids.js'
 import { useDb } from '@/stores/db'
 import { useList } from '@/composables/useList'
 import { NOT_CONNECTED_REASONS } from '@/data/masters'
@@ -28,7 +29,7 @@ const source = () => {
     .filter((l) => isAdmin() || ids.includes(l.madeBy))
     .map((l) => {
       const c = db.clientById(l.clientId)
-      return { id: l.id, l, clientId: l.clientId, cid: c?.id || '-', clientName: l.clientName || (c ? clientName(c) : 'Unknown'),
+      return { id: l.id, l, clientId: l.clientId, cid: (c && pidOfLog(c, { mobile: l.mobile })) || '-', clientName: l.clientName || (c ? clientName(c) : 'Unknown'),
         number: maskPhoneX(l.mobile), rawMobile: l.mobile, stage: l.stageAtCall, direction: l.direction, status: l.status,
         subStatus: outcomeText(l.subStatus), duration: l.duration, at: l.at, madeBy: l.madeBy, madeByName: db.userById(l.madeBy)?.name }
     })

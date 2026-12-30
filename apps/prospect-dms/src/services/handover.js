@@ -91,7 +91,8 @@ export function buildPayload(c, verifiedRows, investorPrimaryKey, handoverId, co
     // family primary is known and is sent as it is (a daughter stays Daughter, not Primary)
     const relationship = c.members[0].investor ? m.relationship || '' : r.key === investorPrimaryKey ? 'Primary' : famPrimaryIsInvestorPrimary ? m.relationship : '[to be confirmed]'
     return {
-      personRef: ref(r.key), firstName: m.first_name, middleName: m.middle_name || '', lastName: m.last_name,
+      // pid: contract 1.2.0 (docs/IDS.md: people are linked PID <-> CID)
+      personRef: ref(r.key), pid: m.pid || null, firstName: m.first_name, middleName: m.middle_name || '', lastName: m.last_name,
       gender: m.gender || null, dateOfBirth: val(m, 'date_of_birth'), language: m.language || null, nationality: val(m, 'nationality'),
       relationship, pan: r.tp.pan, cid: r.tp.cid, platformFamilyId: r.tp.platformFamilyId,
       mobiles: (m.contacts || []).filter((x) => x.mobile && !x.pendingAdd).map((x) => ({ type: x.type, mobile: x.mobile, isWhatsapp: !!x.is_whatsapp })),
@@ -101,7 +102,7 @@ export function buildPayload(c, verifiedRows, investorPrimaryKey, handoverId, co
     }
   })
   return {
-    handoverId, idempotencyKey: handoverId, contractVersion, createdAt: istIso(), familyId: c.familyId,
+    handoverId, idempotencyKey: handoverId, contractVersion, createdAt: istIso(), familyId: c.groupId || c.familyId, // the bridge's familyId holds the Group ID (DECISION-ID-02)
     convertingAdvisorMhfId: owner?.mhf_id || null, convertingAdvisorName: owner?.name || null,
     // contract 1.1.0: where the record came from (its import source, or Manual), for Admin's Sources view in Investor DMS
     sourceName: c.source || 'Manual',

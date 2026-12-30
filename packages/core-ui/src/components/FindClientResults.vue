@@ -61,11 +61,12 @@ const KEYS = [{ keys: ['↑', '↓'], does: 'to move' }, { keys: ['Enter'], does
                 <span v-if="o.row.investor" class="shrink-0 rounded-4 border border-outline-green-3 bg-surface-green-1 px-1 text-2xs font-semibold text-ink-green-7" data-testid="find-row-investor">INVESTOR</span>
               </div>
               <div class="flex min-w-0 items-center gap-1.5 text-sm leading-5 text-ink-gray-5" data-testid="find-row-family">
-                <span class="min-w-0 truncate" :title="`Family of ${o.row.familyName}`">Family of {{ o.row.familyName }}</span>
-                <span v-if="o.row.familyId" class="shrink-0 tabular">· <template v-for="(p, k) in markParts(o.row.familyId, query, o.row.matchedOn === 'familyId' ? 'familyId' : '')" :key="k"><b v-if="p.hit" class="font-semibold text-ink-gray-8">{{ p.text }}</b><template v-else>{{ p.text }}</template></template></span>
+                <span class="min-w-0 truncate" :title="`${o.row.groupWord} of ${o.row.familyName}`">{{ o.row.groupWord }} of {{ o.row.familyName }}</span>
+                <span v-if="o.row.groupIdText" class="shrink-0 tabular" data-testid="find-row-group">· <b v-if="o.row.matchedOn === 'familyNo'" class="font-semibold text-ink-gray-8">{{ o.row.groupIdText }}</b><template v-else><template v-for="(p, k) in markParts(o.row.groupIdText, query, o.row.matchedOn === 'groupId' ? 'groupId' : '')" :key="k"><b v-if="p.hit" class="font-semibold text-ink-gray-8">{{ p.text }}</b><template v-else>{{ p.text }}</template></template></template></span>
               </div>
               <div v-if="o.row.referredBy" class="text-sm leading-5 text-ink-gray-6" data-testid="find-row-match">Referred by <b class="font-semibold tabular text-ink-gray-8">{{ o.row.referredBy }}</b></div>
-              <div v-else-if="o.row.matchedOn === 'clientId' && o.row.personId" class="text-sm tabular leading-5 text-ink-gray-6" data-testid="find-row-match">Client ID <template v-for="(p, k) in markParts(o.row.personId, query, 'clientId')" :key="k"><b v-if="p.hit" class="font-semibold text-ink-gray-8">{{ p.text }}</b><template v-else>{{ p.text }}</template></template></div>
+              <div v-else-if="o.row.matchedOn === 'oldId' && o.row.oldId" class="text-sm tabular leading-5 text-ink-gray-6" data-testid="find-row-match">Old ID <template v-for="(p, k) in markParts(o.row.oldId, query, 'oldId')" :key="k"><b v-if="p.hit" class="font-semibold text-ink-gray-8">{{ p.text }}</b><template v-else>{{ p.text }}</template></template><span v-if="o.row.personId"> · now {{ o.row.personId }}</span></div>
+              <div v-else-if="o.row.matchedOn === 'clientId' && o.row.personId" class="text-sm tabular leading-5 text-ink-gray-6" data-testid="find-row-match">{{ o.row.personLabel }} <template v-for="(p, k) in markParts(o.row.personId, query, 'clientId')" :key="k"><b v-if="p.hit" class="font-semibold text-ink-gray-8">{{ p.text }}</b><template v-else>{{ p.text }}</template></template></div>
             </div>
             <div class="flex shrink-0 flex-col items-end gap-0.5">
               <Badge :label="o.row.section.pill" :theme="o.row.section.theme" size="sm" data-testid="find-row-section" />

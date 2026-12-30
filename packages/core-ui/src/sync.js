@@ -143,15 +143,25 @@ function renumber(mine, base, theirs) {
   for (const [k, v] of Object.entries(base || {})) if (Array.isArray(v)) for (const r of v) { const i = recId(r); if (i != null) baseIds.add(`${k}|${i}`) }
   for (const [k, v] of Object.entries(theirs || {})) if (Array.isArray(v)) for (const r of v) { const i = recId(r); if (i != null && !baseIds.has(`${k}|${i}`)) theirAdded.add(`${k}|${i}`) }
   let seq = Math.max(Number(mine.seq) || 0, Number(theirs.seq) || 0)
+  // Group IDs and Prospect IDs have their own counters (docs/IDS.md): GRP100046, PID1000235 - never the shared one
+  const ctr = { grpSeq: Math.max(Number(mine.grpSeq) || 0, Number(theirs.grpSeq) || 0), pidSeq: Math.max(Number(mine.pidSeq) || 0, Number(theirs.pidSeq) || 0) }
   for (const [k, v] of Object.entries(mine)) if (Array.isArray(v)) for (const r of v) {
     const i = r && typeof r === 'object' ? r.id : null
     if (typeof i !== 'string' || baseIds.has(`${k}|${i}`) || !theirAdded.has(`${k}|${i}`)) continue
+    if (/^GRP\d{6}$/.test(i)) { map.set(i, `GRP${++ctr.grpSeq}`); continue }
     const m = /^(.*?)(\d+)$/.exec(i); if (!m) continue
-    seq++; map.set(i, `${m[1]}${String(seq).padStart(m[2].length, '0')}`) // EV-1004, CRM-LEAD-2026-01004
+    seq++; map.set(i, `${m[1]}${String(seq).padStart(m[2].length, '0')}`) // EV-1004
   }
-  if (!map.size) return { state: mine, seq }
+  // a person added on both sides with the same new Prospect ID (in two different groups): this side's gets the next one
+  const pidsOf = (st) => new Set((st?.clients || []).flatMap((c) => (c?.members || []).map((x) => x?.pid)).filter(Boolean))
+  const basePids = pidsOf(base); const theirPids = pidsOf(theirs)
+  for (const p of pidsOf(mine)) if (!basePids.has(p) && theirPids.has(p)) {
+    const same = (mine.clients || []).some((c) => (c.members || []).some((x) => x.pid === p) && (theirs.clients || []).some((t) => t.id === c.id && (t.members || []).some((y) => y.pid === p && y.key === (c.members.find((z) => z.pid === p) || {}).key)))
+    if (!same) map.set(p, `PID${++ctr.pidSeq}`)
+  }
+  if (!map.size) return { state: mine, seq, ctr }
   const walk = (x) => (typeof x === 'string' ? (map.get(x) ?? x) : Array.isArray(x) ? x.map(walk) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([a, b]) => [a, walk(b)])) : x)
-  return { state: walk(mine), seq }
+  return { state: walk(mine), seq, ctr }
 }
 /**
  * Background jobs run in every open tab and write a "done" mark (meetJobsDone) or a notification / an automatic message
@@ -166,11 +176,12 @@ function sameJobOnBothSides(base, mine, theirs) {
 }
 export function mergeStates(base, mineIn, theirs) {
   if (sameJobOnBothSides(base, mineIn, theirs)) throw new Error('SAME_JOB')
-  const { state: mine, seq } = renumber(mineIn, base, theirs)
+  const { state: mine, seq, ctr } = renumber(mineIn, base, theirs)
   const out = {}
   for (const k of new Set([...Object.keys(theirs), ...Object.keys(mine)])) {
     const b = base?.[k], m = mine[k], t = theirs[k]
     if (k === 'seq') { out[k] = Math.max(seq, Number(t) || 0); continue }
+    if (k === 'grpSeq' || k === 'pidSeq') { out[k] = Math.max(ctr[k], Number(m) || 0, Number(t) || 0); continue } // counters only go up
     if (!(k in mine)) { if (!(k in (base || {}))) out[k] = t; continue } // removed here (it was there before): stays removed
     if (!(k in theirs)) { if (!same(m, b)) out[k] = m; else if (Array.isArray(m)) out[k] = []; continue } // removed there, and not changed here (a list stays, empty: the website expects it)
     if (listable(m, t) && (b === undefined || listable(b))) {

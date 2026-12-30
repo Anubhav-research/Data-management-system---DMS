@@ -33,7 +33,6 @@ declare module 'vue' {
     DataField: typeof import('./src/components/record/DataField.vue')['default']
     DataTab: typeof import('./src/components/record/DataTab.vue')['default']
     DataTable: typeof import('./src/components/DataTable.vue')['default']
-    DateFilter: typeof import('./src/components/DateFilter.vue')['default']
     DemoClock: typeof import('./src/components/DemoClock.vue')['default']
     DocumentsTab: typeof import('./src/components/record/DocumentsTab.vue')['default']
     EmailsTab: typeof import('./src/components/record/EmailsTab.vue')['default']

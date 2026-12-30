@@ -1,5 +1,5 @@
 // Families in Prospect DMS (split prompt §5.1, §6.4, §6.5, §6.7).
-// - Every record carries a permanent Family ID (FAM-xxxxx), the only identifier shared with Investor DMS.
+// - Every record carries a permanent Group ID (GRP…, docs/IDS.md): its key, and the familyId the bridge shares with Investor DMS.
 // - A converted person is tagged INVESTOR: only the name is visible here; nothing can be done with them.
 // - Every number and PAN of an Investor Family / Unassigned Family member is "do not distribute".
 import { useDb } from '@/stores/db'
@@ -31,12 +31,6 @@ export function fullyConvertedAt(c) {
 /** Product owner, 23 Nov 2026: once Investor DMS has accepted the last member, the family is complete. It leaves the
  *  Investor Family list (the work is done; the family lives in Investor DMS). The record is kept for history and counts. */
 export const isFamilyComplete = (c) => !!fullyConvertedAt(c)
-
-export function newFamilyId() {
-  const s = db()
-  s.familySeq = Math.max(s.familySeq || 0, ...s.clients.map((c) => Number(String(c.familyId || '').replace(/\D/g, '')) || 0)) + 1
-  return `FAM-${String(s.familySeq).padStart(5, '0')}`
-}
 
 /** DECISION-31 (default, confirm): a match is the same PAN, or the same last 10 digits of a mobile. */
 export function normalize(v) {

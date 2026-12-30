@@ -458,7 +458,7 @@ function cancel() { open.value = false; emit('cancel') }
             <p v-if="showAsk" class="text-ink-gray-6" data-testid="ask-tl-line">
               <template v-if="asked">Your Team Leader has been asked to add Admin.</template>
               <template v-else-if="askAdmin">Your Team Leader will be asked to add Admin when you save. <button type="button" class="underline" @click="askAdmin = false">Undo</button></template>
-              <template v-else>Need Admin in this meeting? Ask your Team Leader. <button type="button" class="font-medium text-ink-gray-8 underline" data-testid="ask-tl" @click="askTl">Ask TL</button></template>
+              <template v-else>Need seniors in this meeting? Ask your Team Leader. <button type="button" class="font-medium text-ink-gray-8 underline" data-testid="ask-tl" @click="askTl">Ask TL</button></template>
             </p>
           </div>
         </template>

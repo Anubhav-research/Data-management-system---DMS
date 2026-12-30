@@ -28,7 +28,7 @@ const list = computed(() => {
   return by ? mine.value.filter(by).sort((a, b) => (tab.value === 'upcoming' ? a.start - b.start : b.start - a.start)) : []
 })
 const counts = computed(() => Object.fromEntries(list.value.map((m) => [m.meetId, meetListCounts(m.meetId)])))
-const whoText = (w) => (w?.mode === 'all' ? 'All employees' : w?.mode === 'teams' ? `${w.teams.length} team${w.teams.length === 1 ? '' : 's'}` : `${(w?.people || []).length} people`)
+const whoText = (w) => (w?.mode === 'all' ? 'All IS' : w?.mode === 'teams' ? `${w.teams.length} team${w.teams.length === 1 ? '' : 's'}` : `${(w?.people || []).length} IS`)
 const open = (m, query = {}) => router.push({ path: `/1-many-meets/${m.meetId}`, query })
 const openIds = (m, v, label) => (v?.to ? router.push(v.to) : v?.ids?.length && open(m, { tab: 'people', ids: v.ids.join(','), from: label })) // Interested opens Events → Bulk Meet (V3 §5.4)
 const hasDraft = computed(() => manage.value && !!meetDraft())

@@ -50,7 +50,7 @@
       "mobiles": [
         "9876501001"
       ],
-      "platformFamilyId": "PF-30001",
+      "platformFamilyId": "30001",
       "advisorMhfId": "MHF500007",
       "registeredDaysAgo": 3,
       "selfRegistered": false,
@@ -63,7 +63,7 @@
       "mobiles": [
         "9876501002"
       ],
-      "platformFamilyId": "PF-30001",
+      "platformFamilyId": "30001",
       "advisorMhfId": "MHF500007",
       "registeredDaysAgo": 3,
       "selfRegistered": false,
@@ -76,7 +76,7 @@
       "mobiles": [
         "9876502001"
       ],
-      "platformFamilyId": "PF-30010",
+      "platformFamilyId": "30010",
       "advisorMhfId": "MHF500007",
       "registeredDaysAgo": 6,
       "selfRegistered": false,
@@ -89,7 +89,7 @@
       "mobiles": [
         "9876502002"
       ],
-      "platformFamilyId": "PF-30099",
+      "platformFamilyId": "30099",
       "advisorMhfId": null,
       "registeredDaysAgo": 40,
       "selfRegistered": true,
@@ -102,7 +102,7 @@
       "mobiles": [
         "9876503001"
       ],
-      "platformFamilyId": "PF-30020",
+      "platformFamilyId": "30020",
       "advisorMhfId": "MHF500011",
       "registeredDaysAgo": 90,
       "selfRegistered": false,
@@ -121,7 +121,7 @@
       "mobiles": [
         "9811122233"
       ],
-      "platformFamilyId": "PF-30050",
+      "platformFamilyId": "30050",
       "advisorMhfId": null,
       "registeredDaysAgo": 20,
       "selfRegistered": true,
@@ -134,7 +134,7 @@
       "mobiles": [
         "9876508001"
       ],
-      "platformFamilyId": "PF-30070",
+      "platformFamilyId": "30070",
       "advisorMhfId": "MHF500007",
       "registeredDaysAgo": 400,
       "selfRegistered": false,
@@ -158,7 +158,7 @@
       "name": "Priya Kumar",
       "pan": "LMNOP4567Q",
       "mobile": "9876501003",
-      "platformFamilyId": "PF-30001",
+      "platformFamilyId": "30001",
       "advisorMhfId": "MHF500007",
       "selfRegistered": false
     },
@@ -167,7 +167,7 @@
       "name": "Arjun Reddy",
       "pan": "ARJPR5555R",
       "mobile": "9876504001",
-      "platformFamilyId": "PF-30040",
+      "platformFamilyId": "30040",
       "advisorMhfId": null,
       "selfRegistered": true
     }
