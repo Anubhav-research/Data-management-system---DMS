@@ -31,6 +31,9 @@ const canCall = computed(() => !props.readonly && ['Pool', 'Prospect', 'Lead', '
 const pInv = computed(() => !!p.value.investor)
 const book = computed(() => phoneBook(c.value))
 const showPool = computed(() => c.value.stage === 'Pool')
+// a person's Prospect ID, and the CID they got on the Transaction Platform once converted: "PID1000234 → CID600432"
+const idLine = (m) => [m.pid || '–', m.investor?.cid].filter(Boolean).join(' → ')
+const familyNo = computed(() => c.value.platformFamilyId || c.value.members.find((m) => m.investor?.platformFamilyId)?.investor.platformFamilyId || '')
 function dial(mobile, name, close) {
   close?.()
   try { startCall(c.value, mobile, name) } catch (e) { toast.error(e.message) }
@@ -55,7 +58,11 @@ function memberMenu(m) {
 </script>
 <template>
   <aside class="dms-scroll hidden w-[310px] shrink-0 overflow-y-auto border-l bg-surface-base md:block">
-    <div class="flex h-[46px] items-center border-b px-5 text-base font-medium text-ink-gray-8 tabular" title="Family ID" data-testid="panel-family-id">{{ c.familyId || c.id }}</div>
+    <!-- IDs (docs/IDS.md): the Group ID; the platform's Family ID once the group has investors -->
+    <div class="flex h-[46px] items-center gap-2 border-b px-5" data-testid="panel-family-id">
+      <span class="text-xs text-ink-gray-5">Group ID</span><span class="text-base font-medium text-ink-gray-8 tabular" data-testid="panel-group-id">{{ c.id }}</span>
+      <span v-if="familyNo" class="ml-auto rounded-4 bg-surface-green-1 px-1.5 py-0.5 text-xs text-ink-green-7 tabular" title="Family ID on the Transaction Platform" data-testid="panel-platform-family">Family {{ familyNo }}</span>
+    </div>
     <div class="flex gap-3 border-b px-5 py-4">
       <div class="flex size-12 shrink-0 items-center justify-center rounded-6 bg-surface-gray-3 text-xl text-ink-gray-6">{{ (p.first_name || '?')[0] }}</div>
       <div class="min-w-0">
@@ -87,6 +94,7 @@ function memberMenu(m) {
     <div class="px-5 py-3">
       <button class="flex w-full items-center gap-1.5 py-1 text-lg text-ink-gray-8" @click="openSec.primary = !openSec.primary"><span :class="openSec.primary ? 'lucide-chevron-down' : 'lucide-chevron-right'" class="size-4" />Primary Details</button>
       <dl v-if="openSec.primary" class="mt-1 grid grid-cols-[110px_1fr] gap-y-2 pl-5 text-sm">
+        <dt class="text-ink-gray-6">Client ID</dt><dd class="text-right text-ink-gray-7 tabular" data-testid="panel-pid">{{ idLine(p) }}</dd>
         <template v-if="pInv">
           <dt class="text-ink-gray-6">Gender</dt><dd class="text-right text-ink-gray-5">{{ MASK }}</dd>
           <dt class="text-ink-gray-6">Mobile No.</dt><dd class="text-right text-ink-gray-5" data-testid="masked-mobile">{{ MASK }}</dd>
@@ -125,6 +133,7 @@ function memberMenu(m) {
         <dl v-for="m in c.members.slice(1)" :key="m.key" class="group/m grid grid-cols-[110px_1fr] gap-y-1.5" :data-member="fullName(m)">
           <dt class="text-ink-gray-6">Name</dt>
           <dd class="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 text-right text-ink-gray-8"><span>{{ fullName(m) }}</span><span v-if="m.investor" class="rounded-4 border border-outline-green-3 bg-surface-green-1 px-1 text-2xs font-semibold text-ink-green-7">INVESTOR</span><template v-else><Dropdown :options="memberMenu(m)" align="end"><button type="button" class="flex size-5 items-center justify-center rounded-4 text-ink-gray-6 hover:bg-surface-gray-2 hover:text-ink-gray-9 focus-visible:opacity-100 group-hover/m:opacity-100 data-[state=open]:opacity-100 [@media(hover:hover)]:opacity-0" :aria-label="`Actions for ${fullName(m)}`" data-testid="member-more"><span class="lucide-ellipsis size-4" /></button></Dropdown></template></dd>
+          <dt class="text-ink-gray-6">Client ID</dt><dd class="text-right text-ink-gray-7 tabular" data-testid="member-pid">{{ idLine(m) }}</dd>
           <template v-if="m.investor"><dt class="text-ink-gray-6">RWP</dt><dd class="text-right text-ink-gray-5">{{ MASK }}</dd><dt class="text-ink-gray-6">Mobile No.</dt><dd class="text-right text-ink-gray-5">{{ MASK }}</dd></template>
           <template v-else>
           <dt class="text-ink-gray-6">RWP</dt><dd class="text-right text-ink-gray-7">{{ m.relationship }}</dd>

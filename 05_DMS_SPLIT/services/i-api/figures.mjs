@@ -9,7 +9,7 @@
 //   connected = status Connected and duration above 0.
 import { LIMITS } from '../../apps/investor-dms/src/data/masters.js'
 import { isConnected, callLengthStep, DAY, TIMER_AMBER_DAYS } from '../../packages/core-ui/src/dash/rules.js'
-import { birthdaysToday, anniversaryYears, istToday } from '../../packages/core-ui/src/dash/occasions.js'
+import { birthdaysToday, anniversaryThisMonth, istToday } from '../../packages/core-ui/src/dash/occasions.js'
 
 const DECIDED = ['Completed', 'Rejected', 'Expired']
 const addMonths = (t, m) => { const d = new Date(t); d.setMonth(d.getMonth() + m); return d.getTime() }
@@ -97,7 +97,7 @@ export function investorFigures(state, q) {
     if (a.type !== 'stage' || !/^Moved to Unassigned Investors/.test(a.text)) continue
     add(clientById.get(a.clientId)?.prevOwner, a.at, 'lost')
   }
-  // the book, now (and Focus today's Relationships rows: birthdays and Investor anniversaries today, India time)
+  // the book, now (and Focus today's Relationships rows: birthdays today and Investor anniversaries this month, India time)
   const today = istToday(now)
   for (const c of s.clients || []) {
     if (c.stage !== 'Investor' || !want.has(c.assignedTo)) continue
@@ -110,7 +110,7 @@ export function investorFigures(state, q) {
     if (c.invStatus === 'Active' && c.lastInvDate && addMonths(c.lastInvDate, LIMITS.ACTIVE_MONTHS) - now <= 30 * DAY) n.soonInactive++
     if (!c.lastCallAt || now - c.lastCallAt > 60 * DAY) n.notCalled60++
     n.birthdays += birthdaysToday([c], today).length
-    if (anniversaryYears(c, today)) n.anniversaries++
+    if (anniversaryThisMonth(c, today)) n.anniversaries++ // this month (30 Dec 2026)
   }
   // to-do: follow-ups (counted once per person), missed calls to return, tasks
   for (const e of s.events || []) {

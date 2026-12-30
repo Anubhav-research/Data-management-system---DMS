@@ -26,7 +26,7 @@ Any password works. Messages tagged `[wording TBD]` are placeholders still to be
 | 9 | Investor DMS, Anubhav | Calendar → create an event tomorrow 11:00 | Prospect DMS calendar (Anubhav): a grey hatched "Busy (other DMS)" block with no details. Creating an event at the same time shows a warning but still saves. |
 | 10 | Terminal | `npm run stop:bridge` | Bridge stopped. |
 | 10b | Prospect DMS, Anubhav | Simulator: register the example "Priya Kumar registers later"; then Investor Family → Ramesh Kumar → Convert → Priya ✓ → Confirm | "Handover pending"; the Data Boundary outbox shows "Bridge not reachable". |
-| 10c | Terminal | `npm run start:bridge` | Delivered once: Priya joins the same investor group in Investor DMS (Family ID FAM-00021). |
+| 10c | Terminal | `npm run start:bridge` | Delivered once: Priya joins the same investor group in Investor DMS (Group ID GRP100021). |
 | 11 | Both | Dashboard | Prospect DMS: conversions handed over, handover status, family updates, import protection. Investor DMS: investors by status, received from Prospect DMS, unassigned, deals, family logs sent, AUM. Each card links to its list. |
 | 12 | Both, Admin | Settings → Data Boundary | The five flows with on/off switches and "Pending compliance sign-off", the contract, the diagram, outbox / inbox, family log, number checks, exceptions, and the **audit log** with hashes ("Hash chain intact"). Export CSV. Switch F2 off in Prospect DMS: "Update family advisor" appears. |
 

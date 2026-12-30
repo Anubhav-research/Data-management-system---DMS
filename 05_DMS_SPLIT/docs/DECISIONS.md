@@ -25,7 +25,7 @@ Every default the demo builds is listed here: what was built and where it is in 
 | DECISION-25 | The flow switch **states** and the **contract** are readable with either website key, so every screen can use them. Changing a switch and reading the audit log stay Admin-only. | `services/bridge/server.mjs` |
 | DECISION-26 | In the demo the website tells the bridge the user's role (header). In production the role comes from the company directory / SSO token. | `services/bridge/server.mjs` `isAdmin` |
 | DECISION-27 | When the investor primary is not the family primary, the "relationship to the investor primary" is sent as `[to be confirmed]` (it is only recorded against the family primary). | `handover.js` `buildPayload` |
-| DECISION-28 | Migrated investors get new Family IDs `FAM-M…`. Prospect DMS logs family-log messages for them as "no family in Prospect DMS" and raises no exception. | `apps/investor-dms/src/data/seed.js`, `prospect-dms/.../familyLog.js` |
+| DECISION-28 | Migrated investors get new Family IDs `FAM-M…`. Prospect DMS logs family-log messages for them as "no family in Prospect DMS" and raises no exception. **30 Dec 2026:** the FAM-M label is no longer shown; such investors show "Prospect ID: –" and the platform Family ID. | `apps/investor-dms/src/data/seed.js`, `prospect-dms/.../familyLog.js` |
 | DECISION-29 | Investor DMS moves investors to Unassigned in the **nightly job** ("Run daily jobs" in the demo, and automatically once a day), not on every page load. | `investor-dms/.../lifecycle.js` `runClocks(daily)`, `services/jobs.js` |
 | DECISION-30 | A fully converted family (every member an investor) becomes **read-only and Admin-only at once**, even while its handover is still pending. | `prospect-dms/.../access.js` `canActOn`, `pages/ClientRecord.vue` |
 | DECISION-31 | A "match" in every number check is the **same PAN** or the **same last 10 digits** of a mobile. | `prospect-dms/.../family.js` `normalize`, `services/i-api/server.mjs` |
@@ -63,6 +63,15 @@ Every default the demo builds is listed here: what was built and where it is in 
 | Requests: earlier decisions replaced (28 Dec 2026) | (1) Broadcast requests as a work queue that drops decided requests (21 Dec 2026): decided ones now stay in Decided by me and My requests. (2) Deciding only on the record (24 Nov 2026): the same drawer decides on the Requests page and on the record. (3) Admin and seniors seeing requests before they reach them, and the "My team" view: removed. The last level applies a change before it is marked approved; a rule that blocks it (such as the 1500 limit) leaves the request exactly as it was. | `services/approvals.js` `approve` |
 | Broadcast: Email only without a WhatsApp template (28 Dec 2026) | In Send broadcast, the WhatsApp template list has "No WhatsApp (email only)", as the email list has "No email (WhatsApp only)". Either may be left out, not both. With no WhatsApp template the broadcast goes Email only (the other send options are off), the test goes by email, and Sent and the report show it under its email template's name. | `packages/core-ui/src/broadcast/service.js` (`checkSend`, `sendTestToMe`, `sendDue`), `packages/core-ui/src/templates/ChannelPickers.vue` (`waNone`), `apps/*/src/components/broadcast/SendDialog.vue` |
 
+
+## IDs (docs/IDS.md, 30 Dec 2026)
+
+| ID | Decision (default built) | Where in the code |
+|---|---|---|
+| DECISION-ID-01 | Prefixes and first numbers: Prospect ID `PID`+7 digits from PID1000001; Group ID `GRP`+6 digits from GRP100001. Old IDs map by number (FAM-00014 → GRP100014, CRM-LEAD-2026-00014 → PID1000014). | `packages/core-ui/src/clients/ids.js`, `idMigrate.js` |
+| DECISION-ID-02 | The bridge and family-log field `familyId` holds the Group ID (name unchanged); the handover adds `pid` per person (contract 1.2.0). | `services/bridge/contract/handover-contract.json`, `prospect-dms/.../handover.js`, `investor-dms/.../inbox.js` |
+| DECISION-ID-03 | An Investor DMS person with no CID (should never happen) shows "CID missing" in amber; the record uses an internal key `REC-n` that is never shown. | `ids.js` `NO_CID`, `investor-dms/.../db.js` `newRecordKey` |
+| DECISION-ID-04 | In Prospect DMS the person's Prospect ID is labelled "Client ID" (product owner, 30 Dec 2026); Investor DMS shows it as "Prospect ID" beside the CID. | record panel, Data tab, lists, logs |
 ## Earlier numbering
 
 Phase 0 (`docs/split/OPEN_QUESTIONS.md` at the repository root) used DECISION-SEP-01…20 for the first prompt. The final prompt replaced that list:

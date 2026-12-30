@@ -8,6 +8,7 @@ import { tagsOf, canTag } from '@/services/tags'
 import { initials } from '@/utils/format'
 import { computed, watch, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { recordOfOldId } from '@mh/core-ui/clients/ids.js'
 import { Button, Dropdown } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { STAGE_MODULE, STAGE_ROUTE } from '@/data/masters'
@@ -32,6 +33,9 @@ import Invalid from './Invalid.vue'
 const props = defineProps({ id: String })
 const db = useDb(); const route = useRoute(); const router = useRouter()
 const client = computed(() => db.clientById(props.id))
+// an old record link (CRM-LEAD-…, FAM-…) opens the record under its new ID (docs/IDS.md); the router does it too, this also
+// covers a link opened before the records had loaded
+watch(() => [props.id, db.clients.length], () => { if (client.value) return; const c = recordOfOldId(db.clients, props.id); if (c) router.replace({ path: `/record/${c.id}`, query: route.query }) }, { immediate: true })
 route.meta.stage = client.value?.stage
 
 // Visibility: owner + downline + Admin; Pool records: batch holder, Admin, or supervisors of the holder.

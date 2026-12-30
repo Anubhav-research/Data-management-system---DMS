@@ -23,7 +23,7 @@ import { outcomeText } from '@mh/core-ui/meet/labels.js'
 import { inrShort, fmtTalk } from '@mh/core-ui/format.js'
 import { adminOperations } from './dashboardAdmin'
 import { meetingTodo } from './meetings' // docs/MEETINGS_V3_REPORT.md
-import { birthdaysToday, anniversaryYears, istToday } from '@mh/core-ui/dash/occasions.js'
+import { birthdaysToday, anniversaryThisMonth, istToday, MONTH_NAMES } from '@mh/core-ui/dash/occasions.js'
 
 // While the dashboard is worked out it reads the plain data (fast with thousands of records); see core-ui dash/data.js
 const { db, run } = plainStore(useDb)
@@ -74,8 +74,15 @@ const dCalls = (l, t) => R.drill('/call-logs', 'Call Logs', l, t)
 const dEvents = (l, t) => R.drill('/events', 'Events', l, t)
 const dTasks = (l, t) => R.drill('/tasks', 'Tasks', l, t)
 const dDeals = (l, t) => R.drill('/deals', 'Deals', l, t)
-/** Today's birthdays or Investor anniversaries (pages/Occasions.vue), for the people in view. */
-const dOccasions = (kind, users) => (l, t) => [{ label: t, count: new Set(l).size, to: { path: '/occasions', query: { kind, ...(users.length !== visibleUserIds().length ? { users: users.join(',') } : {}) } } }]
+/** Birthdays today (product owner, 30 Dec 2026): one link per list that has someone today (Prospects, Leads, Investor
+ *  Family / Investors), counting people; each opens that list showing only those records. */
+const dBirthdays = (keys, l) => {
+  const by = {}
+  for (const k of keys) { const id = String(k).split(':')[0]; const st = db().clientById(id)?.stage; if (!STAGE_ROUTE[st] || st === 'Junk') continue; (by[st] ||= { n: 0, ids: [] }); by[st].n++; by[st].ids.push(id) }
+  const order = ['Prospect', 'Lead', 'Investor Family', 'Investor', 'Unassigned']
+  const name = { Prospect: 'Prospects', Lead: 'Leads', Investor: 'Investors', Unassigned: 'Unassigned Investors' }
+  return Object.entries(by).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([st, x]) => ({ label: name[st] || st, count: x.n, to: R.listTo(STAGE_ROUTE[st], x.ids, l) }))
+}
 /** Investors can sit in Investors, Unassigned Investors or Junk (the last two Admin only): one link per list. */
 export function dClients(list, l) {
   const by = {}; let hidden = 0; let elsewhere = 0; const vis = isAdmin() ? null : visibleUserIds()
@@ -210,10 +217,10 @@ function todo(users) {
   // Relationships (product owner, 29 Dec 2026): who to wish today, in the investors of the people in view
   const today = istToday(now)
   const bdays = birthdaysToday(book, today).map((x) => x.key)
-  const annis = ids(book.filter((c) => anniversaryYears(c, today)))
+  const annis = ids(book.filter((c) => anniversaryThisMonth(c, today))) // this month (product owner, 30 Dec 2026)
   const rel = [
-    a('birthdays', 'lucide-cake', 'Birthdays today', 'Wish them today', bdays, dOccasions('birthdays', users), { group: 'rel' }),
-    a('anniversaries', 'lucide-party-popper', 'Investor anniversaries today', 'First investment with us on this day', annis, dOccasions('anniversaries', users), { group: 'rel' }),
+    a('birthdays', 'lucide-cake', 'Birthdays today', 'Wish them today', bdays, dBirthdays, { group: 'rel' }),
+    a('anniversaries', 'lucide-party-popper', 'Investor anniversaries this month', `First investment with us in ${MONTH_NAMES[today.m - 1]}`, annis, (l, t) => R.drill(STAGE_ROUTE.Investor, 'Investors', l, t), { group: 'rel' }), // straight to Investors, only these
   ]
   const items = [
     a('dealsToday', 'lucide-handshake', 'Deals today', 'Investment meetings planned for today', ids(deals.filter((d) => d.status === 'Scheduled' && d.start >= d0 && d.start < d0 + DAY)), dDeals),

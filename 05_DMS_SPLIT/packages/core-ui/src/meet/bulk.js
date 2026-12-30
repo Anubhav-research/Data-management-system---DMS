@@ -15,9 +15,9 @@ export const audienceLabel = (a) => AUDIENCES.find((x) => x.value === a)?.label 
 /** Does a meet with this audience reach the clients of this website ('prospect' | 'investor')? */
 export const audienceHasSite = (audience, site) => audience === 'b2c' || (audience === 'prospects' && site === 'prospect') || (audience === 'investors' && site === 'investor')
 export const WHO_MODES = [
-  { value: 'all', label: 'All employees' },
-  { value: 'teams', label: 'Selected teams' },
-  { value: 'people', label: 'Selected people' },
+  { value: 'all', label: 'All IS' },
+  { value: 'teams', label: 'Selected team' },
+  { value: 'people', label: 'Selected IS' },
 ]
 export const STATUS_LABEL = { scheduled: 'Upcoming', live: 'Live now', ended: 'Ended', cancelled: 'Cancelled' }
 

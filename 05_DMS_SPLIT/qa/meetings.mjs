@@ -1524,7 +1524,7 @@ if (PHASE >= 2) {
   await pTL.evaluate(() => window.__qa.flush()); await closePanel3(pTL)
   const after11 = await inPage(pIS, async (db, S, eid, admin) => { const e = db.events.find((x) => x.id === eid); return { admin: e.attendees.includes(admin), state: e.meeting.adminRequest?.state, told: db.notifications.some((n) => n.code === 'MEET-ADMIN-ADDED' && n.to === 'u_is1'), pid: e.meeting.providerId } }, one11, ids.admin)
   const sim11 = (await api(SIM, 'GET', '/console/state')).data.oneToOnes.find((o) => o.providerId === after11.pid)
-  check(results, 'V3-11 1-1 attendees for an IS', rules.isHasTl && !rules.isHasAdmin && !rules.isHasOther && rules.tlHasAdmin && refusedSvc?.code === 'NO_PERMISSION' && /Ask your Team Leader/.test(refusedSvc.message) && /Need Admin in this meeting\? Ask your Team Leader\./.test(askLine)
+  check(results, 'V3-11 1-1 attendees for an IS', rules.isHasTl && !rules.isHasAdmin && !rules.isHasOther && rules.tlHasAdmin && refusedSvc?.code === 'NO_PERMISSION' && /Ask your Team Leader/.test(refusedSvc.message) && /Need seniors in this meeting\? Ask your Team Leader\./.test(askLine)
     && ask && /wants Admin in the meeting with/.test(ask.text) && ask.acts.join('|') === 'Add Admin|Open meeting' && after11.admin && after11.state === 'added' && after11.told && sim11?.internalAttendeeEmails?.includes(ids.adminEmail),
     `IS can add: TL ${rules.isHasTl}, Admin ${rules.isHasAdmin}, other team ${rules.isHasOther}; TL can add Admin ${rules.tlHasAdmin}; IS adding Admin → ${refusedSvc?.code} "${refusedSvc?.message}"; "${askLine.trim()}"; TL told "${ask?.text}" [${ask?.acts.join(' · ')}] → Admin added ${after11.admin} (invite at the service ${!!sim11?.internalAttendeeEmails?.includes(ids.adminEmail)}), IS told ${after11.told}`)
 
@@ -1738,7 +1738,7 @@ if (PHASE >= 2) {
   const srcOf = (dir) => fs.readdirSync(dir, { withFileTypes: true }).map((e) => (e.isDirectory() ? srcOf(path.join(dir, e.name)) : /\.(vue|js)$/.test(e.name) ? fs.readFileSync(path.join(dir, e.name), 'utf8') : '')).join('\n')
   const src = ['apps/prospect-dms/src', 'apps/investor-dms/src', 'packages/core-ui/src'].map((d) => srcOf(path.join(QA_DIR, '..', d))).join('\n')
   const KEY18 = ['This email is already registered for this meet. Use a different email.', 'Add an email to register this person.', 'The common link is not allowed for this meet. Register this person with an email.',
-    'Call them, register and send the link.', 'Registered – link not sent', 'Everyone is free', 'Need Admin in this meeting? Ask your Team Leader.', 'you do not have access',
+    'Call them, register and send the link.', 'Registered – link not sent', 'Everyone is free', 'Need seniors in this meeting? Ask your Team Leader.', 'you do not have access',
     'Recording uploaded', 'Automatic reminder to registered clients', 'Jump to reminder day', 'End meet and fetch attendance']
   const missDoc = KEY18.filter((k) => !copyDoc.includes(k)); const missSrc = KEY18.filter((k) => !src.includes(k))
   const tbdSrc = (src.match(/\[wording TBD\]/g) || []).length
@@ -3077,7 +3077,7 @@ if (PHASE >= 2) {
       JSON.stringify(lim21))
     const expectTeam = [{ mhfId: 'MHF500007', site: 'prospect', canCohost: true }, { mhfId: 'MHF500011', site: 'prospect', canCohost: false }]
     check(results, '1M-20 Review lines and read-only (who); saved data the same shape as before; nothing cut off at 1366 px',
-      new RegExp(`^Who can invite Selected teams · \\d+ employees \\(who\\)$`).test(who20) && emp20 === 'Employees who join 2 · 1 can co-host (who)' && ro20.readonly === '1' && ro20.boxes === 0 && ro20.count === `${canInv} employees` && ro20.close === 'Close' && ro20b === '2 employees'
+      new RegExp(`^Who can invite Selected team · \\d+ employees \\(who\\)$`).test(who20) && emp20 === 'Employees who join 2 · 1 can co-host (who)' && ro20.readonly === '1' && ro20.boxes === 0 && ro20.count === `${canInv} employees` && ro20.close === 'Close' && ro20b === '2 employees'
       && JSON.stringify(saved20?.wci) === JSON.stringify({ mode: 'teams', teams: ['MHF500004'], people: [] }) && JSON.stringify(saved20?.team) === JSON.stringify(expectTeam)
       && !fit20.outside.length && !fit20.overlap && !fit20.sideways,
       `"${who20}"; "${emp20}"; who panel ${JSON.stringify(ro20)} (can invite ${canInv}); team panel "${ro20b}"; saved ${JSON.stringify(saved20?.wci)} ${JSON.stringify(saved20?.team)}; 1366 px ${JSON.stringify(fit20)}`)

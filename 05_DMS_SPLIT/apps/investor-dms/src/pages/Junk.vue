@@ -1,6 +1,7 @@
 <script setup>
 // Junk folder (Admin only; D06 §6.4-6.5; Fig 22599). Records are never deleted (D06 §1.3).
 // Bulk: Restore to Unassigned Investors. (Pool, Prospects and Leads live in Prospect DMS.)
+import { cidOf, NO_CID } from '@mh/core-ui/clients/ids.js'
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { dialog, toast } from 'frappe-ui'
@@ -24,7 +25,7 @@ const db = useDb(); const router = useRouter()
 //   effort     - how many specialists already held them, and why they were junked
 // The investment signals are shared with the Investors and Unassigned lists (services/investorSignals.js).
 const source = () => db.clients.filter((c) => c.stage === 'Junk' && shownInLists(c)).map((c) => ({
-  id: c.id, cid: c.cid || '-', name: clientName(c), mobile: primaryMobile(c), cityState: cityState(c), ...investmentSignals(c),
+  id: c.id, cid: cidOf(c) || NO_CID, name: clientName(c), mobile: primaryMobile(c), cityState: cityState(c), ...investmentSignals(c),
   advisorId: c.sourceIs, advisorName: db.userById(c.sourceIs)?.name || null, prevDataCode: c.prevDataCode || null,
   movedOn: c.movedOn, movedBy: c.movedBy, reason: c.junkComment || null,
 }))
@@ -42,14 +43,14 @@ const quick = computed(() => {
   ]
 })
 const columns = [
-  { key: 'cid', label: 'Client ID' }, { key: 'name', label: 'Name', width: '170px' }, { key: 'cityState', label: 'City & State' },
+  { key: 'cid', label: 'CID' }, { key: 'name', label: 'Name', width: '170px' }, { key: 'cityState', label: 'City & State' },
   { key: 'aum', label: 'AUM', align: 'right' },
   { key: 'lastInvAmount', label: 'Last Investment', width: '200px' }, { key: 'advisorsTried', label: 'Past IS', align: 'right' },
   { key: 'advisorName', label: 'Previous IS', width: '160px' }, { key: 'movedOn', label: 'Junked On', width: '200px' },
 ]
 // Filter and Sort offer every part of a column separately (amount, product, date of the last investment; the reason)
 const fields = [
-  { key: 'cid', label: 'Client ID' }, { key: 'name', label: 'Name' }, { key: 'cityState', label: 'City & State' }, ...SIGNAL_FIELDS, ADVISORS_FIELD,
+  { key: 'cid', label: 'CID' }, { key: 'name', label: 'Name' }, { key: 'cityState', label: 'City & State' }, ...SIGNAL_FIELDS, ADVISORS_FIELD,
   { key: 'advisorName', label: 'Previous IS' }, { key: 'prevDataCode', label: 'Previous Data Code' },
   { key: 'movedOn', label: 'Junked On' }, { key: 'reason', label: 'Junk Reason' },
 ]
@@ -64,7 +65,7 @@ const bulkMenu = computed(() => [
     <PageHeader :crumbs="[{ label: 'Junk', to: '/junk' }, { label: 'List', chevron: true }]" />
     <SilentFilterBar v-if="silentIds" :count="rows.length" @clear="clearSilent" />
     <ListToolbar v-model:search="search" v-model:quick-values="quickValues" v-model:advanced="advanced" v-model:sort="sort"
-      placeholder="Client ID / Name / Mobile" :quick="quick" :filter-fields="fields" :sort-fields="fields" @refresh="refresh" />
+      placeholder="CID / Name / Mobile" :quick="quick" :filter-fields="fields" :sort-fields="fields" @refresh="refresh" />
     <DataTable :bulk-options="bulkMenu" v-model:selection="selection" :columns="columns" :rows="rows" :loading="loading" selectable
       :total-label="`Total rows: ${rows.length}`" empty-text="The Junk folder is empty" @row-click="openRecord">
       <template #cell-cid="{ row }"><span class="tabular text-ink-gray-6">{{ row.cid }}</span></template>

@@ -1,6 +1,7 @@
 <script setup>
 // Prospects / Leads / Investors lists (D02 §4.4, §5.5; X03 PROSPECT, INVESTOR; Fig 8069, 13508).
 // Default sort Rem. Days ascending (PL-007). Supervisor-only columns for TL+ (GEN-006).
+import { cidOf, NO_CID } from '@mh/core-ui/clients/ids.js'
 import { earliestPer } from '@mh/core-ui/byId.js'
 import { computed, ref, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
@@ -12,7 +13,7 @@ import { visibleUserIds, isSupervisor, isAdmin } from '@/services/access'
 import { clientName, primaryMobile, remDays, cityState, adminAssign, familyExtras } from '@/services/lifecycle'
 import JunkDialog from '@/components/modals/JunkDialog.vue'
 import { myPendingApprovals } from '@/services/approvals'
-import { fmtDateTime, fmtDate, timeAgo, inrShort, fmtMobile, now } from '@/utils/format'
+import { fmtDateTime, fmtDate, timeAgo, inrShort, fmtMobile, maskPhoneX, now } from '@/utils/format'
 import { investmentSignals, shownInLists, signalMatch, signalQuick, SIGNAL_FIELDS, ADVISORS_FIELD } from '@/services/investorSignals'
 import AumCell from '@/components/cells/AumCell.vue'
 import LastInvestmentCell from '@/components/cells/LastInvestmentCell.vue'
@@ -49,7 +50,7 @@ const source = () => {
     product: productWords(c.members[0]), productKeys: c.members[0].product || [],
     callStatus: c.callStatus, lastCalled: c.lastCallAt, event: next.get(c.id) || null, deal: deals.get(c.id) || null, rem: remDays(c),
     assignedTo: c.assignedTo, assignedName: db.userById(c.assignedTo)?.name, city: c.members[0].addresses?.[0]?.city, cityState: cityState(c),
-    invStatus: c.invStatus, sourceIs: c.sourceIs, sourceName: db.userById(c.sourceIs)?.name, dataCode: c.dataCode, cid: c.cid,
+    invStatus: c.invStatus, sourceIs: c.sourceIs, sourceName: db.userById(c.sourceIs)?.name, dataCode: c.dataCode, cid: cidOf(c) || NO_CID,
     ...investmentSignals(c), // same investment signals as Unassigned and Junk (services/investorSignals.js)
   }))
 }
@@ -78,7 +79,7 @@ const baseColumns = computed(() => {
   if (props.stage === 'Investor') return [
     // same style as Junk / Unassigned (product owner, 14 Nov 2026): related values share a cell, and each part of a
     // cell is its own field in Filter and Sort (filterFields below)
-    { key: 'cid', label: 'Client ID' }, { key: 'name', label: 'Name', width: '170px' }, { key: 'mobile', label: 'Mobile No.' }, { key: 'language', label: 'Language' },
+    { key: 'cid', label: 'CID' }, { key: 'name', label: 'Name', width: '170px' }, { key: 'mobile', label: 'Mobile No.' }, { key: 'language', label: 'Language' },
     { key: 'product', label: 'Product Interest' }, { key: 'invStatus', label: 'Inv Status' }, { key: 'aum', label: 'AUM', align: 'right' },
     { key: 'lastInvAmount', label: 'Last Investment', width: '200px' },
     { key: 'callStatus', label: 'Last Call Status', width: '170px' }, { key: 'event', label: 'Upcoming', width: '190px' },
@@ -97,7 +98,7 @@ const filterFieldsBase = computed(() => {
   if (props.stage !== 'Investor') return baseColumns.value.map((c) => ({ key: c.key === 'assignedTo' ? 'assignedName' : c.key, label: c.label }))
   const sup = isSupervisor()
   return [
-    { key: 'cid', label: 'Client ID' }, ...(sup ? [{ key: 'dataCode', label: 'Data Code' }] : []), { key: 'name', label: 'Name' }, { key: 'mobile', label: 'Mobile No.' },
+    { key: 'cid', label: 'CID' }, ...(sup ? [{ key: 'dataCode', label: 'Data Code' }] : []), { key: 'name', label: 'Name' }, { key: 'mobile', label: 'Mobile No.' },
     { key: 'language', label: 'Language' }, { key: 'cityState', label: 'City & State' }, { key: 'product', label: 'Product Interest' }, { key: 'invStatus', label: 'Inv Status' },
     ...SIGNAL_FIELDS, { key: 'callStatus', label: 'Last Call Status' }, { key: 'lastCalled', label: 'Last Called' },
     { key: 'event', label: 'Upcoming Event' }, { key: 'deal', label: 'Upcoming Deal' }, { key: 'rem', label: 'Rem. Days' },
@@ -171,7 +172,7 @@ const bulkMenu = computed(() => [
       :empty-text="`No ${title.toLowerCase()} found`" @row-click="openRecord">
       <template #bulk><BulkTag v-if="isTagSection(stage)" v-model:open="tagOpen" :selection="selection" :section="stage" @done="selection = []" /></template>
       <template #cell-name="{ row }"><span class="flex min-w-0 items-center gap-2" data-testid="name-cell"><span class="flex items-center"><UserChip :name="row.name" full /><span class="sr-only">{{ row.name }}</span></span><TagDots :tags="row.tags" /></span></template>
-      <template #cell-mobile="{ row }"><span class="tabular">{{ fmtMobile(row.mobile) }}</span></template>
+      <template #cell-mobile="{ row }"><span class="tabular">{{ row.mobile ? maskPhoneX(row.mobile) : '-' }}</span></template>
       <template #cell-product="{ row }"><span class="text-ink-gray-7">{{ row.product || '-' }}</span></template>
       <template #cell-callStatus="{ row }">
         <div v-if="stage === 'Investor'" class="leading-tight">

@@ -4,12 +4,13 @@
 import { ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { Button, Dropdown, TextInput } from 'frappe-ui'
 import QuickSelect from './QuickSelect.vue'
+import DateFilter from '@mh/core-ui/components/DateRangeFilter.vue' // the Salesforce-style date filter (30 Dec 2026)
 import FilterPanel from './list/FilterPanel.vue'
 import SortPanel from './list/SortPanel.vue'
 
 const props = defineProps({
   placeholder: { type: String, default: 'Search' },
-  quick: { type: Array, default: () => [] }, // [{ key, label, options }]
+  quick: { type: Array, default: () => [] }, // [{ key, label, options }], or { key, label, date: true } for a date filter
   filterFields: { type: Array, default: () => [] }, // [{ key, label }]
   sortFields: { type: Array, default: () => [] }, // [{ key, label }]
   noSearch: Boolean,
@@ -50,7 +51,10 @@ watch(quickValues, () => nextTick(measure), { deep: true })
           <template #prefix><span class="lucide-search size-4 text-ink-gray-5" /></template>
         </TextInput>
       </div>
-      <QuickSelect v-for="q in quick" :key="q.key" :model-value="quickValues[q.key]" :label="q.label" :options="q.options" :multiple="q.multiple" :searchable="q.searchable" :range="q.range" @update:model-value="(v) => setQuick(q.key, v)" />
+      <template v-for="q in quick" :key="q.key">
+        <DateFilter v-if="q.date" :model-value="quickValues[q.key]" :label="q.label" :presets="q.presets" :future="q.future" @update:model-value="(v) => setQuick(q.key, v)" />
+        <QuickSelect v-else :model-value="quickValues[q.key]" :label="q.label" :options="q.options" :multiple="q.multiple" :searchable="q.searchable" :range="q.range" @update:model-value="(v) => setQuick(q.key, v)" />
+      </template>
       <slot name="extra" />
     </div>
     <!-- more filters hidden to the side: fade + arrow to scroll to them -->

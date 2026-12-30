@@ -18,7 +18,7 @@ function freshDb() {
   const seed = JSON.parse(fs.readFileSync(path.join(DIR, 'seed.json'), 'utf8'))
   const now = Date.now()
   let seq = 0
-  const db = { advisors: seed.advisors, examples: seed.examples, clients: [], investments: [], registrations: [], seq: 0, cidSeq: 60100 }
+  const db = { advisors: seed.advisors, examples: seed.examples, clients: [], investments: [], registrations: [], seq: 0, cidSeq: 600100 } // new CIDs: CID + 6 digits (CID600432); Family IDs: plain numbers (docs/IDS.md)
   for (const c of seed.clients) {
     const registeredAt = now - c.registeredDaysAgo * DAY
     db.clients.push({ cid: c.cid, pan: c.pan, name: c.name, mobiles: c.mobiles, platformFamilyId: c.platformFamilyId, advisorMhfId: c.advisorMhfId, registeredAt, selfRegistered: c.selfRegistered })
@@ -29,6 +29,12 @@ function freshDb() {
   return db
 }
 let db = readJson(FILE, null) || freshDb()
+// data saved before 30 Dec 2026: Family IDs lose "PF-" (PF-30001 -> 30001), and new CIDs have 6 digits
+for (const c of db.clients || []) if (/^PF-\d+$/.test(c.platformFamilyId || '')) c.platformFamilyId = String(Number(c.platformFamilyId.slice(3)))
+if ((db.cidSeq || 0) < 600100) db.cidSeq = 600100
+/** The platform's next Family ID: a plain number after the highest one it holds. */
+const nextFamily = () => String(Math.max(30100, ...db.clients.map((c) => Number(c.platformFamilyId) || 0)) + 1)
+const familyOf = (v) => { const t = String(v || '').trim().toUpperCase().replace(/^PF-/, ''); return /^\d{1,8}$/.test(t) ? String(Number(t)) : '' }
 const save = () => writeJson(FILE, db)
 save()
 
@@ -56,7 +62,7 @@ function register({ name, pan, mobile, platformFamilyId, advisorMhfId, selfRegis
   if (db.clients.some((c) => c.pan === p)) throw Object.assign(new Error('This PAN is already registered on the platform.'), { status: 400 })
   const cid = 'CID' + ++db.cidSeq
   const registeredAt = Date.now()
-  const c = { cid, pan: p, name: String(name || '').trim() || 'Unnamed', mobiles: mobile ? [digits(mobile)] : [], platformFamilyId: platformFamilyId || 'PF-' + (30100 + db.cidSeq), advisorMhfId: advisorMhfId || null, registeredAt, selfRegistered: !!selfRegistered }
+  const c = { cid, pan: p, name: String(name || '').trim() || 'Unnamed', mobiles: mobile ? [digits(mobile)] : [], platformFamilyId: familyOf(platformFamilyId) || nextFamily(), advisorMhfId: advisorMhfId || null, registeredAt, selfRegistered: !!selfRegistered }
   db.clients.push(c)
   db.registrations.push({ seq: ++db.seq, cid, pan: p, registeredAt, selfRegistered: !!selfRegistered })
   save(); return c

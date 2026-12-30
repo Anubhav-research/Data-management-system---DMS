@@ -242,3 +242,15 @@ Code markers read `DECISION-BC-V2-xx (default, confirm)`. DECISION-BC-05, BC-06,
 | DECISION-FT-04 | First investment date: the group or each person | One date per investor group (the earliest of its people), next to the last investment date | One date per person |
 
 **Idea, not built:** a WhatsApp birthday (and anniversary) template in the templates library, sent by the advisor from the list within the usual messaging rules. No automatic wishes.
+
+
+## 26. IDs (`docs/IDS.md`, 30 Dec 2026)
+
+| ID | Question | Default used | Alternative |
+|---|---|---|---|
+| DECISION-ID-01 | Prefixes and first numbers | PID1000001 / GRP100001; old IDs mapped by their number | Start after the largest old number |
+| DECISION-ID-02 | Rename the bridge field `familyId` | Kept; it holds the Group ID (contract 1.2.0 adds `pid`) | Rename to `groupId` in a 2.0 contract |
+| DECISION-ID-03 | A person with no CID in Investor DMS | Warning "CID missing"; never expected | Refuse the handover |
+| DECISION-ID-04 | Label of the PID in Prospect DMS | "Client ID" | "Prospect ID" (as in the spec) |
+| – | Counters after a demo reset | A reset reseeds the data, so the counters start again (real data is never reset) | Keep counters outside the data |
+| – | Demo data top-up | Once, data seeded on an earlier day gets a birthday today and 3 Investor anniversaries this month (`demoOccasionsTopUp`) | None |

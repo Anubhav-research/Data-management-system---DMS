@@ -3,6 +3,7 @@ import { useDb } from '@/stores/db'
 import { canAccessPath } from '@/services/access'
 import { openSettings, showSettings } from '@/composables/settings'
 import { SITE } from '@/site'
+import { recordOfOldId } from '@mh/core-ui/clients/ids.js'
 
 const routes = [
   { path: '/login', name: 'Login', component: () => import('@/pages/Login.vue'), meta: { public: true, bare: true } },
@@ -21,7 +22,6 @@ const routes = [
   { path: '/deals', name: 'Deals', component: () => import('@/pages/Deals.vue') },
   { path: '/notes', name: 'Notes', component: () => import('@/pages/Notes.vue') },
   { path: '/tasks', name: 'Tasks', component: () => import('@/pages/Tasks.vue') },
-  { path: '/occasions', name: 'Occasions', component: () => import('@/pages/Occasions.vue') }, // Focus today: birthdays, Investor anniversaries
   // drill-down targets of the Dashboard (read-only lists, product owner 24 Nov 2026)
   // Requests (docs/REQUESTS.md): every approval request in one place; the old Approvals list opens it, query kept
   { path: '/requests', name: 'Requests', component: () => import('@/pages/Requests.vue') },
@@ -59,6 +59,8 @@ router.beforeEach((to, from) => {
   const db = useDb()
   if (to.meta.public) { showSettings.value = false; return true } // a fresh sign-in starts without the modal
   if (!db.me) return { name: 'Login', query: { next: to.fullPath } }
+  // an old record link (CRM-LEAD-…, FAM-…: notifications, bookmarks) opens the record under its new ID (docs/IDS.md)
+  if (to.name === 'Record' && !db.clientById(to.params.id)) { const c = recordOfOldId(db.clients, to.params.id); if (c && c.id !== to.params.id) return { path: `/record/${c.id}`, query: to.query, replace: true } }
   // the bulk meet pages are Admin's (product owner, 9 Dec 2026): everyone else lands on their own Bulk Meet list in Events
   if (to.path.startsWith('/1-many-meets/') && db.me.role !== 'Admin') {
     const id = to.path.split('/')[2]

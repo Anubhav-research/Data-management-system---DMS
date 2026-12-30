@@ -3,6 +3,7 @@
 // Read-only. Numbers and addresses are always masked; nobody can unmask (GEN-008). Sent By for TL+ (X03; OPEN_QUESTIONS C5).
 // Broadcast messages (docs/BROADCAST_V2.md) are sent by DMS, not a person: they show to the client's IS and seniors,
 // tagged "Broadcast · {list}".
+import { cidOf, cidOfLog, NO_CID } from '@mh/core-ui/clients/ids.js'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { Badge } from 'frappe-ui'
@@ -29,7 +30,7 @@ const source = () => {
     .filter((m) => isAdmin() || ids.includes(m.sentBy) || (m.broadcastId && ids.includes(m.ownerId)))
     .map((m) => {
       const c = db.clientById(m.clientId)
-      return { id: m.id, m, clientId: m.clientId, cid: c?.cid || c?.id || '-', clientName: c ? clientName(c) : 'Unknown', address: isWa.value ? maskPhoneX(m.mobile) : maskEmail(m.email),
+      return { id: m.id, m, clientId: m.clientId, cid: c ? (cidOfLog(c, { mobile: m.mobile, email: m.email }) || NO_CID) : '-', clientName: c ? clientName(c) : 'Unknown', address: isWa.value ? maskPhoneX(m.mobile) : maskEmail(m.email),
         stage: m.stage, at: m.at, direction: m.direction, type: m.type, template: m.template || '-', subject: m.subject || '-', status: m.status, sentBy: m.sentBy, sentByName: m.broadcastId && m.direction === 'Sent' ? 'DMS (broadcast)' : db.userById(m.sentBy)?.name,
         owner: m.ownerId || m.sentBy, broadcast: m.broadcastId ? `${m.direction === 'Received' ? 'Reply to ' : ''}Broadcast · ${m.broadcastList}` : '' }
     })
@@ -47,7 +48,7 @@ const quick = computed(() => [
   ...(isSupervisor() ? [{ key: 'team', label: 'Team', options: db.users.filter((u) => ['TL', 'VP', 'President'].includes(u.role) && (isAdmin() || [db.sessionUserId, ...downline(db.sessionUserId)].includes(u.id))).map((u) => ({ label: `${u.name} (${u.role})`, value: u.id })) }] : []),
 ])
 const columns = computed(() => [
-  { key: 'cid', label: 'Client ID' }, { key: 'clientName', label: 'Client Name' }, { key: 'address', label: isWa.value ? 'WhatsApp Number' : 'Email Address' },
+  { key: 'cid', label: 'CID' }, { key: 'clientName', label: 'Client Name' }, { key: 'address', label: isWa.value ? 'WhatsApp Number' : 'Email Address' },
   { key: 'stage', label: 'Client Stage' }, { key: 'at', label: 'Date & Time' }, { key: 'direction', label: 'Direction' }, { key: 'type', label: 'Message Type' },
   { key: 'template', label: 'Template Name' }, ...(isWa.value ? [] : [{ key: 'subject', label: 'Subject', width: '260px' }]), { key: 'status', label: 'Status' },
   ...(isSupervisor() ? [{ key: 'sentBy', label: 'Sent By' }] : []),
@@ -61,7 +62,7 @@ function open(r) { router.push(`/record/${r.clientId}?tab=${isWa.value ? 'whatsa
   <div class="flex h-full flex-col">
     <PageHeader :crumbs="[{ label: title, to: isWa ? '/whatsapp-logs' : '/email-logs' }, { label: 'List', chevron: true }]" />
     <ListToolbar v-model:search="L.search.value" v-model:quick-values="L.quickValues.value" v-model:advanced="L.advanced.value" v-model:sort="L.sort.value"
-      placeholder="Client ID / Name" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="L.refresh" />
+      placeholder="CID / Name" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="L.refresh" />
     <SilentFilterBar v-if="L.silentIds.value" :count="L.rows.value.length" @clear="L.clearSilent" />
     <DataTable :key="channel" :columns="columns" :rows="L.rows.value" :loading="L.loading.value" uppercase :empty-text="`No ${isWa ? 'WhatsApp messages' : 'emails'} found`" @row-click="open">
       <template #cell-cid="{ row }"><span class="tabular text-ink-gray-6">{{ row.cid }}</span></template>

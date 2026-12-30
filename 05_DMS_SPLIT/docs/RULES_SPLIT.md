@@ -4,7 +4,10 @@ These rules use the prefixes FAM- (family), HND- (handover) and FLOW- (cross-sys
 
 | Rule ID | Area | Rule | Source | Decision |
 |---|---|---|---|---|
-| FAM-001 | Family | Every group in Prospect DMS gets a permanent Family ID (FAM-nnnnn) when it is created (import, manual creation, Pool conversion). It never changes and is the only identifier the two websites share for a family. | Split prompt §5.1 | – |
+| FAM-001 | Family | Every group in Prospect DMS gets a permanent Group ID (GRP + 6 digits, from GRP100001) when it is created (import, manual creation, Pool conversion), and each person a Prospect ID (PID + 7 digits, from PID1000001). They never change and are never reused. The Group ID is the only identifier the two websites share for a group (the bridge field is still named familyId). Updated 30 Dec 2026 (was FAM-nnnnn); see docs/IDS.md. | Split prompt §5.1; product owner 30 Dec 2026 | DECISION-ID-01, DECISION-ID-02 |
+| FAM-ID-01 | IDs | No meaning inside an ID (no stage word, no year, no leading zeros, no dashes). Made by the system; never edited; never reused. Only Prospect DMS makes PIDs and GRPs; Investor DMS makes none (CID and Family ID come from the Transaction Platform). | Product owner 30 Dec 2026 | DECISION-ID-01 |
+| FAM-ID-02 | IDs | A person keeps their PID for life: added to a group, split into a new record (which gets a new GRP), sent to Junk and restored, handed over (the handover carries pid). | Product owner 30 Dec 2026 | – |
+| FAM-ID-03 | IDs | Old IDs (CRM-LEAD-…, FAM-…) are kept as hidden aliases: found by search as "Old ID" and by old links, never shown anywhere else. | Product owner 30 Dec 2026 | – |
 | FAM-002 | Family | One family, one advisor: every member of a family, investor or not, is handled by one advisor only, in both websites. | Discussion point 1 | – |
 | FAM-003 | Family | At conversion, the remaining members are not asked keep / release. The whole record moves to the Investor Family section with the same advisor and the same Client ID and history. | Point 2 | – |
 | FAM-004 | Family | Investor Family records have no 90 / 730-day timer, never go to the Pool, are not junked, and do not count toward 1500. | Points 2–3 | DECISION-14, DECISION-16 |

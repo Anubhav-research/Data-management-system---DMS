@@ -80,9 +80,52 @@ export function anniversaryYears(c, today) {
   const n = yearsTo(c.firstInvDate, today)
   return n >= 1 ? n : 0
 }
+/**
+ * Investor anniversaries are counted for the month (product owner, 30 Dec 2026: "which investors' anniversaries are coming
+ * this month"): the first investment's month is this month, at least 1 year ago. { years, day, isToday, passed } or null.
+ * years: the years with us on that day this year. 29 Feb falls on 28 Feb in a year that is not a leap year.
+ */
+export function anniversaryThisMonth(c, today) {
+  const a = ymdOf(c?.firstInvDate); if (!a || a.m !== today.m) return null
+  const years = today.y - a.y; if (years < 1) return null
+  const day = Math.min(a.d, new Date(Date.UTC(today.y, today.m, 0)).getUTCDate())
+  return { years, day, isToday: day === today.d, passed: day < today.d }
+}
+export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+/** Demo data only: this month's day `d`, `n` years ago, at 10:30 am IST (a first investment). */
+export function dayThisMonthYearsAgoAt(n, d, now = Date.now()) { const t = istToday(now); const last = new Date(Date.UTC(t.y, t.m, 0)).getUTCDate(); return Date.UTC(t.y - n, t.m - 1, Math.min(Math.max(d, 1), last), 5, 0) }
+
 /** Demo data only: today's day and month, `n` years ago - as a 'YYYY-MM-DD' date of birth, or a time (10:30 am IST). */
 export function sameDayYearsAgo(n, now = Date.now()) { const t = istToday(now); return `${t.y - n}-${pad(t.m)}-${pad(t.d)}` }
 export function sameDayYearsAgoAt(n, now = Date.now()) { const t = istToday(now); return Date.UTC(t.y - n, t.m - 1, t.d, 5, 0) }
+
+/**
+ * Demo data only, once (product owner, 30 Dec 2026: "add some data so that we get the links and can test"): data seeded on
+ * an earlier day has no birthday today. This gives the demo a birthday today (Prospect DMS: a Prospect and a Lead;
+ * Investor DMS: an investor) and at least 3 Investor anniversaries this month (one today, one gone, one to come).
+ * Runs once (s.demoOccasions); later days are as the data says.
+ * @returns the number of records changed
+ */
+export function demoOccasionsTopUp(s, site, now = Date.now()) {
+  if (!s || s.demoOccasions || !Array.isArray(s.clients)) return 0
+  const t = istToday(now); let n = 0
+  const bday = (stage) => {
+    const book = s.clients.filter((c) => c.stage === stage && c.members?.length)
+    if (!book.length || birthdaysToday(book, t).length) return
+    const m = book[0].members[0]; m.extra = m.extra || {}
+    m.date_of_birth = m.extra.date_of_birth = sameDayYearsAgo(41, now); n++
+  }
+  if (site === 'prospect') { bday('Prospect'); bday('Lead') }
+  else {
+    bday('Investor')
+    const inv = s.clients.filter((c) => c.stage === 'Investor')
+    const have = inv.filter((c) => anniversaryThisMonth(c, t))
+    const plan = [[1, t.d], [2, t.d - 8], [10, t.d + 1]].filter(([, d]) => !have.some((c) => anniversaryThisMonth(c, t).day === Math.min(Math.max(d, 1), 31)))
+    for (const c of inv.filter((x) => !anniversaryThisMonth(x, t)).slice(0, Math.max(0, 3 - have.length))) { const [y, d] = plan.shift() || [3, t.d]; c.firstInvDate = dayThisMonthYearsAgoAt(y, d, now); n++ }
+  }
+  s.demoOccasions = 1
+  return n
+}
 
 /** DECISION-FT-02 (default, confirm): these years get a small green pill. */
 export const MILESTONE_YEARS = [1, 5, 10, 15, 20]

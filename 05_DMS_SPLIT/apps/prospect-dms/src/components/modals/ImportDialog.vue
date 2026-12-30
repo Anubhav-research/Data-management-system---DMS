@@ -11,7 +11,7 @@ import { Button, Dialog, FormControl, toast } from 'frappe-ui'
 import { useDb } from '@/stores/db'
 import { notify } from '@/services/notify'
 import { CITIES } from '@/data/masters'
-import { newFamilyId, normalize } from '@/services/family'
+import { normalize } from '@/services/family'
 import { screenImport } from '@/services/numberCheck'
 import { downloadCsv, IMPORT_HEAD } from '@/services/importFiles'
 
@@ -45,9 +45,10 @@ function fakeRows(n) {
   return Array.from({ length: n }, (_, i) => { const [city, state] = CITIES[i % CITIES.length]; return { 'first name': FIRST[i % FIRST.length], 'middle name': '', 'last name': LAST[(i * 3) % LAST.length], mobile: String(9000000000 + Math.floor(Math.random() * 899999999)).slice(0, 10), email: '', city, state, pan: '' } })
 }
 function poolClient(srcName, r) {
+  const grp = db.newGroupId(); db.seq++ // Group ID (record key, and the bridge's familyId) and the person's Prospect ID (docs/IDS.md)
   return {
-    id: `CRM-LEAD-2026-${String(++db.seq).padStart(5, '0')}`, familyId: newFamilyId(), stage: 'Pool',
-    members: [{ key: 'p', first_name: r['first name'], middle_name: r['middle name'] || '', last_name: r['last name'] || '', gender: '', language: '', relationship: 'Primary', pan: (r.pan || '').toUpperCase(), date_of_birth: '',
+    id: grp, groupId: grp, familyId: grp, stage: 'Pool',
+    members: [{ key: 'p', pid: db.newPid(), first_name: r['first name'], middle_name: r['middle name'] || '', last_name: r['last name'] || '', gender: '', language: '', relationship: 'Primary', pan: (r.pan || '').toUpperCase(), date_of_birth: '',
       contacts: [{ id: 'c' + db.seq, type: 'Residence', mobile: normalize(r.mobile), is_whatsapp: false }], emails: r.email ? [{ id: 'e' + db.seq, email: r.email }] : [], addresses: [{ id: 'a' + db.seq, type: 'Present', address: '', city: r.city || '', pin: '', state: r.state || '', country: 'India' }], product: [], extra: { pan: (r.pan || '').toUpperCase() } }],
     poolState: 'Active', inactiveUntil: null, batchOf: null, assignedTo: null, takeoverDate: null, lastCallAt: null, callStatus: null,
     counters: { notConnected: 0, notInterested: 0, releases: 0, poolCalls: 0 }, source: srcName, importDate: Date.now(), ownershipHistory: [], documents: [], createdAt: Date.now(), totalCalls: 0,

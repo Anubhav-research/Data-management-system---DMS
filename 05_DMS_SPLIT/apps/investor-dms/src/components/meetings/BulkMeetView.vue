@@ -13,6 +13,8 @@ import TeamTable from './TeamTable.vue'
 import { teamMemberRows } from '@/services/meetTeam'
 import PersonSelect from '@mh/core-ui/components/PersonSelect.vue'
 import { useDb } from '@/stores/db'
+import { cidOf } from '@mh/core-ui/clients/ids.js'
+import { SITE } from '@/site'
 import { isSupervisor, isAdmin } from '@/services/access'
 import { bulkViewMeets, bulkViewRows, bulkViewPeople, bulkViewPeopleBefore, meetById, bulkMeetPill, refreshMeets, attendanceState, pullMeet } from '@/services/meetings'
 import { dayMonth } from '@mh/core-ui/meet/bulk.js'
@@ -41,6 +43,8 @@ const teamView = computed(() => filter.value === 'team')
 const allRows = computed(() => (meetId.value ? bulkViewRows(meetId.value) : []))
 // TL and above: the person picker (owners in scope), searchable by name or employee ID and grouped by team
 const db = useDb()
+// the person's own ID on a row (docs/IDS.md): Prospect DMS their Client ID (PID), Investor DMS their CID; never the record key
+const personIdOfRow = (x) => { const c = db.clientById(x.clientId); const m = c?.members.find((k) => k.key === x.memberKey) || c?.members[0]; return (SITE.key === 'prospect' ? m?.pid : m?.cid || cidOf(c)) || '–' }
 const sup = computed(() => isSupervisor())
 const empId = (id) => db.userById(id)?.mhf_id || '' // the owner's employee ID, under the name (product owner, 14 Dec 2026)
 const withId = (x) => (empId(x.owner) ? `${x.ownerName} (${empId(x.owner)})` : x.ownerName)
@@ -150,7 +154,7 @@ const emptyText = computed(() => (filter.value ? 'Nobody matches this filter.' :
       <ul class="divide-y divide-outline-gray-1 border-t border-outline-gray-1 sm:hidden" data-testid="bulk-people-cards">
         <li v-for="x in people" :key="x.key" class="px-4 py-3" @click="openPerson(x)">
           <div class="flex items-start gap-2">
-            <div class="min-w-0 flex-1"><div class="truncate text-base text-ink-gray-9">{{ x.name }}</div><div class="truncate text-xs tabular-nums text-ink-gray-5">{{ x.clientId }} · {{ x.stage }}<template v-if="sup"> · {{ withId(x) }}</template></div></div>
+            <div class="min-w-0 flex-1"><div class="truncate text-base text-ink-gray-9">{{ x.name }}</div><div class="truncate text-xs tabular-nums text-ink-gray-5">{{ personIdOfRow(x) }} · {{ x.stage }}<template v-if="sup"> · {{ withId(x) }}</template></div></div>
             <span v-if="preparing(x)" class="shrink-0 text-xs text-ink-gray-5">Preparing…</span><MeetStatusPill v-else class="shrink-0" :text="BADGE[x.state][0]" :tone="BADGE[x.state][1]" />
           </div>
           <template v-if="ended">
@@ -179,7 +183,7 @@ const emptyText = computed(() => (filter.value ? 'Nobody matches this filter.' :
           <tbody>
             <tr v-for="x in people" :key="x.key" class="cursor-pointer border-b border-outline-gray-1 hover:bg-surface-gray-1" :data-testid="`bulk-person-${x.inviteId || x.key}`" :data-state="x.state" :data-client="x.clientId" @click="openPerson(x)">
               <!-- each person as a client of their own: name and client ID, not how they relate to the primary -->
-              <td class="max-w-[16rem] px-4 py-2"><span class="block truncate text-ink-gray-9" :title="x.name">{{ x.name }}</span><span class="block truncate text-xs tabular-nums text-ink-gray-5">{{ x.clientId }} · {{ x.stage }}</span></td>
+              <td class="max-w-[16rem] px-4 py-2"><span class="block truncate text-ink-gray-9" :title="x.name">{{ x.name }}</span><span class="block truncate text-xs tabular-nums text-ink-gray-5">{{ personIdOfRow(x) }} · {{ x.stage }}</span></td>
               <template v-if="ended">
                 <td class="max-w-[18rem] px-3 py-2"><span class="flex min-w-0 items-center gap-2"><span v-if="preparing(x)" class="text-ink-gray-5" data-testid="bulk-person-att">Preparing…</span><MeetStatusPill v-else :text="BADGE[x.state][0]" :tone="BADGE[x.state][1]" data-testid="bulk-person-att" /><span v-if="attDetail(x)" class="min-w-0 truncate text-ink-gray-6" :title="attDetail(x)">{{ attDetail(x) }}</span></span></td>
                 <td class="max-w-[14rem] px-3 py-2" data-testid="bulk-person-reason"><span v-if="x.state === 'present'" class="text-ink-gray-4">–</span><span v-else-if="x.reason" class="block truncate text-ink-gray-8" :title="x.reason">{{ x.reason }}</span><span v-else class="text-ink-gray-5">No reason given</span></td>

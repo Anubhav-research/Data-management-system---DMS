@@ -61,7 +61,7 @@ const tab = computed({ get: () => (TABS.value.some((t) => t.value === route.quer
 const when = computed(() => (meet.value ? meetRange(meet.value.start, meet.value.duration) : ''))
 const whoText = computed(() => {
   const w = meet.value?.whoCanInvite; if (!w) return ''
-  if (w.mode === 'all') return 'All employees'
+  if (w.mode === 'all') return 'All IS'
   const n = inviterNames(meet.value.audience, w).length
   return `${WHO_MODES.find((x) => x.value === w.mode).label} · ${n} ${n === 1 ? 'employee' : 'employees'}`
 })

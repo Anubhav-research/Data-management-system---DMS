@@ -7,6 +7,7 @@
 import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Button } from 'frappe-ui'
+import { pidOfLog } from '@mh/core-ui/clients/ids.js'
 import { useDb } from '@/stores/db'
 import { useList } from '@/composables/useList'
 import { EVENT_TYPES, EVENT_COLOR } from '@/data/masters'
@@ -39,7 +40,7 @@ const visible = () => {
 const source = () => visible()
   .filter(({ e }) => view.value === 'all' || meetingEventsFilter(e))
   .map(({ e, c }) => ({
-    id: e.id, e, clientId: c?.id || '', clientName: c ? clientName(c) : '', stage: c?.stage || '', // an Internal Meeting leaves the client cells blank
+    id: e.id, e, clientId: (c && pidOfLog(c)) || '', clientName: c ? clientName(c) : '', stage: c?.stage || '', // an Internal Meeting leaves the client cells blank
     type: e.type, typeLabel: eventTypeLabel(e), title: e.title, start: e.start, attendees: e.attendees || [], createdBy: e.createdBy, createdByName: db.userById(e.createdBy)?.name, createdAt: e.createdAt, assignedTo: c?.assignedTo || null,
     status: view.value === 'meetings' ? meetingStatusOf(e) : '',
   }))
@@ -50,17 +51,26 @@ const L = useList(source, {
   defaultSort: { key: 'start', dir: 'asc' },
   upcomingKeys: ['start'],
   quickMatch: {
-    when: (r, v) => {
-      const now = Date.now()
-      if (v === 'upcoming') return r.start >= now
-      if (v === 'past') return r.start < now
-      if (v === 'week') return r.start >= now && r.start <= now + 7 * DAY
-      return true
-    },
+    when: (r, v) => r.start >= v.from && r.start <= v.to, // a range: a preset, one date or From – To (product owner, 30 Dec 2026)
   },
 })
-watch(view, () => { L.quickValues.value = {}; L.refresh?.() }) // a filter of one view does not carry into the other
-const WHEN = { key: 'when', label: 'Event Date', options: [{ label: 'Upcoming', value: 'upcoming' }, { label: 'Next 7 days', value: 'week' }, { label: 'Past', value: 'past' }] }
+// Event Date: the quick ranges, or any date / period (From – To) (product owner, 30 Dec 2026: "see the events of a date or period")
+const sod = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime() }
+const EVENT_DATES = { // a few ranges, like the CRMs' date filters (product owner, 30 Dec 2026: fewer options; Upcoming by default)
+  upcoming: ['Upcoming', () => [Date.now(), Date.now() + 3650 * DAY]],
+  today: ['Today', () => [sod(Date.now()), sod(Date.now()) + DAY - 1]],
+  tomorrow: ['Tomorrow', () => [sod(Date.now()) + DAY, sod(Date.now()) + 2 * DAY - 1]],
+  thisWeek: ['This week', () => { const t = sod(Date.now()); const mon = t - ((new Date(t).getDay() + 6) % 7) * DAY; return [mon, mon + 7 * DAY - 1] }],
+  thisMonth: ['This month', () => { const d = new Date(); return [new Date(d.getFullYear(), d.getMonth(), 1).getTime(), new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime() - 1] }],
+  past: ['Past', () => [0, Date.now() - 1]],
+}
+const WHEN = { key: 'when', label: 'Event Date', date: true, presets: EVENT_DATES, future: true }
+const upcoming = () => { const [from, to] = EVENT_DATES.upcoming[1](); return { from, to, label: 'Upcoming', range: 'upcoming' } }
+// the list opens on the coming events; not when a link (Dashboard, notification) opened it on chosen events, which may be past
+const startFilters = () => (L.silentIds.value ? {} : { when: upcoming() })
+L.quickValues.value = startFilters()
+watch(view, () => { L.quickValues.value = startFilters(); L.refresh?.() }) // a filter of one view does not carry into the other
+watch(() => L.silentIds.value, (ids) => { if (ids) { const { when, ...rest } = L.quickValues.value; L.quickValues.value = rest } })
 const quick = computed(() => (view.value === 'meetings'
   ? [{ key: 'status', label: 'Status', multiple: true, options: MEETING_STATUSES }, WHEN]
   : [{ key: 'type', label: 'Event Type', options: EVENT_TYPES.filter((t) => t.value !== 'Bulk Meet').map((t) => t.value) }, WHEN]))
@@ -103,7 +113,7 @@ watch(() => route.query.event, (id) => {
     <BulkMeetView v-if="view === '1-many'" />
     <template v-else>
     <ListToolbar v-model:search="L.search.value" v-model:quick-values="L.quickValues.value" v-model:advanced="L.advanced.value" v-model:sort="L.sort.value"
-      placeholder="Client ID/Name" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="L.refresh" />
+      placeholder="Client ID / Name" :quick="quick" :filter-fields="filterFields" :sort-fields="sortFields" @refresh="L.refresh" />
     <SilentFilterBar v-if="L.silentIds.value" :count="L.rows.value.length" @clear="L.clearSilent" />
     <!-- phone: cards with the same action on the right -->
     <ul class="divide-y divide-outline-gray-1 sm:hidden" data-testid="events-cards">

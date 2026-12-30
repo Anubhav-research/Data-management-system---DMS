@@ -7,6 +7,7 @@ import { RuleError, clientName } from './lifecycle'
 import { notify } from './notify'
 import { bridge, flowOn } from './bridge'
 import { raiseException, isFamilyStage } from './family'
+import { toGroupId } from '@mh/core-ui/clients/ids.js'
 
 const db = () => useDb()
 const state = () => { const s = db(); if (!s.familyLog) s.familyLog = { cursor: 0, applied: [], corrections: [] }; return s.familyLog }
@@ -59,6 +60,7 @@ function logEntry(e, action, result, source) {
 
 /** Apply one F2 message (or a manual fallback change). Returns the action taken. */
 export function applyFamilyEntry(e, source = 'Family log from Investor DMS') {
+  e = { ...e, familyId: toGroupId(e.familyId) } // the bridge's familyId is the Group ID; an old FAM-nnnnn reads as its Group ID (docs/IDS.md)
   const c = familyOf(e.familyId)
   // a family Admin moved to Junk: only remember who its advisor is now (it is restored to them)
   const junked = !c && junkedFamilyOf(e.familyId)
@@ -70,8 +72,8 @@ export function applyFamilyEntry(e, source = 'Family log from Investor DMS') {
   if (!c) {
     // Migrated investors have Family IDs that never existed here (split prompt §7.2.3): logged only.
     const migrated = /^FAM-M/.test(String(e.familyId))
-    if (!migrated) raiseException('Unknown Family ID', `Family log for ${e.familyId}: no Investor Family with this ID in Prospect DMS.`, { ref: e.familyId })
-    logEntry(e, 'ignored', migrated ? 'no family in Prospect DMS' : 'unknown Family ID – Admin exception', source)
+    if (!migrated) raiseException('Unknown Group ID', `Family log for ${e.familyId}: no Investor Family with this Group ID in Prospect DMS.`, { ref: e.familyId })
+    logEntry(e, 'ignored', migrated ? 'no group in Prospect DMS' : 'unknown Group ID – Admin exception', source)
     return 'ignored'
   }
   const name = clientName(c)
@@ -120,8 +122,9 @@ export function applyFamilyEntry(e, source = 'Family log from Investor DMS') {
 export function manualFamilyAdvisor(familyId, advisorMhfId, reason) {
   if (flowOn('F2')) throw new RuleError('The family log (F2) is on. Families follow Investor DMS automatically.')
   if (!reason?.trim()) throw new RuleError('Reason is mandatory.')
-  const c = db().clients.find((x) => x.familyId === familyId.trim().toUpperCase() && isFamilyStage(x))
-  if (!c) throw new RuleError('No Investor Family or Unassigned Family with this Family ID.')
+  const want = toGroupId(familyId.trim()) // a Group ID (an old FAM-nnnnn still works)
+  const c = db().clients.find((x) => (x.familyId === want || (x.legacyIds || []).includes(familyId.trim().toUpperCase())) && isFamilyStage(x))
+  if (!c) throw new RuleError('No Investor Family or Unassigned Family with this Group ID.')
   const u = db().users.find((x) => x.mhf_id === advisorMhfId.trim().toUpperCase())
   if (!u) throw new RuleError('No user with this MHF ID in Prospect DMS.')
   const me = db().me

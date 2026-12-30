@@ -146,7 +146,7 @@ const fixedPerson = (first, last, rel, key, o = {}) => {
   return p
 }
 /** A member converted earlier: only name, Investor tag, handover ID and conversion date remain (DECISION-13, mode "remove"). */
-// cid / platformFamilyId: the investor's Client ID and platform family, as Investor DMS holds them (CID6090x / PF-2090x)
+// cid / platformFamilyId: the investor's Client ID and platform family, as Investor DMS holds them (CID6090x / 2090x: the platform Family ID is a plain number)
 const investorStub = (first, last, key, handoverId, convertedAt, cid = null, platformFamilyId = null) => ({ key, first_name: first, middle_name: '', last_name: last, relationship: key === 'p' ? 'Primary' : '', contacts: [], emails: [], addresses: [], product: [], extra: {}, investor: { handoverId, convertedAt, status: 'Accepted', dataRemoved: true, cid, platformFamilyId } })
 function fixedClient(id, familyId, stage, members, extra = {}) {
   return {
@@ -194,19 +194,19 @@ function demoFamilies() {
     ], { assignedTo: 'u_is1', takeoverDate: ago(35), lastCallAt: ago(5), callStatus: 'Followup' }),
     // Investor Family: Deepak Shah is an investor of Anubhav in Investor DMS (18 months without investment there).
     fixedClient('CRM-LEAD-2026-00901', 'FAM-00901', 'Investor Family', [
-      investorStub('Deepak', 'Shah', 'p', 'HND-20250512-0001', ago(549), 'CID60901', 'PF-20901'),
+      investorStub('Deepak', 'Shah', 'p', 'HND-20250512-0001', ago(549), 'CID60901', '20901'),
       fixedPerson('Meera', 'Shah', 'Wife', 'm1', { gender: 'Female', mobiles: ['9876505002'], language: 'Gujarati', product: ['pi_fd'] }),
-    ], { assignedTo: 'u_is1', platformFamilyId: 'PF-20901', convertedAt: ago(549), takeoverDate: ago(700), lastCallAt: ago(20), callStatus: 'Followup', investorActive: 'No' }),
+    ], { assignedTo: 'u_is1', platformFamilyId: '20901', convertedAt: ago(549), takeoverDate: ago(700), lastCallAt: ago(20), callStatus: 'Followup', investorActive: 'No' }),
     // Investor Family of Emily Davis: Lakshmi Iyer is an active investor in Investor DMS.
     fixedClient('CRM-LEAD-2026-00902', 'FAM-00902', 'Investor Family', [
-      investorStub('Lakshmi', 'Iyer', 'p', 'HND-20260315-0002', ago(242), 'CID60902', 'PF-20902'),
+      investorStub('Lakshmi', 'Iyer', 'p', 'HND-20260315-0002', ago(242), 'CID60902', '20902'),
       fixedPerson('Karthik', 'Iyer', 'Son', 'm1', { gender: 'Male', mobiles: ['9876506002'], language: 'Tamil', product: ['pi_mf_equity'] }),
-    ], { assignedTo: 'u_is2', platformFamilyId: 'PF-20902', convertedAt: ago(242), takeoverDate: ago(400), lastCallAt: ago(12), callStatus: 'Followup', investorActive: 'Yes' }),
+    ], { assignedTo: 'u_is2', platformFamilyId: '20902', convertedAt: ago(242), takeoverDate: ago(400), lastCallAt: ago(12), callStatus: 'Followup', investorActive: 'Yes' }),
     // Harish Bose went to Unassigned Investors in Investor DMS; his family stays with Tom Harris until Admin reassigns him there.
     fixedClient('CRM-LEAD-2026-00903', 'FAM-00903', 'Investor Family', [
-      investorStub('Harish', 'Bose', 'p', 'HND-20241104-0003', ago(740), 'CID60903', 'PF-20903'),
+      investorStub('Harish', 'Bose', 'p', 'HND-20241104-0003', ago(740), 'CID60903', '20903'),
       fixedPerson('Ritu', 'Bose', 'Daughter', 'm1', { gender: 'Female', mobiles: ['9876507002'], language: 'Bengali' }),
-    ], { assignedTo: 'u_is4', platformFamilyId: 'PF-20903', convertedAt: ago(740), investorUnassigned: ago(14), takeoverDate: ago(900), lastCallAt: ago(60), investorActive: 'No' }),
+    ], { assignedTo: 'u_is4', platformFamilyId: '20903', convertedAt: ago(740), investorUnassigned: ago(14), takeoverDate: ago(900), lastCallAt: ago(60), investorActive: 'No' }),
     // A Pool record holding a number of an existing family (Meera Shah's): never distributed (split prompt §6.7.4).
     fixedClient('CRM-LEAD-2026-00025', 'FAM-00025', 'Pool', [
       fixedPerson('Vinod', 'Shah', 'Primary', 'p', { gender: 'Male', mobiles: ['9876505002'], language: 'Gujarati' }),

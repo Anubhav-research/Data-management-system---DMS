@@ -45,6 +45,7 @@ export function freshState() {
     tpInvCursor: null, // last platform investment seen
     jobs: { lastDailyRun: new Date().toDateString() }, // the seed counts as today's run: "Run daily jobs" moves the 18-month investor (demo step 7)
     seq: 1000,
+    demoOccasions: 0, idsVersion: 0, // the ID migration version (docs/IDS.md)
   }
   return s
 }
@@ -82,8 +83,8 @@ export const useDb = defineStore('db', {
     // One Template Library (docs/TEMPLATES_AND_VARIABLES.md): every template and variable of this website. Built once from the
     // old WhatsApp, email, 1-Many Meet and broadcast templates, keeping their names (services/migrate.js runs it too).
     ensureLibrary(s, { waSeeds: WA_TEMPLATES, emailSeeds: EMAIL_TEMPLATES, bulk: BULK_TEMPLATES, broadcastSeeds: seedBroadcastTemplates('investor') })
-    // Every person has their own Client ID (product-owner decision 06 Nov 2026). The primary's ID is the record ID.
-    for (const c of s.clients) c.members.forEach((m, i) => { if (i === 0) m.clientId = c.id; else if (!m.clientId) m.clientId = `CRM-LEAD-2026-${String(++s.seq).padStart(5, '0')}` })
+    // IDs (docs/IDS.md, 30 Dec 2026): Investor DMS makes no ID. A person's ID is their CID (Transaction Platform), a
+    // family's is its Family ID (platformFamilyId); the Prospect ID (pid) and Group ID (familyId) come with the handover.
     for (const c of s.clients) if (['Investor', 'Unassigned'].includes(c.stage)) c.members.forEach((m) => { if (m.pan && m.panVerified === undefined && (!c.verifiedKeys || c.verifiedKeys.includes(m.key))) m.panVerified = true })
     // Investor CID = Client ID: seeded investors' verified people get their platform CID
     for (const c of s.clients) if (c.cid) c.members.forEach((m, i) => { if (i === 0) m.cid = c.cid; else if (!m.cid && m.panVerified) m.cid = 'CID' + String(50000 + ++s.seq).slice(-5) })
@@ -98,8 +99,8 @@ export const useDb = defineStore('db', {
   },
   actions: {
     nextId(prefix) { this.seq++; return `${prefix}-${this.seq}` },
-    /** System-generated Client ID: never edited, never reused (D03 §2.1). */
-    newClientId() { this.seq++; return `CRM-LEAD-2026-${String(this.seq).padStart(5, '0')}` },
+    /** An internal record key, never shown (a record whose primary has no CID yet; docs/IDS.md). */
+    newRecordKey() { this.seq++; return `REC-${this.seq}` },
     /** Saving is automatic (sync.js); kept so older call sites still work. */
     persist() {},
     /** Reset this website's database to its seed (the server empties it; the first browser to load writes the seed). */

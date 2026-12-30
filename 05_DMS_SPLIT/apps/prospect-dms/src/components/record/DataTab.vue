@@ -223,15 +223,11 @@ function tableRemove(sec, id) { draft.value.extra[sec.key] = draft.value.extra[s
 function toggleSection(k) { const s = new Set(openSections.value); s.has(k) ? s.delete(k) : s.add(k); openSections.value = s }
 function verifiedValue(key) { return isVerifiedMember.value && VERIFIED_FIELDS.includes(key) ? member.value[key] : '' }
 
-// ---------- Client ID per person + PAN verification (product-owner decisions 06 Nov 2026) ----------
-// Each person shows their own Client ID; the primary's is the record ID (D03 §2.1: system-set, never reused).
-// For an Investor the Client ID is the Transaction Platform CID (product owner, 06 Nov 2026); unverified members keep their DMS ID.
-const isInvestorStage = computed(() => false)
-const personClientId = computed(() => {
-  if (isInvestorStage.value) { const cid = personIdx.value === 0 ? c.value.cid : member.value.cid; if (cid) return cid }
-  return personIdx.value === 0 ? c.value.id : member.value.clientId || '—'
-})
-const clientIdLabel = computed(() => (isInvestorStage.value && (personIdx.value === 0 ? c.value.cid : member.value.cid) ? 'Client ID (CID)' : 'Client ID'))
+// ---------- Client ID per person + PAN verification ----------
+// Each person shows their own Client ID, i.e. their Prospect ID (PID…) (docs/IDS.md, 30 Dec 2026: system-set, never edited, never reused); the
+// record's is the Group ID, shown at the top of the right panel.
+const personClientId = computed(() => member.value.pid || '—')
+const clientIdLabel = 'Client ID'
 const panState = computed(() => (member.value.panVerified ? 'ok' : panResult.value))
 function verifyPan() {
   try {
@@ -381,12 +377,13 @@ const fieldShown = (f, vals) => (typeof f.showIf === 'function' ? f.showIf(vals)
     <div v-if="isInvestorPerson" class="rounded-6 border p-4" data-testid="investor-masked">
       <div class="flex items-center gap-2 text-lg text-ink-gray-9">{{ fullName(member) }}<span class="rounded-4 border border-outline-green-3 bg-surface-green-1 px-1.5 text-xs font-semibold text-ink-green-7">INVESTOR</span></div>
       <dl class="mt-3 grid grid-cols-[160px_1fr] gap-y-1.5 text-sm">
-        <dt class="text-ink-gray-6">Client ID</dt><dd class="text-ink-gray-8 tabular" data-testid="investor-cid">{{ member.investor.cid || member.cid || '—' }}</dd>
-        <dt class="text-ink-gray-6">Family ID</dt><dd class="text-ink-gray-8 tabular">{{ c.familyId }}</dd>
+        <dt class="text-ink-gray-6">Client ID</dt><dd class="text-ink-gray-8 tabular" data-testid="investor-cid">{{ member.pid || '–' }} → {{ member.investor.cid || member.cid || '—' }}</dd>
+        <dt class="text-ink-gray-6">Group ID</dt><dd class="text-ink-gray-8 tabular">{{ c.id }}</dd>
+        <template v-if="member.investor.platformFamilyId || c.platformFamilyId"><dt class="text-ink-gray-6">Family ID</dt><dd class="text-ink-gray-8 tabular" data-testid="investor-family">{{ member.investor.platformFamilyId || c.platformFamilyId }}</dd></template>
         <dt class="text-ink-gray-6">Conversion date</dt><dd class="text-ink-gray-8">{{ fmtDate(member.investor.convertedAt) }}</dd>
         <dt class="text-ink-gray-6">Other details</dt><dd class="text-ink-gray-5">{{ member.investor.dataRemoved ? 'Removed from Prospect DMS' : '••••' }}</dd>
       </dl>
-      <p v-if="member.investor.separateFamily" class="mt-3 rounded-4 bg-surface-amber-1 px-3 py-2 text-sm text-ink-amber-8" data-testid="investor-separate">Registered in a different family on the Transaction Platform{{ member.investor.platformFamilyId ? ` (${member.investor.platformFamilyId})` : '' }}. In Investor DMS this person is a separate investor group, not with {{ c.members.filter((x) => x.investor && !x.investor.separateFamily).map(fullName).join(', ') || 'the other investors of this family' }}.</p>
+      <p v-if="member.investor.separateFamily" class="mt-3 rounded-4 bg-surface-amber-1 px-3 py-2 text-sm text-ink-amber-8" data-testid="investor-separate">Registered in a different family on the Transaction Platform{{ member.investor.platformFamilyId ? ` (Family ${member.investor.platformFamilyId})` : '' }}. In Investor DMS this person is a separate investor group, not with {{ c.members.filter((x) => x.investor && !x.investor.separateFamily).map(fullName).join(', ') || 'the other investors of this family' }}.</p>
       <p class="mt-3 text-xs text-ink-gray-5">This person is an investor, handled in Investor DMS. Prospect DMS shows only the name and the Investor tag. Their earlier history stays read-only in the other tabs.</p>
     </div>
     <!-- sections, under small group headings (Profile, Family, …); Contacts and records start closed -->

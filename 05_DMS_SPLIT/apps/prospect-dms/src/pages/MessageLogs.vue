@@ -6,6 +6,7 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { Badge } from 'frappe-ui'
+import { pidOfLog } from '@mh/core-ui/clients/ids.js'
 import { useDb } from '@/stores/db'
 import { useList } from '@/composables/useList'
 import { WA_STATUSES, EMAIL_STATUSES } from '@/data/masters'
@@ -29,7 +30,7 @@ const source = () => {
     .filter((m) => isAdmin() || ids.includes(m.sentBy) || (m.broadcastId && ids.includes(m.ownerId)))
     .map((m) => {
       const c = db.clientById(m.clientId)
-      return { id: m.id, m, clientId: m.clientId, cid: c?.cid || c?.id || '-', clientName: c ? clientName(c) : 'Unknown', address: isWa.value ? maskPhoneX(m.mobile) : maskEmail(m.email),
+      return { id: m.id, m, clientId: m.clientId, cid: (c && pidOfLog(c, { mobile: m.mobile, email: m.email })) || '-', clientName: c ? clientName(c) : 'Unknown', address: isWa.value ? maskPhoneX(m.mobile) : maskEmail(m.email),
         stage: m.stage, at: m.at, direction: m.direction, type: m.type, template: m.template || '-', subject: m.subject || '-', status: m.status, sentBy: m.sentBy, sentByName: m.broadcastId && m.direction === 'Sent' ? 'DMS (broadcast)' : db.userById(m.sentBy)?.name,
         owner: m.ownerId || m.sentBy, broadcast: m.broadcastId ? `${m.direction === 'Received' ? 'Reply to ' : ''}Broadcast · ${m.broadcastList}` : '' }
     })
